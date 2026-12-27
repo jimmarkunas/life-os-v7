@@ -1,6 +1,9 @@
 """The readers of LOS8-44 over made-up sources: what each keeps out, and the three states."""
 
 import contextlib
+import json
+import os
+import tempfile
 from unittest import mock
 import re
 from datetime import datetime
@@ -72,40 +75,48 @@ class Store:
         return self.stamps if "payload" in self.sent[-1] else self.threads
 
 
-SEARCH = {  # a recorded, made-up answer of POST /search and of GET /pages/<id>
-    "results": [
-        {
-            "id": "p1",
-            "object": "page",
-            "parent": {"type": "workspace"},
-            "last_edited_time": "2026-12-20T00:00:00Z",
-            "properties": {"title": {"type": "title", "title": [{"plain_text": "Made-up plan"}]}},
-        },
-        {
-            "id": "p2",
-            "object": "page",
-            "parent": {"type": "workspace"},
-            "properties": {"title": {"type": "title", "title": [{"plain_text": "Made-up plan notes"}]}},
-        },
-    ],
+PLAN, NOTES, HIDDEN, LIVE, OLD, ARCHIVE = ("%d" % n * 32 for n in range(1, 7))  # made-up ids
+
+
+def _page(ident, title, parent, **more):
+    title = {"title": {"type": "title", "title": [{"plain_text": title}]}}
+    return {"id": ident, "parent": parent, "last_edited_time": "2026-12-20T00:00:00Z", "properties": title, **more}
+
+
+OBJECTS = {  # made-up answers of GET /pages/<id> and GET /data_sources/<id>; HIDDEN is a parent not shared on purpose
+    f"/pages/{PLAN}": _page(PLAN, "Made-up plan", {"type": "page_id", "page_id": HIDDEN}),
+    f"/pages/{NOTES}": _page(NOTES, "Made-up plan notes", {"type": "workspace", "workspace": True}),
+    f"/data_sources/{LIVE}": {**_page(LIVE, "Made-up skills", {"type": "workspace", "workspace": True}), "title": []},
+    f"/data_sources/{OLD}": {**_page(OLD, "Made-up skills", {"type": "page_id", "page_id": ARCHIVE}), "title": []},
+    f"/pages/{ARCHIVE}": _page(ARCHIVE, "Made-up Archive", {"type": "workspace", "workspace": True}),
+}
+ROWS = {
+    "results": [_page("r1", "Made-up skill", {"type": "data_source_id", "data_source_id": LIVE})],
     "has_more": False,
-    "next_cursor": None,
 }
 
 
 class Notion:
-    """The client's `call` only: the real `notion_pages.search_all` runs over it."""
+    """The client's `call` and query only; every path it is asked for is kept. A path it does not hold is not shared."""
 
-    def __init__(self, answer):
-        self.answer = answer
+    def __init__(self, objects=OBJECTS):
+        self.objects, self.asked = objects, []
 
     def call(self, method, path, body=None):
-        return self.answer
+        self.asked.append((method, path))
+        if path not in self.objects:
+            raise RuntimeError("not shared")
+        return self.objects[path]
+
+    def query_data_source(self, source_id, body):
+        self.asked.append(("QUERY", source_id))
+        return ROWS
 
 
 def plan(client, *idents):
-    marks = tuple(gwn.page_mark(i) for i in idents or ("p1",))
-    return gwn.pages(client, rows("Bytalos", "notion:business-plan"), ("Made-up",), marks)
+    idents = idents or (PLAN,)
+    ids = gwn.known_ids({"LIFEOS_NOTION_IDS": json.dumps({"MADE_UP": ",".join(i for i in idents if i != "none")})})
+    return gwn.pages(client, rows("Bytalos", "notion:business-plan"), tuple(gwn.page_mark(i) for i in idents), ids)
 
 
 def reasons(left):
@@ -115,17 +126,40 @@ def reasons(left):
 class Readers(unittest.TestCase):
     def test_the_public_code_names_the_approved_pages_only_by_a_mark(self):
         marks = [*gwn.MOVE_PAGES, *gwn.BUSINESS_PLAN, *gwn.BUYER_RESEARCH, *gwn.MARKET_RESEARCH]
-        self.assertEqual(len(set(marks)), 7)
+        marks += [*gwn.SKILLS_AND_TOOLS, *gwn.TARGET_COMPANIES]
+        self.assertEqual(len(set(marks)), 9)
         self.assertTrue(all(re.fullmatch("[0-9a-f]{16}", mark) for mark in marks))
 
-    def test_a_notion_source_is_read_with_the_real_search_and_an_unseen_one_is_unavailable(self):
-        records, _, left = plan(Notion(SEARCH))
+    def test_an_approved_page_is_read_by_its_id_even_under_a_parent_the_login_cannot_read(self):
+        client = Notion()
+        records, _, left = plan(client)
         self.assertEqual(([r["name"] for r in records], len(left)), (["Made-up plan"], 0))
-        for answer in ({**SEARCH, "results": []}, {"results": []}):  # nothing shared; a broken answer
-            with self.assertRaises(gwn.Unavailable):
-                plan(Notion(answer))
+        self.assertEqual(client.asked, [("GET", f"/pages/{PLAN}"), ("GET", f"/pages/{HIDDEN}")])  # never a search
         with self.assertRaises(gwn.Unavailable):
-            plan(Notion(SEARCH), "p1", "p9")  # one approved page of two is not shared: never read in part
+            plan(Notion(), PLAN, "9" * 32)  # one approved page of two is not shared: never read in part
+        with self.assertRaises(gwn.Unavailable):
+            plan(Notion({f"/pages/{PLAN}": {**OBJECTS[f"/pages/{PLAN}"], "in_trash": True}}))
+
+    def test_a_page_whose_id_no_private_list_holds_is_unavailable(self):
+        marks = (gwn.page_mark(PLAN),)
+        with self.assertRaises(gwn.Unavailable):
+            gwn.pages(Notion(), rows("Bytalos", "notion:business-plan"), marks, gwn.known_ids({}))
+
+    def test_the_ids_come_from_the_private_notion_ids_and_the_scan_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "manifest.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"pages": {NOTES: {}}, "data_sources": {LIVE: {}}}, handle)
+            ids = gwn.known_ids({"LIFEOS_NOTION_IDS": json.dumps({"A": PLAN}), "NOTION_AUDIT_MANIFEST": path})
+        self.assertEqual(ids, {gwn.page_mark(i): i for i in (PLAN, NOTES, LIVE)})
+        self.assertEqual(gwn.known_ids({"NOTION_AUDIT_MANIFEST": "/made-up/missing.json"}), {})
+
+    def test_only_the_live_data_source_counts_and_its_archived_copy_never_does(self):
+        ids = gwn.known_ids({"LIFEOS_NOTION_IDS": json.dumps({"A": LIVE, "B": OLD})})
+        records, _, _ = gwn.database(Notion(), rows("Personal", "x"), (gwn.page_mark(LIVE),), "Skill", "skill", ids)
+        self.assertEqual([r["name"] for r in records], ["Made-up skill"])
+        with self.assertRaises(gwn.Unavailable):
+            gwn.database(Notion(), rows("Personal", "x"), (gwn.page_mark(OLD),), "Skill", "skill", ids)
 
     def test_words_in_links_formulas_and_column_names_are_read_too(self):
         props = {

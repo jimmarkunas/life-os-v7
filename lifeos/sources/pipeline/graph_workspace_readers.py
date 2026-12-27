@@ -7,6 +7,7 @@ Only a short label, a date and a reference are kept: no page text, description, 
 """
 
 import hashlib
+import json
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -53,9 +54,6 @@ Unavailable = graph_sources.SourceError  # a fixed code: today's logins did not 
 
 def _fail(*_):
     return Unavailable("SOURCE_INCOMPLETE")
-
-
-_ASK = {"incomplete": "SOURCE_INCOMPLETE", "read": "SOURCE_INCOMPLETE"}  # what notion_pages.pages needs
 
 
 class Rows:
@@ -121,70 +119,94 @@ def _title(found):
 
 
 def _above(client, found):
-    """The titles above a page or database, or None when one of them cannot be read."""
+    """The titles above a page or database that the login can read, up to the first one it cannot. A parent that is
+    not shared on purpose never stops the read: the exclusion then rests on the page itself."""
     paths = {"page_id": "pages", "database_id": "databases", "data_source_id": "data_sources", "block_id": "blocks"}
     names, parent = [], found.get("parent") or {}
     for _ in range(10):
         kind = parent.get("type")
-        if kind in (None, "workspace"):
-            return names
+        if kind not in paths or not parent.get(kind):
+            break
         try:
             above = client.call("GET", f"/{paths[kind]}/{parent[kind]}")
-        except Exception:  # noqa: BLE001 - an ancestor the login cannot read leaves the row in doubt
-            return None
+        except Exception:  # noqa: BLE001 - not shared with the login: the titles above it stay unknown
+            break
+        if not isinstance(above, dict):
+            break
         names.append(_title(above))
         parent = above.get("parent") or {}
-    return None
+    return names
 
 
 def _live(found):
     return not (found.get("archived") or found.get("in_trash"))
 
 
-# The approved pages, by the start of a sha256 of the page id: this repository is public, so it holds no title and no id.
+# The approved pages and databases, by the start of a sha256 of the id: this repository is public, so it holds no title
+# and no id. Each is read straight by its id; Notion's title search is incomplete and slow to index, so it finds none.
 MOVE_PAGES = ("8f205959501fba4c", "c855e9a12abdb7d6", "9cd7db765ffa2abe", "4f0133c34f489872")
 BUSINESS_PLAN = ("04fbc9a7ab285e73",)
 BUYER_RESEARCH = ("05856d5287f4da15",)
 MARKET_RESEARCH = ("6919a33381968a8b",)
+SKILLS_AND_TOOLS = ("262241ea751d05fe",)  # the live data source; its archived copy has another mark and never counts
+TARGET_COMPANIES = ("99d7080f718d7bad",)
+_ID = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
 
 
 def page_mark(ident):
     return hashlib.sha256(str(ident).replace("-", "").lower().encode()).hexdigest()[:16]
 
 
-def pages(client, rows, words, approved):
-    """The approved pages and no other. One that the login cannot see makes the source unavailable: never read in part."""
-    seen = set()
-    for word in words:
-        for page in notion_pages.search_all(client, word, "page", _fail, **_ASK):
-            if page_mark(page.get("id")) not in approved or page["id"] in seen or not _live(page):
-                continue
-            above = _above(client, page)
-            if above is None:
-                raise Unavailable("SOURCE_INCOMPLETE")  # a page whose parents the login cannot see: never read
-            seen.add(page["id"])
-            title = _title(page)
-            raw = [title, above]
-            rows.keep(
-                "Page", id_key("page", page["id"]), page.get("last_edited_time"), raw, name=title[: gi.TEXT_LIMIT]
-            )
-    if len(seen) != len(approved):
-        raise Unavailable("SOURCE_INCOMPLETE")  # not shared with the login: unavailable, never read and empty
+def known_ids(environ):
+    """{mark: id} from the private id lists the system already holds, never from this repository: every id in
+    LIFEOS_NOTION_IDS and the LIFEOS_NOTION_<NAME> variables, and every page and data source in the Notion scan's
+    manifest (NOTION_AUDIT_MANIFEST). An id is only ever read when its mark is approved."""
+    texts = [str(value) for name, value in environ.items() if name.startswith("LIFEOS_NOTION_") and value]
+    path = str(environ.get("NOTION_AUDIT_MANIFEST") or "").strip()
+    if path:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                manifest = json.load(handle)
+            texts += [str(k) for part in ("pages", "data_sources") for k in (manifest.get(part) or {})]
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass  # no manifest here: the ids it would give stay missing, and their sources unavailable
+    return {page_mark(ident): ident.replace("-", "").lower() for text in texts for ident in _ID.findall(text)}
+
+
+def _read(client, kind, ident):
+    """One approved page or data source, read by its id. No id, no read or not live: the source is unavailable."""
+    if not ident:
+        raise Unavailable("SOURCE_INCOMPLETE")  # no private list holds its id: unavailable, never read and empty
+    try:
+        found = client.call("GET", f"/{kind}/{ident}")
+    except Exception:  # noqa: BLE001 - not shared with the login
+        raise Unavailable("SOURCE_INCOMPLETE") from None
+    if not isinstance(found, dict) or page_mark(found.get("id")) != page_mark(ident) or not _live(found):
+        raise Unavailable("SOURCE_INCOMPLETE")
+    return found
+
+
+def pages(client, rows, approved, ids):
+    """The approved pages and no other, each read by its id. One that the login cannot read makes the source
+    unavailable: never read in part."""
+    for mark in dict.fromkeys(approved):
+        page = _read(client, "pages", ids.get(mark))
+        title = _title(page)
+        raw = [title, _above(client, page)]
+        rows.keep("Page", id_key("page", page["id"]), page.get("last_edited_time"), raw, name=title[: gi.TEXT_LIMIT])
     return rows.done()
 
 
-def database(client, rows, title, kind, field):
-    """One named database: a record for each row's title."""
-    found = []
-    for source in notion_pages.search_all(client, title, "data_source", _fail, **_ASK):
-        if _title(source) == title and _live(source):
-            above = _above(client, source)
-            if above is not None and not any("archive" in name.lower() for name in above):
-                found.append(source)
-    if len(found) != 1:
-        raise Unavailable("SOURCE_INCOMPLETE")  # not shared with the login, or two live ones: never a guess
+def database(client, rows, approved, kind, field, ids):
+    """One approved data source, read by its id: a record for each row's title. One filed under an archive never
+    counts."""
+    if len(approved) != 1:
+        raise Unavailable("SOURCE_INCOMPLETE")
+    source = _read(client, "data_sources", ids.get(approved[0]))
+    if any("archive" in name.lower() for name in _above(client, source)):
+        raise Unavailable("SOURCE_INCOMPLETE")  # the archived copy: never a guess
     body = {"page_size": 100}
-    for page in notion_pages.query(client, found[0]["id"], body, _fail, incomplete="SOURCE_INCOMPLETE"):
+    for page in notion_pages.query(client, source["id"], body, _fail, incomplete="SOURCE_INCOMPLETE"):
         for row in page["results"]:
             name = _title(row)
             if not name or not _live(row):
@@ -450,26 +472,29 @@ def readers(environ, now, load_secrets):
     def rows(workspace, source):
         return Rows(workspace, source, today)
 
-    def page_reader(workspace, source, words, approved):
-        return lambda: pages(notion(), rows(workspace, source), words, approved)
+    def ids():
+        return known_ids({**environ, **secrets()})
 
-    def base(source, title, kind, field):
-        return database(notion(), rows("Personal", source), title, kind, field)
+    def page_reader(workspace, source, approved):
+        return lambda: pages(notion(), rows(workspace, source), approved, ids())
+
+    def base(source, approved, kind, field):
+        return database(notion(), rows("Personal", source), approved, kind, field, ids())
 
     def companies():
-        records, links, left = base("notion:target-companies", "Target Companies", "Company", "co")
+        records, links, left = base("notion:target-companies", TARGET_COMPANIES, "Company", "co")
         more = workbook(google(), rows("Personal", "drive:target-companies"))
         return records + more[0], links, left + more[2]
 
     return {
-        ("Personal", "move pages"): page_reader("Personal", "notion:move-pages", ("Q4", "London", "Visa"), MOVE_PAGES),
-        ("Personal", "skills and tools"): lambda: base("notion:skills-and-tools", "Skills & Tools", "Skill", "skill"),
+        ("Personal", "move pages"): page_reader("Personal", "notion:move-pages", MOVE_PAGES),
+        ("Personal", "skills and tools"): lambda: base("notion:skills-and-tools", SKILLS_AND_TOOLS, "Skill", "skill"),
         ("Personal", "target companies"): companies,
         ("Personal", "tasks"): lambda: tasks(todo(), rows("Personal", "todoist:personal-tasks")),
         ("Personal", "follow-ups"): lambda: followups(connect, rows("Personal", "followup:personal"), now),
-        ("Bytalos", "business plan"): page_reader("Bytalos", "notion:business-plan", ("Bytalos",), BUSINESS_PLAN),
-        ("Bytalos", "buyer research"): page_reader("Bytalos", "notion:buyer-research", ("Bytalos",), BUYER_RESEARCH),
-        ("Bytalos", "market research"): page_reader("Bytalos", "notion:market-research", ("Bytalos",), MARKET_RESEARCH),
+        ("Bytalos", "business plan"): page_reader("Bytalos", "notion:business-plan", BUSINESS_PLAN),
+        ("Bytalos", "buyer research"): page_reader("Bytalos", "notion:buyer-research", BUYER_RESEARCH),
+        ("Bytalos", "market research"): page_reader("Bytalos", "notion:market-research", MARKET_RESEARCH),
         ("Bytalos", "work calendar matches"): lambda: work_calendar(google(), rows("Bytalos", "calendar:work"), now),
         ("Bytalos", "team meeting notes"): lambda: team_meetings(
             notion(), configured_id("DATA_SOURCE", secrets()), rows("Bytalos", "notion:team-meeting-notes")
