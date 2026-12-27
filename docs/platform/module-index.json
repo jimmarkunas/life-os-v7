@@ -390,6 +390,7 @@
 "lifeos/platform/notion/notion_client.py":"Notion API transport: paced under 3 req/s, retries 429/529 per Retry-After and 409 conflicts, fixed error codes.",
 "lifeos/platform/notion/notion_credential_audit.py":"Value-blind Notion credential detection helpers.",
 "lifeos/platform/notion/notion_files.py":"Notion file upload: create the upload, send the bytes as multipart/form-data, require \"uploaded\".",
+"lifeos/platform/notion/notion_fixer.py":"Notion fixer: four of the grooming scan's flags become changes or a list for Jim (ARCH-P section 2a; Jim, Dec 26 2026).",
 "lifeos/platform/notion/notion_grooming.py":"Notion grooming scanner: deterministic and zero-LLM, read-only on Notion, its only write one Agent Inbox item a day.",
 "lifeos/platform/notion/notion_ids.py":"Notion page and data-source ids come from the environment, never from source.",
 "lifeos/platform/notion/notion_pages.py":"The one Notion paging loop; anything short of a provably complete read raises a fixed code.",

@@ -413,6 +413,7 @@ class _Audit:
                     "archived": bool(page.get("is_archived")),
                     "title_key": title_key(title),
                     "title_v": TITLE_VERSION,
+                    "links_v": LINKS_VERSION,
                     "links": sorted(set(self.local.links) - {page_id.replace("-", "").lower()}),
                 }
         if not self.local.ok:
@@ -846,8 +847,29 @@ def title_key(title: str) -> str:
     return title_digest(words)
 
 
+LINKS_VERSION = 2  # 2: a link by a Notion web address counts too; records without it may miss such links
+_NOTION_ADDRESS = re.compile(r"^https?://([a-z0-9-]+\.)?(notion\.so|notion\.site|notion\.com)/", re.I)
+
+
+_ADDRESS_ID = re.compile(
+    r"(?:^|[^0-9a-f])([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", re.I
+)
+
+
+def _address_id(address: str) -> str:
+    """The page id a Notion web address opens (a ?p= peek, else the id that ends its path), dashes removed; "" when it
+    is not a Notion address."""
+    if not _NOTION_ADDRESS.match(address):
+        return ""
+    path, _, query = address.split("#", 1)[0].partition("?")
+    peek = re.search(r"(?:^|&)p=([0-9a-fA-F]{32})(?:&|$)", query)
+    found = peek or _ADDRESS_ID.search(path.rstrip("/"))
+    return found.group(1).replace("-", "").lower() if found else ""
+
+
 def page_links(value: Any) -> list[str]:
-    """Ids of the pages a block points at (a link_to_page block or an @page mention), dashes removed."""
+    """Ids of the pages a block points at (a link_to_page block, an @page mention, or a Notion web address in a link,
+    bookmark or embed), dashes removed. An address's id is the last one before any "#" heading anchor."""
     found: list[str] = []
     if isinstance(value, dict):
         link, mention = value.get("link_to_page"), value.get("mention")
@@ -858,6 +880,11 @@ def page_links(value: Any) -> list[str]:
             ident = (mention.get("page") or {}).get("id")
         if isinstance(ident, str) and _ID.fullmatch(ident):
             found.append(ident.replace("-", "").lower())
+        for name in ("url", "href"):
+            address = value.get(name)
+            ident = _address_id(address) if isinstance(address, str) else ""
+            if ident:
+                found.append(ident)
         for child in value.values():
             if isinstance(child, (dict, list)):
                 found.extend(page_links(child))
