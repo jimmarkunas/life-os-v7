@@ -35,7 +35,6 @@ _VALUE_GROUPS = (
     frozenset(("public", "private")),
     frozenset(("personal", "business")),
     frozenset(("current", "previous")),
-    frozenset(("required", "optional")),
 )
 _HISTORY_STATE = re.compile(
     r"(?im)^\s*(?:status|state|lifecycle)\s*[:|]\s*(?:historical|superseded|retired|archived)\b"

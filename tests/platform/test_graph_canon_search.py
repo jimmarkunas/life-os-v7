@@ -214,6 +214,19 @@ class _Search(unittest.TestCase):
         self.assertEqual(len(out["facts"]), 2)
         self.assertEqual(out["conflicts"], [])
 
+    def test_current_canon_keeps_optional_as_agreeing_with_not_required(self):
+        result = {
+            "used": ["notion", "honcho"],
+            "facts": [
+                {"source": "notion", "subject": "fixture", "value": "Approval is not required."},
+                {"source": "honcho", "subject": "memory 6", "value": "Approval is optional."},
+            ],
+            "conflicts": [],
+        }
+        out = canon.canonical_memory_wins(result, ["Approval is not required."])
+        self.assertEqual(len(out["facts"]), 2)
+        self.assertEqual(out["conflicts"], [])
+
     def test_overlapping_memory_is_kept_when_it_does_not_disagree(self):
         result = {
             "used": ["notion", "honcho"],
