@@ -403,24 +403,32 @@ def shared_words(question, text):
     return len(_words(question) & _words(text))
 
 
-def _ranked(rows, query):
-    """Honcho ranks by topic alone: "Dec 12 2026 small SaaS product acquisition both Millionaire Mindset" put three other
-    decisions first and left out the one fact holding those very words. The pool is ordered by how many of the query's
-    words each fact's text holds, Honcho's rank breaking ties, so the fact that states what was asked comes first."""
+def _ranked(rows, query, dead):
+    """Honcho's order, which is by meaning, is the base, and the words of the query only help: after each live fact Honcho
+    ranks next comes the fact that holds most of the query's words (two at least, or its only one). So a fact that answers
+    in other words keeps its place, and one that holds the very words is not lost behind a topic."""
     want = _words(query)
 
-    def score(pair):
-        rank, row = pair
+    def holds(row):
         env = _envelope(row)
-        text = env.get("text") if env else None
-        return (-len(want & _words(text)) if isinstance(text, str) else 0, rank)
+        text = env.get("text") if env and env.get("kind") == "fact" and row.get("id") not in dead else None
+        return len(want & _words(text)) if isinstance(text, str) else -1
 
-    return [row for _, row in sorted(enumerate(rows), key=score)]
+    said = {n: holds(row) for n, row in enumerate(rows)}
+    worded = iter(sorted((n for n in said if want and said[n] >= min(2, len(want))), key=lambda n: (-said[n], n)))
+    order = {}  # a dict keeps the order and holds each row once
+    for n in said:
+        if n in order:
+            continue
+        order[n] = True
+        if said[n] >= 0:  # a revoked or changed row takes no turn
+            order.setdefault(next((w for w in worded if w not in order), n), True)
+    return [rows[n] for n in order]
 
 
 def _recall(honcho, ws, query, top_k, listed, dead):
-    """-> (items, excluded): at most top_k current facts, those holding most of the query's words first, then in
-    Honcho's rank order. `listed` is the peer's whole list, already read for the tombstones: a fact in it that holds a
+    """-> (items, excluded): at most top_k current facts, in Honcho's order with the query's words as a help
+    (`_ranked`). `listed` is the peer's whole list, already read for the tombstones: a fact in it that holds a
     word of the query is a candidate even when Honcho's rank left it out. Each candidate is read again just before
     output; one that is gone or whose stored envelope changed since the query is dropped and counted."""
     items, excluded = [], {"revoked": 0, "changed_since_read": 0}
@@ -435,7 +443,7 @@ def _recall(honcho, ws, query, top_k, listed, dead):
             and shared_words(query, str(env.get("text")))
         ):
             rows = [*rows, row]
-    for row in _ranked(rows, query):
+    for row in _ranked(rows, query, dead):
         if len(items) >= top_k:
             break
         env = _envelope(row)

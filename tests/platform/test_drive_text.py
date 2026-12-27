@@ -86,6 +86,14 @@ class DriveText(unittest.TestCase):
             "Locker combination: 12-34-56",
             "Security answer: sampletown",
             "Passwort: beispiel",
+            "The password is abc",
+            "pwd: a1",
+            "PIN 4471",
+            "pass: 12ab",
+            "Pass: 12 of 14x",
+            "IBAN GB82 WEST 1234 5698 7654 32",
+            "GB82WEST12345698765432",
+            "000-12-3456",
             "Contraseña: ejemplo",
             "pat{}sample.example / plainword".format("@"),
             "db://pat:plainword{}sample.example/x".format("@"),
@@ -117,6 +125,9 @@ class DriveText(unittest.TestCase):
             "https://drive.example/document/d/1aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF/edit",
             "docs/platform/made-up-long-path-2026/another-long-part.md",
             "Two passports were renewed",
+            "Pass: 12 of 14",
+            "Tests pass: 12/14.",
+            "Pass: 12, fail: 2",
         ):
             self.assertEqual(D.without_private(line), (line, 0))
 
@@ -130,6 +141,8 @@ class DriveText(unittest.TestCase):
         for title in ("Pass", "Code", "Login Password / Notes"):
             self.assertNotIn("plainword", D.workbook(xlsx({"A": [["Site", title], ["Mail", "plainword"]]}))[0], title)
         self.assertNotIn("plainword", D.workbook(xlsx({"A": [["Password", "", "plainword"]]}))[0])
+        results = [["Check", "Pass", "Fail"], ["Kites", "12", "2"]]
+        self.assertEqual(D.workbook(xlsx({"A": results}))[1], 0)
         text, _, _ = D.workbook(xlsx({"Cards": [["Name", "Card number"], ["Pat", 4111111111111111]]}))
         self.assertNotIn("4111", text)
 

@@ -461,9 +461,22 @@ class _RecallSafeguards(unittest.TestCase):
         kept = run("memory_store", {"workspace": "Personal", "text": text, "source": "chat"}, self.h)["id"]
         self.h.query = lambda ws, query, top_k, peer=mh.PEER: self.h.mine(peer)[:3]  # its rank never reaches the fact
         ask = {"workspace": "Personal", "query": "Where is a kite stored?"}
-        self.assertEqual(run("memory_recall", ask, self.h)["items"][0]["id"], kept)
+        ids = [i["id"] for i in run("memory_recall", ask, self.h)["items"]]
+        self.assertEqual((ids[0] != kept, ids[1]), (True, kept))  # what Honcho ranks first is never pushed out by words
         run("memory_revoke", {"workspace": "Personal", "id": kept}, self.h)
         self.assertNotIn(kept, [i["id"] for i in run("memory_recall", ask, self.h)["items"]])
+
+    def test_a_fact_in_other_words_keeps_the_place_honcho_gave_it(self):
+        texts = ["He drives a blue one.", "Kites, kites and painted kites.", "A painted kite.", "Kites painted in May."]
+        for text in texts:
+            run("memory_store", {"workspace": "Personal", "text": text, "source": "chat"}, self.h)
+        rows = sorted(
+            (r for r in self.h.mine(mh.PEER) if mh._envelope(r).get("text") in texts),
+            key=lambda r: texts.index(mh._envelope(r)["text"]),
+        )
+        said = [mh._envelope(r)["text"] for r in mh._ranked(rows, "painted kites", {})]
+        self.assertEqual(said, texts)
+        self.assertEqual(mh._envelope(mh._ranked(rows[::-1], "Which car?", {})[-1])["text"], texts[0])
 
     def test_a_top_k_that_is_not_a_positive_integer_is_refused(self):
         for bad in (0, -1, True, 2.5, "3"):

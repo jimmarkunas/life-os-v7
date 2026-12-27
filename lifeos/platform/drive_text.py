@@ -129,6 +129,8 @@ def table(rows, tab):
             for n, c in enumerate(map(_plain, cells))
             if c and len(c) <= 60 and (_LABEL.match(c) or (titles and len(c) <= 40 and _TITLE.search(c)))
         }
+        if titles and any(re.fullmatch(r"\W*fail(?:ed|s)?\W*", c, re.I) for c in cells):  # results: Pass beside Fail
+            labels = {n for n in labels if not re.fullmatch(r"\W*pass\W*", _plain(cells[n]), re.I)}
         filled = [c for c in cells if c]
         hide = (
             any(n < len(cells) and cells[n] and n not in labels for n in secret)

@@ -1259,7 +1259,7 @@ def _discover_target(question, state, args=None, caller=None, reader=False, pers
     if not found and args is not None:
         titled = _title_match(question, state, args)
         if len(titled) == 1:
-            found = [{"ticket": titled[0]["key"], "entity": titled[0]["key"]}]
+            found = [{"ticket": titled[0]["key"], "entity": titled[0]["key"], "_title": titled[0]["summary"]}]
         elif titled:
             return None, titled
     return (found[0], False) if len(found) == 1 else (None, len(found) > 1)
@@ -1299,55 +1299,69 @@ def _mark(shown, keys):
         shown.clear()
 
 
-def _keep_memory(question, ranked, room):
-    """The first `room` items. When no memory is among them, the memory that says most of the question's words takes the
-    place of the last fact that is not a status, if it says at least two of them and more than that fact does."""
-    from lifeos.platform.memory_honcho import shared_words  # noqa: PLC0415  (as in `wire`)
+NEAR_SECONDS = 2.0
+# Measured with nomic-embed-text on made-up questions: right answers in other words score 0.55 to 0.82, unrelated texts
+# 0.31 to 0.55 with the middle at 0.46.
+RELATED, UNRELATED = 0.55, 0.45
 
+
+def _keep_memory(ranked, room):
+    """The first `room` items. When no memory is among them, the memory nearest in meaning (unmeasured: Honcho's first)
+    takes the place of the last fact that is not a status."""
     top = ranked[:room]
-    says = lambda i: shared_words(question, i["subject"])
-    memories = [i for i in ranked[room:] if i["fact"]["source"] == "honcho"]
+    is_memory = lambda i: i["fact"]["source"] == "honcho"
+    near = lambda i: i["fact"].get("_near")
+    memories = [i for i in ranked[room:] if is_memory(i) and (near(i) is None or near(i) >= RELATED)]
     places = [n for n, i in enumerate(top) if not i["subject"].startswith("status ")]
-    if memories and places and not any(i["fact"]["source"] == "honcho" for i in top):
-        best = max(memories, key=says)
-        if says(best) >= max(2, says(top[places[-1]]) + 1):
-            top[places[-1]] = best
+    if memories and places and not any(map(is_memory, top)):
+        top[places[-1]] = max(memories, key=lambda i: near(i) or 0)
     return top
 
 
-ASKS_STATE = re.compile(
-    r"\b(?:status|state|done|finish\w*|complet\w*|ship\w*|progress|cancel\w*|closed?|open|own\w*|assign\w*|block\w*|depend\w*|"
-    r"verif\w*|link\w*|related|tickets?)\b",
-    re.I,
-)
+def _link_text(fact):
+    """What a graph link says, in words: "AT in Role:1f (Head of product)" is about a job, not about the word "at"."""
+    kind, _, rest = str(fact["subject"]).partition(" ")
+    name = re.search(r"\((.+)\)$", rest)
+    about = "person, job, role or employer" if kind in ("AT", *PERSON_LINKS) else kind.replace("_", " ").lower()
+    return f"{about}: {name[1] if name else rest}"
 
 
-def _on_topic(question, out, args):
-    """Leave out what shares no meaning with a natural question: a memory that holds fewer than two of its words (or not its
-    only one), and what Jira says of a ticket only guessed from its title. With nothing left the answer is UNKNOWN."""
-    guessed = args.get("ticket") and args["ticket"].casefold() not in question.casefold()
-
-    def off(fact):
-        text = f"{fact['subject']} {fact['value']}"
+def _on_topic(question, out, args, title, near, seconds):
+    """Leave out what is clearly unrelated to a natural question by its meaning, never for its words: a memory far from it,
+    what Jira says of a ticket guessed from a `title` that is not near it, and a graph link far from it when a memory is
+    near. What was not measured stays, so a silent service changes nothing. With nothing left the answer is UNKNOWN."""
+    name = str(args.get("entity") or "").partition(":")[2]
+    bare = " ".join(re.sub(re.escape(name), " ", question, flags=re.I).split()) if name else question
+    asked = []  # (fact, what it is, the question, the text): memories first, as the time may run out
+    for fact in out["facts"]:
+        if str(fact["subject"]).startswith("status ") and fact["source"] == "honcho":
+            continue
         if fact["source"] == "honcho":
-            return not (str(fact["subject"]).startswith("status ") or drive_text.answers(text, question))
-        return (
-            fact["source"] == "jira"
-            and guessed
-            and not (ASKS_STATE.search(question) or drive_text.answers(text, question))
-        )
-
-    kept = [f for f in out["facts"] if not off(f)]
-    if len(kept) < len(out["facts"]):
-        out["left_out_as_unrelated"] = len(out["facts"]) - len(kept)
-        out["facts"] = kept
-        if not kept and out["status"] == "OK":
+            asked.append((fact, "memory", question, str(fact["value"])))
+        elif title and fact["source"] in ("jira", "graph"):
+            asked.append((fact, "ticket", question, title))
+        elif name and fact["source"] == "graph" and not str(fact["subject"]).startswith(("record ", "status ")):
+            asked.append((fact, "link", bare or question, _link_text(fact)))
+    asked.sort(key=lambda a: ("memory", "ticket", "link").index(a[1]))
+    numbers = near([a[2:] for a in asked], seconds) if near and asked else [None] * len(asked)
+    answered = any(kind == "memory" and (n or 0) >= RELATED for (_, kind, *_), n in zip(asked, numbers))
+    off = []
+    for (fact, kind, *_), number in zip(asked, numbers):
+        if number is None:
+            continue
+        fact["_near"] = number
+        if number < (RELATED if kind == "ticket" else UNRELATED) and (kind != "link" or answered):
+            off.append(id(fact))
+    if off:
+        out["left_out_as_unrelated"] = len(off)
+        out["facts"] = [f for f in out["facts"] if id(f) not in off]
+        if not out["facts"] and out["status"] == "OK":
             out["status"] = "UNKNOWN"
 
 
 def _gate(out, state, args, remember):
     """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows
-    again but the canonical status and the memory that answers best, and a memory that states what was asked keeps a place."""
+    again but the canonical status and the memories that answer, and a memory that answers keeps a place."""
     shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
     before = set(shown)
     items = [
@@ -1360,12 +1374,9 @@ def _gate(out, state, args, remember):
         }
         for f in out["facts"]
     ]
-    from lifeos.platform.memory_honcho import shared_words  # noqa: PLC0415  (as in `wire`)
-
-    # the memory that says most of what is asked is the answer: it is given again, however often it was shown
-    said = [i for i in items if i["fact"]["source"] == "honcho" and drive_text.answers(i["subject"], args["question"])]
-    best = max(said, key=lambda i: shared_words(args["question"], i["subject"]), default=None) if remember else None
-    again = {context_gate.item_key(best)} if best else set()
+    # a memory that answers this question is given again, however often it was shown: every near one, and the first
+    said = [i for i in items if remember and i["fact"]["source"] == "honcho"]
+    again = {context_gate.item_key(i) for i in said if i is said[0] or (i["fact"].get("_near") or 0) >= RELATED}
     got = context_gate.gate(items, shown=shown - again, limit=len(items))
     new = [i["fact"] for i in got["items"]]
     status = next(
@@ -1380,7 +1391,7 @@ def _gate(out, state, args, remember):
         None,
     )  # a repeated question still answers with its canonical status, once
     room = context_gate.MAX_ITEMS - bool(status)
-    kept = _keep_memory(args["question"], got["items"], room) if remember else got["items"][:room]
+    kept = _keep_memory(got["items"], room) if remember else got["items"][:room]
     if remember:
         keys, later = [i["key"] for i in kept], SHOWN.get()
         _mark(shown, keys) if later is None else later.append((shown, keys))
@@ -1394,7 +1405,10 @@ def _gate(out, state, args, remember):
     )
     return {
         **out,
-        "facts": ([status] if status else []) + [i["fact"] for i in kept],
+        "facts": [
+            {k: v for k, v in f.items() if k != "_near"}
+            for f in [*([status] if status else []), *(i["fact"] for i in kept)]
+        ],
         "dropped": got["dropped"],
         **note,
     }
@@ -1765,7 +1779,7 @@ def _ask_sources(args, state):
     if said := _summary(question, args, state, now):
         return said
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
-    target, vague, titles = None, None, None
+    target, vague, titles, title = None, None, None, None
     if natural:
         if_person = bool(ASKS_IF_PERSON.search(question))  # one named person, or nothing: no company, ticket or list
         asks_people = not if_person and bool(PEOPLE_QUESTION.search(question))
@@ -1801,7 +1815,7 @@ def _ask_sources(args, state):
                 }
             titled = _title_match(question, state, args)
             if len(titled) == 1:
-                target = {"ticket": titled[0]["key"], "entity": titled[0]["key"]}
+                target = {"ticket": titled[0]["key"], "entity": titled[0]["key"], "_title": titled[0]["summary"]}
             elif titled:
                 ambiguous = titled
         # Ticket titles the question's words happen to match do not stop a question memory answers: "current understanding
@@ -1841,6 +1855,7 @@ def _ask_sources(args, state):
             }
             if not (titles or lone):
                 return vague
+        title = (target or {}).pop("_title", None)  # a ticket the question did not name, only its words
         args = {**args, **(target or {})}
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     wanted = {s for s in memory_router.plan(question, named=not natural) if s != "jira" or args.get("ticket")}
@@ -1901,7 +1916,8 @@ def _ask_sources(args, state):
             if out["status"] == "OK":
                 out["status"] = "DEGRADED"
     if natural:
-        _on_topic(question, out, args)
+        left = min(NEAR_SECONDS, memory_router.BUDGET - (time.monotonic() - began))
+        _on_topic(question, out, args, title, state.get("near"), left)
     seen = note.get("graph")
     if seen and out["skipped"].get("graph") == "unavailable":
         if "candidates" in seen:
@@ -2258,6 +2274,7 @@ def wire(environ, state):
             state["store"] = graph_index.AuraStore(state["client"])
         except graph_aura.AuraHttpError:
             state["client"] = None
+    state["near"] = graph_connected.Near()  # reads nothing until a question is asked
     try:
         state["connected"] = graph_connected.wire(environ, aura)
     except Exception:  # noqa: BLE001  whatever goes wrong, the switch stays off and the gateway starts

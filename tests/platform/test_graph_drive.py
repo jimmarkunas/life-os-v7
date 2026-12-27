@@ -4,7 +4,7 @@ import time
 import unittest
 from unittest import mock
 
-from lifeos.platform.graph import graph_tools as gt
+from lifeos.platform.graph import graph_connected as gc, graph_tools as gt
 from tests.platform.test_graph_tools import loaded, state
 from lifeos.platform.gate import mcp_access
 
@@ -200,13 +200,63 @@ class DriveQuestions(unittest.TestCase):
         text = "Painted kites " + "x " * 285 + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF"
         self.assertNotIn("aB3dE5g", str(gt._memory_fact({"id": "m1", "text": text}, {"question": "Painted kites?"})))
 
-    def test_what_shares_no_meaning_with_the_question_does_not_fill_the_places(self):
-        out = gt.run(
-            "ask_sources",
-            {"question": "Which vendor repairs the blue bicycles?", "_client": "mac-claude-code"},
-            self.st(honcho=lambda _r: {"items": [{"id": "m1", "text": "Made-up kites are blue."}]}),
+    def test_a_memory_is_left_out_by_its_meaning_and_never_for_its_words(self):
+        def ask(near):
+            texts = ("Nothing may ping after ten at night.", "Made-up kites are blue.")
+            return gt.run(
+                "ask_sources",
+                {"question": "What is my rule about evening notifications?", "_client": "mac-claude-code"},
+                self.st(
+                    honcho=lambda _r: {"items": [{"id": str(n), "text": t} for n, t in enumerate(texts)]}, near=near
+                ),
+            )
+
+        by_meaning = lambda pairs, _s: [0.67 if "ping" in text else 0.4 for _, text in pairs]
+        out = ask(by_meaning)
+        self.assertEqual(([f["subject"] for f in out["facts"]], out["left_out_as_unrelated"]), (["memory 0"], 1))
+        silent = gc.Near(mock.Mock(side_effect=gc.gi.Unserved("EMBEDDING_UNREACHABLE")))
+        for near in (None, silent):  # Honcho's order, nothing left out
+            out = ask(near)
+            self.assertEqual([f["subject"] for f in out["facts"]], ["memory 0", "memory 1"])
+            self.assertNotIn("left_out_as_unrelated", out)
+        out = ask(lambda pairs, _s: [0.3 for _ in pairs])
+        self.assertEqual((out["facts"], out["status"]), ([], "UNKNOWN"))
+
+    def test_a_guessed_ticket_and_a_far_link_do_not_take_the_place_of_a_memory(self):
+        def kept(title, entity, numbers):
+            rows = [
+                ("honcho", "memory m", "Dark green."),
+                ("jira", "status T-1", "Done"),
+                ("graph", "AT Role:1 (Lead)", "x"),
+            ]
+            out = {"status": "OK", "facts": [{"source": s, "subject": n, "value": v} for s, n, v in rows]}
+            near = lambda pairs, _s: [numbers[text] for _, text in pairs]
+            gt._on_topic("Which paint does Kite Planner use?", out, {"entity": entity}, title, near, 1)
+            return [f["source"] for f in out["facts"]]
+
+        job = "person, job, role or employer: Lead"
+        self.assertEqual(kept("Order paint", "T-1", {"Dark green.": 0.6, "Order paint": 0.5}), ["honcho"])
+        self.assertEqual(
+            kept("Order paint", "T-1", {"Dark green.": 0.6, "Order paint": 0.6}), ["honcho", "jira", "graph"]
         )
-        self.assertEqual((out["facts"], out["status"], out["left_out_as_unrelated"]), ([], "UNKNOWN", 1))
+        self.assertEqual(kept(None, "Project:Kite Planner", {"Dark green.": 0.6, job: 0.4}), ["honcho", "jira"])
+        # with no memory that answers, what the graph holds of the thing that was named is still the best there is
+        self.assertEqual(
+            kept(None, "Project:Kite Planner", {"Dark green.": 0.5, job: 0.4}), ["honcho", "jira", "graph"]
+        )
+
+    def test_nearness_is_measured_once_per_text_and_stops_in_time(self):
+        calls = []
+
+        def embed(text, query):
+            calls.append(text)
+            time.sleep(0.3 if text == "slow" else 0)
+            return [1.0, 1.0] if text == "b" else [2.0, 0.0]
+
+        near = gc.Near(embed)
+        self.assertEqual([round(x, 2) for x in near([("q", "a"), ("q", "b"), ("q", "a")], 1)], [1.0, 0.71, 1.0])
+        self.assertEqual(calls, ["q", "a", "b"])
+        self.assertEqual(near([("q", "a"), ("q", "slow"), ("q", "b")], 0.1), [1.0, None, None])
 
     def test_an_id_a_found_fact_holds_does_not_ask_drive(self):
         out, searched = self.ask_row(memory="SAMPLE-42 is parked.")
