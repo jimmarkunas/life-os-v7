@@ -67,6 +67,19 @@ class FollowupThreadsTests(unittest.TestCase):
         )
         self.assertFalse(switched_on({}))
 
+    def test_a_mail_prefix_or_words_the_graph_leaves_out_name_nobody(self):
+        self.assertEqual([person_in(w) for w in ("Re: the budget", "Fwd: plan", "Fw: plan", "Subject: x")], [None] * 4)
+        thread = {
+            "thread_id": "d" * 64,
+            "klass": "waiting",
+            "owner": "external",
+            "state": "waiting",
+            "source_refs": ["https://example.com/source"],
+            "outcome": "Sam: TGP invoice",
+        }
+        read = describe_thread(thread, datetime(2026, 12, 16, tzinfo=timezone.utc))
+        self.assertEqual((read["person"], read["person_basis"]), (None, "unknown"))
+
     def test_ambiguous_owner_requires_review(self):
         result = describe_thread(
             {

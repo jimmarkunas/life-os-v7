@@ -8,6 +8,7 @@ import re
 import sys
 
 from lifeos.platform import ct_stamp, db
+from lifeos.platform.graph import graph_workspace_exclude as exclude
 
 OPS = {
     "followup_threads": (
@@ -33,7 +34,7 @@ _NAMED_FIRST = re.compile(rf"^(?:(?:with|to|from) )?({_NAME})(?=\s*:| (?:for|to|
 _NOT_A_NAME = frozenset(
     "Add Answer Approval Ask Book Build Call Check Complete Confirm Contract Create Deck Deliver Draft Email Feedback "
     "Final Finish Fix Follow Get Give Intro Introduce Invoice Make My New Order Our Pay Payment Plan Prepare Provide Read "
-    "Reply Report Response Return Review Schedule Send Set Share Ship Sign Signed Submit Tell The Their Update Write "
+    "Re Fwd Fw Subject Reply Report Response Return Review Schedule Send Set Share Ship Sign Signed Submit Tell The Their Update Write "
     "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
 )
 
@@ -87,7 +88,8 @@ def describe_thread(thread, generated_at):
     checkpoint = thread.get("effective_checkpoint") or None
     commitment = {}
     if "outcome" in thread:  # read only while the switch is on
-        person = person_in(thread["outcome"])
+        # the words the graph loader would leave out (TGP, a subject line, a secret, a client record) name nobody
+        person = None if exclude.left_out([thread["outcome"]]) else person_in(thread["outcome"])
         commitment = {
             "person": person,
             "person_basis": "guess" if person else "unknown",
