@@ -1,9 +1,12 @@
 """Oracle's fit1 verb from V7's side: `Oracle` stands in for edge.exchange and refuses a replayed frame."""
 
+import copy
+import functools
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from lifeos.jobs.fit import edge
@@ -38,7 +41,60 @@ class Oracle:
         return json.dumps({**make("oracle_fit_reply"), **echo, **got}).encode()
 
 
+def laid(reply, changes):
+    """`reply` with each change at its dotted path: REMOVED takes the value out, "x*65" is 65 letters,
+    {"of": value, "times": 5} is five of it."""
+    for path, value in changes.items():
+        *way, last = [int(part) if part.isdigit() else part for part in path.split(".")]
+        inner = functools.reduce(lambda at, part: at[part], way, reply)
+        if isinstance(value, str) and "x*" in value:
+            value = "x" * int(value.split("*")[1])
+        elif isinstance(value, dict) and "times" in value:
+            value = [copy.deepcopy(value["of"])] * value["times"]
+        if value == "REMOVED":
+            inner.pop(last)
+        else:
+            inner[last] = value
+    return reply
+
+
 class Stage(unittest.TestCase):
+    def fit(self, changes, size=0, title=None):
+        """One Fit call answered with `changes` (padded to `size` bytes). -> OK or its code, then the field at fault or
+        whether the meter's reading was taken."""
+        request = {**REQUEST, **({"description": "x" * title} if title else {})}
+
+        def answer(host, data, wait):
+            reply = {**make("oracle_fit_reply"), "quota": example("fit_examples", "meter"), "nonce": "n"}
+            return json.dumps(laid({**reply, "request_hash": edge.digest(request)}, changes)).encode().ljust(size)
+
+        try:
+            got = edge.invoke("host", request, SimpleNamespace(capped=False, exclusion=None), "T", "n", answer)
+        except edge.EdgeError as error:
+            return [str(error), error.detail or bool(error.quota)]
+        return ["OK", bool(got["quota"])]
+
+    def limits(self, changes, asked=None):
+        """Oracle's limits answered with `changes`. -> OK or its code; unchanged: what is left,
+        as Oracle was told, and what is passed on."""
+        sent = []
+
+        def answer(host, data, wait):
+            sent.append(json.loads(data.split(b"\n", 1)[1]))
+            return json.dumps(laid({**example("fit_examples", "limits"), "nonce": sent[0]["nonce"]}, changes)).encode()
+
+        try:
+            got = edge.limits("host", answer, backlog=asked)
+        except edge.EdgeError as error:
+            return str(error)
+        return "OK" if changes else [sent[0].get("backlog"), got]
+
+    def test_an_answer_is_used_only_when_every_field_is_as_agreed_at_every_limit(self):
+        def case(name, call, given, want):
+            self.assertEqual(getattr(self, call)(*given), want)
+
+        rows(self, example("fit_examples", "answers"), case)
+
     def test_a_fixture_run_its_replay_its_manifest_and_the_negative_probes(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
 

@@ -1,17 +1,20 @@
 """The cloud Fit and the Fit stage over the real Jobs store: tick, backlog batch, stored answers, promotion, meter."""
 
+import copy
 import io
 import json
 import threading
 import unittest
+from collections import Counter
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import date, datetime
+from types import SimpleNamespace
 from unittest import mock
 
 from lifeos.jobs import audit, store, tick
 from lifeos.jobs.fit import backlog, cloud, edge, stage
 from lifeos.jobs.fit.profile import Profile
-from tests.jobs.lean.test_fit_edge import RECEIPT, Oracle, body, refusal
+from tests.jobs.lean.test_fit_edge import RECEIPT, Oracle, body, laid, refusal
 from tests.lean import Db, Ledger, Notion, example, make, rows
 
 T, EX = datetime(2026, 10, 18, 22, 0, 0), example("fit_examples")
@@ -21,6 +24,34 @@ COLUMNS = {f"v7_{t}": _C[t] - _C["jobs"] for t in ("job_descriptions", "job_fit"
 SHADOW = {"V7_CLOUD_FIT": "shadow", "V7_CLOUD_FIT_PROFILE_REF": "0123456789abcdef", "IMESSAGE_ALERTS_HOST": "o.example"}
 CANARY, MAX = {**SHADOW, "V7_CLOUD_FIT": "canary", "V7_FIT_GATE": "true"}, "V7_CLOUD_FIT_BACKLOG_MAX"
 BATCH = {**SHADOW, "V7_CLOUD_FIT": "off", "V7_FIT_GATE": "true", MAX: "10", "FIT_PROFILE_JSON": PROFILE_JSON}
+FRESH = {"model_version": stage.MODEL_VERSION, "profile_hash": stage.fit_tag(PROFILE.hash, False)}
+KEPT = (
+    "status",
+    "unresolved_reason",
+    "score",
+    "decision",
+    "confidence",
+    "admission",
+    "admission_reason",
+    "line",
+    "exclusion",
+    "cloud_status",
+    "cloud_reason",
+    "cloud_model",
+    "cloud_run_id",
+)
+SAME = (
+    "remaining_before",
+    "cloud_tokens_input",
+    "cloud_tokens_output",
+    "cloud_tokens_total",
+    "profile",
+    "semantic",
+    "backlog_requested",
+    "backlog_budget_s",
+    "backlog_ceiling",
+    "backlog_calls_allowed",
+)
 PAGE, NOT_AUTHORIZED = "00000000-0000-0000-0000-000000000008", {"cloud_fit": "DEGRADED(BACKLOG_NOT_AUTHORIZED)"}
 
 
@@ -58,6 +89,58 @@ class Store(unittest.TestCase):
     def batch(self, limit, answer=None, environ=BATCH, live=True):
         self.oracle = Oracle(answer)
         return backlog.run(limit, live, {k: v for k, v in environ.items() if v is not None}, client=Ledger())
+
+    def kept(self):
+        fits = {r["job_id"]: r for r in self.db.rows("v7_job_fit")}
+        return [{c: {**job, **fits.get(job["id"], {})}.get(c) for c in KEPT} for job in self.db.rows("v7_jobs")]
+
+    def ran(self, how, jobs, environ={}, answers={}, live=True, held=None, target="ok", spent=0):
+        """One run over `jobs` (numbered in their titles), Oracle answering job n with `answers[n]` (or "*") changes.
+        -> the counts that are not nought and what changed in each job."""
+        self.held.return_value, notion = held, Ledger()
+        for n, job in enumerate(jobs, 1):
+            job = {**(FRESH if job.pop("fresh", False) else {}), **job}
+            self.job(**{"title": f"Program Manager {n}", "score": 91 - n, **job})
+            if job.get("page"):
+                notion.page(job["page"], source="ledger")
+
+        def answer(frame):
+            n = body(frame)["request"]["title"].split()[-1]
+            changes = answers.get(n, answers.get("*", {}))
+            return laid(make("oracle_fit_reply"), copy.deepcopy(changes))
+
+        before = self.kept()
+        self.oracle, env = Oracle(answer), {"FIT_PROFILE_JSON": PROFILE_JSON, **environ}
+        if how == "tick":
+            counts = cloud.run({**CANARY, **environ}, live, -spent, PROFILE, clock=lambda: 0, promote=lambda *a: True)
+        elif how == "batch":
+            with mock.patch.object(backlog.ledger, "verify", return_value=target):
+                counts = backlog.run(99, live, {**BATCH, MAX: "99", **environ}, client=notion)
+        else:
+            counts = stage.run(20, live, env)
+        some = lambda c: {k: some(v) if isinstance(v, dict) else v for k, v in c.items() if v and k not in SAME}  # noqa: E731
+        return [some(counts), [{k: v for k, v in job.items() if v != old[k]} for old, job in zip(before, self.kept())]]
+
+    def tallied(self, results):
+        """What the log counts for these scored jobs, each given by what differs from a plain Go."""
+        plain = {"decision": "Go", "exclusion": None, "score": 80, "pre_functional": None, "confidence": "high"}
+        plain |= {"shadow_changes": 0, "shadow_flip": False, "shadow_sims": ()}
+        counts = Counter(lane_admit=0)
+        admit = SimpleNamespace(status="ADMIT")
+        stage.tally(counts, [(1, "f", SimpleNamespace(**{**plain, **r}), admit, None, None, None) for r in results])
+        return {k: v for k, v in counts.items() if v and k not in ("go", "lane_admit")}
+
+    def test_the_log_counts_each_kind_of_score_at_its_limits(self):
+        case = lambda name, results, want: self.assertEqual(self.tallied(results), want)  # noqa: E731
+        rows(self, example("fit_examples", "tallies"), case)
+
+    def test_each_run_leaves_every_job_as_its_answer_and_the_rules_say_at_every_limit(self):
+        def case(name, *given):
+            self.setUp()
+            self.assertEqual(self.ran(*given[:-1]), given[-1])
+
+        if type(self) is Store:
+            rows(self, example("fit_examples", "runs"), case)
 
 
 class Tick(Store):
