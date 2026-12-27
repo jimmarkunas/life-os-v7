@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from lifeos.platform import canon_pages
-from lifeos.platform.graph import graph_canon_search as canon
+from lifeos.platform.graph import graph_canon_search as canon, graph_index
 from lifeos.platform.notion.notion_adapter import NotionError
 
 BOOT, HOME, RULES, TABLE_ROW, OTHER = ("a" * 32, "b" * 32, "c" * 32, "d" * 32, "e" * 32)
@@ -103,7 +103,7 @@ class RulePages(unittest.TestCase):
 
         def embed(text, query=False):
             if not up:
-                raise OSError
+                raise graph_index.Unserved("EMBEDDING_UNREACHABLE")
             return meaning(text, query)
 
         search = self.search(embed)
@@ -111,6 +111,8 @@ class RulePages(unittest.TestCase):
         self.assertIn("two people", fact["value"])
         self.assertIn("uncertain", fact)
         self.assertEqual(self.said(search, "windy dentist chair")[0], [])
+        self.notion.times[RULES] = "2026-12-02T10:00:00Z"  # an edit while it is silent
+        self.assertTrue(self.said(search, "how many people on windy days")[0])
         up.append(1)
         self.settle(search)
         self.assertNotIn("uncertain", search.ask("kite people", {})["facts"][0])

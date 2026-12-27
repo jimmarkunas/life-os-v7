@@ -4,6 +4,7 @@ The pages are one fixed list, by mark. A new page enters only by adding its mark
 Text and vectors live in memory alone and never in a log. The first load runs in its own thread when the service starts;
 a page is read again only when its edit time changed."""
 
+import contextlib
 import hashlib
 import json
 import math
@@ -101,7 +102,8 @@ def passages(page_id, page):
 class CanonSearch:
     def __init__(self, environ, embed=None):
         self._environ = environ
-        self._embed = embed or graph_connected.Embedder(timeout=2)
+        self._embed = embed or graph_connected.Embedder(timeout=2)  # for a question, which cannot wait
+        self._embed_page = embed or graph_connected.Embedder(timeout=20)
         self._client = self._fetch = None
         self._pages = {}  # id -> (when it was edited, its passages, the marked ids it names); replaced whole
         self._ids, self._missing = [], len(PAGES)
@@ -153,13 +155,17 @@ class CanonSearch:
         except NotionError as error:
             if str(error) != "NOTION_HTTP_404":
                 raise
-            page = {"in_trash": True}
-        edited = None if page.get("archived") or page.get("in_trash") else page["last_edited_time"]
+            page = None
+        gone = page is None or page.get("archived") or page.get("in_trash")
+        edited = None if gone else page["last_edited_time"]
         held = self._pages.get(ident)
         if (held and held[0]) == edited:
             return False
         got = self._fetch(ident) if edited else None
         new = {ident: (edited, passages(ident, got), marked(got["text"]))} if got else {}
+        kept = {(p.heading, p.text): p.vector for p in held[1]} if held else {}
+        for p in new[ident][1] if new else ():
+            p.vector = kept.get((p.heading, p.text))  # an edit measures only what it changed
         with self._swap:
             self._pages = {**{k: v for k, v in self._pages.items() if k != ident}, **new}
         return True
@@ -178,30 +184,35 @@ class CanonSearch:
     def _all(self):
         return [p for held in self._pages.values() for p in held[1]]
 
-    def _vector(self, text, query=False):
-        vector = self._embed(text, query)
+    def _vector(self, embed, text, query=False):
+        vector = embed(text, query)
         size = math.hypot(*vector) or 1.0
         return array("f", (x / size for x in vector))
 
-    def _measure(self):
+    def _measure(self, seconds=math.inf):
+        """Silent: it stops here and the next question tries again."""
+        due = time.monotonic() + seconds
         for p in self._all():
-            if p.vector is None:
-                p.vector = self._vector(f"{p.heading}\n{p.text}")  # silent: it stops here and the next question retries
+            if p.vector is None and time.monotonic() < due:
+                embed = self._embed_page if seconds == math.inf else self._embed
+                p.vector = self._vector(embed, f"{p.heading}\n{p.text}")
 
     # ------------------------------------------------------------------------------------------------ asking
 
     def _best(self, question, asked):
         """[(passage, uncertain)]: at most BEST, by meaning with a little help from the words. A passage with no number is
-        judged by its words alone: at least two, and half of the question's."""
-        words, near, by_words = memory_honcho._words(question), [], []
-        for p in self._all():
-            shared = len(words & p.words)
+        judged by its words alone: at least two, and more than half of what the question says, where a rare word says more
+        and a word that is on no page says most."""
+        held, words, near, by_words = self._all(), memory_honcho._words(question), [], []
+        says = {w: math.log((len(held) + 1) / (sum(w in p.words for p in held) + 0.5)) for w in words}
+        for p in held:
+            shared = words & p.words
             if asked is not None and p.vector is not None:
                 number = sum(map(mul, asked, p.vector))
                 if number >= CLOSE:
-                    near.append((number + 0.02 * shared, p))
-            elif shared >= max(2, len(words) / 2):
-                by_words.append((shared / len(words), p))
+                    near.append((number + 0.02 * len(shared), p))
+            elif len(shared) >= 2 and (part := sum(says[w] for w in shared) / sum(says.values())) > 0.5:
+                by_words.append((part, p))
         ranked = [[(p, unsure) for _, p in sorted(r, key=lambda x: -x[0])] for r, unsure in ((near, 0), (by_words, 1))]
         return (ranked[0] + ranked[1])[:BEST]
 
@@ -212,12 +223,14 @@ class CanonSearch:
             self.start()
             return {"facts": []}
         try:
-            asked = self._vector(question, True)
+            asked = self._vector(self._embed, question, True)
         except Exception:  # noqa: BLE001  silent: the words answer, marked uncertain
             asked = None
         try:
             best = self._best(question, asked)
             if any([self._read(i) for i in {p.page_id for p, _ in best}]):  # edited since it was read
+                with contextlib.suppress(Exception):
+                    self._measure(1.5)
                 best = self._best(question, asked)
         except Exception:  # noqa: BLE001  whether they are still current is not known: they are not given
             note["canon"] = "could_not_be_read"
