@@ -208,6 +208,7 @@ class Connected(unittest.TestCase):
             (graph_aura.AuraHttpError("AURA_UNREACHABLE"), "AURA_UNREACHABLE"),
             (graph_aura.AuraHttpError("AURA_REJECTED"), "AURA_REJECTED"),
             (graph_aura.AuraHttpError("AURA_BAD_REPLY"), "AURA_BAD_REPLY"),
+            (graph_aura.AuraHttpError("AURA_STATEMENT_REFUSED"), "AURA_STATEMENT_REFUSED"),
             (RuntimeError("made-up private detail"), "GRAPH_ERROR"),
         )
         for error, code in cases:
