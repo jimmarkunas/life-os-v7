@@ -141,7 +141,9 @@ python3 tools/buzz_release.py build $FULL /tmp/buzz-$SHA.tgz && scp /tmp/buzz-$S
 REL=/opt/lifeos-buzz-mcp/releases/$SHA; sudo install -d -m 0755 $REL && sudo tar -xzf /tmp/buzz-$SHA.tgz -C $REL --no-same-owner
 python3 tools/buzz_release.py verify $FULL <copy of $REL>    # 0 differences, nothing missing or extra
 sudo -u buzz-mcp env PYTHONPATH=$REL python3 -s -B -c "import lifeos.buzz.mcp"   # dry load as the service user
-# Oracle: arm a transient, one-shot rollback before switching. PREVIOUS is the recorded prior release sha.
+# Oracle: derive the prior release from the current symlink, then arm a transient, one-shot rollback before switching.
+PREVIOUS=$(basename "$(readlink -f /opt/lifeos-buzz-mcp/current)")
+test -d "/opt/lifeos-buzz-mcp/releases/$PREVIOUS" || { echo "current does not point at an installed release" >&2; exit 1; }
 ROLLBACK_UNIT=buzz-release-rollback-$SHA
 sudo systemd-run --unit="$ROLLBACK_UNIT" --on-active=10min --collect /bin/sh -c "ln -sfn releases/$PREVIOUS /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp"
 sudo ln -sfn releases/$SHA /opt/lifeos-buzz-mcp/current && sudo systemctl restart lifeos-buzz-mcp

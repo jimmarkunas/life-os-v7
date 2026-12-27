@@ -229,6 +229,26 @@ class Start(unittest.TestCase):
         self.assertEqual(mac.sessions(), {"error": "Mac offline since Dec 27 1:00 AM CT"})
         self.assertEqual((ssh.calls, delays), (2, [0.2]))
 
+    def test_a_retry_uses_only_the_remaining_shared_budget(self):
+        elapsed, timeouts = [0.0], []
+
+        class SlowFirstAttempt:
+            def __call__(self, argv, **kwargs):
+                timeouts.append(kwargs["timeout"])
+                if len(timeouts) == 1:
+                    elapsed[0] += 5.5
+                    return subprocess.CompletedProcess(argv, 255, b"", b"Connection reset by peer")
+                return subprocess.CompletedProcess(argv, 0, b"none_live", b"")
+
+        def advance(seconds):
+            elapsed[0] += seconds
+
+        ssh = SlowFirstAttempt()
+        mac = A.make(ENV, run=ssh, sleep=advance, monotonic=lambda: elapsed[0])
+        self.assertEqual(mac.sessions()["sessions"], [])
+        self.assertEqual(len(timeouts), 2)
+        self.assertLessEqual(timeouts[1], 3.8)
+
     def test_a_dispatch_is_never_retried_after_ssh_failure(self):
         class Offline:
             calls = 0

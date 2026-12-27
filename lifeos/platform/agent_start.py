@@ -72,7 +72,7 @@ def _row(found):
     return {k: v for k, v in zip(FIELDS, found.groups()) if v is not None}
 
 
-def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp):
+def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp, monotonic=time.monotonic):
     """-> an object with start, sessions, status and cancel, or None when the host, user, key or pinned host key is not placed."""
     host = str(environ.get("AGENT_START_HOST") or "").strip()
     user = str(environ.get("AGENT_START_USER") or "").strip()
@@ -85,36 +85,45 @@ def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp):
 
     def call(words, text="", wait=WAIT, read=False):
         nonlocal offline_since
-        argv = [
-            SSH,
-            "-F",
-            "/dev/null",
-            "-i",
-            identity,
-            "-o",
-            "IdentitiesOnly=yes",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=yes",
-            "-o",
-            "UserKnownHostsFile=" + known,
-            "-o",
-            "ConnectTimeout=4",  # two connection attempts plus the retry pause stay below the 10 s gateway budget
-            "-o",
-            "LogLevel=ERROR",
-            f"{user}@{host}",
-            "v" + CONTRACT,  # ssh joins this and the words with a space
-            " ".join(words),
-        ]
         attempts = 2 if read else 1
+        retry_deadline = monotonic() + 9.5 if read else None
         for attempt in range(attempts):
+            timeout = wait
+            connect_timeout = 4
+            if attempt:
+                remaining = retry_deadline - monotonic()
+                if remaining <= 0:
+                    return None, f"Mac offline since {offline_since}" if offline_since else "ssh_failed"
+                timeout = min(wait, remaining)
+                connect_timeout = max(1, min(4, int(remaining)))
+            argv = [
+                SSH,
+                "-F",
+                "/dev/null",
+                "-i",
+                identity,
+                "-o",
+                "IdentitiesOnly=yes",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                "UserKnownHostsFile=" + known,
+                "-o",
+                f"ConnectTimeout={connect_timeout}",
+                "-o",
+                "LogLevel=ERROR",
+                f"{user}@{host}",
+                "v" + CONTRACT,  # ssh joins this and the words with a space
+                " ".join(words),
+            ]
             try:
                 done = run(
                     argv,
                     input=str(text or "")[:DISPATCH_TEXT_MAX].encode(),
                     capture_output=True,
-                    timeout=wait,
+                    timeout=timeout,
                     check=False,
                 )
             except subprocess.TimeoutExpired:
