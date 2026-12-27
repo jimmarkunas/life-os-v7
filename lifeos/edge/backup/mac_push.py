@@ -188,7 +188,9 @@ def encrypt(plain, dest, work, key_file=KEY_FILE, run=subprocess.run):
 
 
 def _sftp_reason(text):
-    text = (text or "").lower()
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", errors="replace")
+    text = str(text or "").lower()
     if "host key verification failed" in text or "remote host identification has changed" in text:
         return "host_key"
     if "could not resolve hostname" in text or "name or service not known" in text or "no route to host" in text:
@@ -209,10 +211,18 @@ def _sftp_reason(text):
 
 
 def _sftp_retryable(text):
-    text = (text or "").lower()
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", errors="replace")
+    text = str(text or "").lower()
     return any(
         marker in text
-        for marker in ("timed out", "connection reset", "connection refused", "broken pipe", "connection closed")
+        for marker in (
+            "could not resolve hostname",
+            "name or service not known",
+            "no route to host",
+            "connection timed out",
+            "connection refused",
+        )
     )
 
 
@@ -237,8 +247,9 @@ def sftp(batch, run=subprocess.run, ssh_key=SSH_KEY, remote=REMOTE, sleep=time.s
             if done.returncode == 0:
                 return done.stdout
             detail = done.stderr or done.stdout
-        except subprocess.TimeoutExpired:
-            detail = "connection timed out"
+        except subprocess.TimeoutExpired as error:
+            detail = error.stderr or error.stdout or ""
+            raise PushError("mac_backup_push_failed", _sftp_reason(detail)) from None
         if attempt == 0 and _sftp_retryable(detail):
             sleep(5)
             continue

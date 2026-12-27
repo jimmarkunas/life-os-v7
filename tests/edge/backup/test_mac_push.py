@@ -372,6 +372,18 @@ class Push(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(delays, [5])
 
+    def test_a_broken_connection_does_not_replay_a_batch_that_may_have_run(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(kwargs["input"])
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="Connection reset by peer")
+
+        with self.assertRaises(mp.PushError) as ctx:
+            mp.sftp("rename staged final\n", run=run, sleep=lambda _: self.fail("must not replay a batch"))
+        self.assertEqual(str(ctx.exception), "mac_backup_push_failed reason=address")
+        self.assertEqual(len(calls), 1)
+
     def test_the_sftp_command_uses_the_dedicated_key_only(self):
         seen = {}
 
