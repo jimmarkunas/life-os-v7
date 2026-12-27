@@ -129,6 +129,57 @@ class Pages(unittest.TestCase):
         self.assertNotIn("left out", " ".join(self.said(search, "how many people fly a kite")[0]))
         self.assertEqual((search.counts()["pages"], search.counts()["unmeasured"]), (3, 0))
 
+    def test_a_damaged_file_is_set_up_again(self):
+        self.search()
+        with open(self.path, "rb") as held:
+            whole = held.read()
+        for left in (b"not a database" * 500, whole[: len(whole) // 2]):
+            for end in ("-wal", "-shm"):
+                if os.path.exists(self.path + end):
+                    os.remove(self.path + end)
+            with open(self.path, "wb") as damaged:
+                damaged.write(left)
+            self.assertIn("A kite needs two people on windy days.", self.said(self.search(), "how many people")[0])
+
+    def test_a_page_in_a_block_that_moves_out_goes_and_one_in_an_archive_toggle_never_comes(self):
+        toggle, inside = "7" * 32, "8" * 32
+        self.notion.nodes[inside] = ["Strings", ("block_id", toggle)]
+        self.notion.edit(inside, block("paragraph", "The string is forty meters."))
+        above = {"parent": {"type": "page_id", "page_id": ROOT}, "type": "toggle", "toggle": {"rich_text": []}}
+        call = self.notion.call
+        self.notion.call = lambda verb, path, body=None: (
+            {"id": toggle, **above} if path == f"/blocks/{toggle}" else call(verb, path, body)
+        )
+        search = self.search()
+        self.assertIn("The string is forty meters.", self.said(search, "how long is the string")[0])
+        above["toggle"] = {"rich_text": [{"plain_text": "Archive"}]}
+        self.every(search)
+        self.assertNotIn("The string is forty meters.", self.said(search, "how long is the string")[0])
+        above["toggle"] = {"rich_text": []}
+        self.every(search)
+        self.assertIn("The string is forty meters.", self.said(search, "how long is the string")[0])
+        above["parent"] = {"type": "page_id", "page_id": OUTSIDE}
+        self.every(search)
+        self.assertNotIn("The string is forty meters.", self.said(search, "how long is the string")[0])
+
+    def test_old_titles_and_nothing_kept_of_what_is_outside(self):
+        for title in (
+            "Archive 2025",
+            "Archive (Dec 2025)",
+            "Archive of job search",
+            "Archives \u2014 2024",
+            "V8 old pages",
+        ):
+            self.notion.nodes[RULES][0] = title
+            search = self.search()
+            self.every(search)
+            self.assertNotIn("A kite needs two people on windy days.", self.said(search, "how many people")[0], title)
+        self.assertFalse(canon._OLD_PAGE.search("Archive policy") or canon._OLD_PAGE.search("How old may a copy be"))
+        self.notion.nodes[OUTSIDE][0] = "Quokka ledger"
+        self.every(search)
+        with open(self.path, "rb") as held:
+            self.assertNotIn(b"Quokka", held.read())
+
     def test_a_new_page_comes_in_and_one_that_is_gone_moved_or_named_old_goes(self):
         search, new = self.search(), "9" * 32
         self.notion.nodes[new] = ["Strings", ("page_id", RULES)]

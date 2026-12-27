@@ -45,11 +45,17 @@ _OLD = re.compile(
     rf"(?:(?:old|previous|former|{_WAS})\b|archives?\W*$)",
     re.I,
 )
+# The title of a page, or of the toggle or table it stands in, may also begin with "Archive" or call its pages old.
+_OLD_PAGE = re.compile(
+    r"^\W*(?:(?:the|our|all) )?archives?\b(?! (?:rule|policy|process|procedure)s?\b)"
+    r"|\bold (?:page|version|cop(?:y|ie)|note|draft|doc|document|file|plan|stuff)s?\b",
+    re.I,
+)
 _NOT_TEXT = ("code", "child_page", "child_database")
 SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
 SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
 POLL_SECONDS, LIST_SECONDS = 300, 3600  # what changed lately; every page, which also shows what moved or is gone
-RULES = "1"  # raise it when what is left out of a page changes: everything is then read and cut again
+RULES = "2"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
 # Below both of these nothing fits well, and the answer says so; it never takes a passage away. Measured with
 # nomic-embed-text over this repository's public rule files: the best passage for a related made-up question scored 0.65
 # to 0.76, for an unrelated one 0.43 to 0.60.
@@ -119,7 +125,7 @@ def passages(page):
 
 _TABLES = """
 CREATE TABLE IF NOT EXISTS about (name TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS node (id TEXT PRIMARY KEY, kind TEXT, parent TEXT, title TEXT, edited TEXT, url TEXT, props TEXT);
+CREATE TABLE IF NOT EXISTS node (id TEXT PRIMARY KEY, kind TEXT, parent TEXT, out INTEGER, edited TEXT, url TEXT);
 CREATE TABLE IF NOT EXISTS page (id TEXT PRIMARY KEY, edited TEXT, final INTEGER);
 CREATE TABLE IF NOT EXISTS passage (id INTEGER PRIMARY KEY, page TEXT, vector BLOB);
 CREATE INDEX IF NOT EXISTS passage_page ON passage (page);
@@ -156,15 +162,21 @@ def _shown(props):
 
 
 def _node(item, kind):
-    """(kind, parent, title, edited, url, props) of a page, data source, database or block as Notion gives it."""
+    """(kind, parent, whether its title leaves it out, edited, url) of a page, data source, database or block as Notion gives
+    it. The title itself is not kept: most of what the login can see is outside the approved roots."""
     parent = (item.get("database_parent") if kind == "data_source_id" else item.get("parent")) or {}
     above = parent.get(parent.get("type"))
     above = f"{parent['type']}:{above.replace('-', '')}" if isinstance(above, str) else ""
-    props = item.get("properties") if kind == "page_id" else None
-    rich = item.get("title") if kind != "page_id" else next((p["title"] for p in props.values() if "title" in p), [])
+    if kind == "page_id":
+        rich = next((p["title"] for p in (item.get("properties") or {}).values() if "title" in p), [])
+    elif kind == "block_id":
+        name = str(item.get("type"))
+        rich = (item.get(name) or {}).get("rich_text") if name == "toggle" or name.startswith("heading_") else []
+    else:
+        rich = item.get("title")
     title = source_lookup._plain(rich) if isinstance(rich, list) else ""
-    row = _shown(props) if (item.get("parent") or {}).get("type") == "data_source_id" and props else ""
-    return kind, above, title, item.get("last_edited_time"), item.get("url"), row
+    out = any(x.search(title) for x in (_OLD, _OLD_PAGE, TGP))
+    return kind, above, int(out), item.get("last_edited_time"), item.get("url")
 
 
 class CanonSearch:
@@ -176,16 +188,32 @@ class CanonSearch:
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
         self._changing = threading.Lock()  # what is held here and what the file holds change together
         self._listed, self.failed, self.whole = None, 0, False
-        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+        try:
+            self._load()
+        except sqlite3.DatabaseError:  # damaged or cut short: it holds nothing that Notion does not have
+            self._clear()
+            self._load()
+
+    def _clear(self):
+        for end in ("", "-wal", "-shm"):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self._path + end)
+
+    def _load(self):
+        os.close(os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600))
         with self._open() as db:
+            if db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("damaged")
             db.executescript(_TABLES)
             if self._about(db, "rules") != RULES:
-                for table in ("node", "page", "passage", "words", "about"):
+                db.execute("DROP TABLE node")
+                db.executescript(_TABLES)
+                for table in ("page", "about"):  # a passage is given only when its page is in "page"
                     db.execute(f"DELETE FROM {table}")
                 self._about(db, "rules", RULES)
             self.whole = self._about(db, "whole") == "1"
-            for ident, page, vector in db.execute("SELECT id, page, vector FROM passage WHERE vector IS NOT NULL"):
-                self._vectors[ident] = _held(page, vector)
+            found = db.execute("SELECT id, page, vector FROM passage WHERE vector IS NOT NULL")
+            self._vectors = {ident: _held(page, vector) for ident, page, vector in found}
 
     @contextlib.contextmanager
     def _open(self):
@@ -211,8 +239,17 @@ class CanonSearch:
 
     def _run(self):
         while not self._stop.is_set():
-            with contextlib.suppress(Exception):  # silent: what is held stays, and the next round tries again
+            try:
                 self.refresh()
+            except sqlite3.OperationalError:  # busy or no room: what is held stays, and the next round tries again
+                pass
+            except sqlite3.DatabaseError:  # damaged while it was in use
+                with contextlib.suppress(Exception), self._changing:
+                    self._clear()
+                    self._listed = None
+                    self._load()
+            except Exception:  # noqa: BLE001  silent: what is held stays, and the next round tries again
+                pass
             self._stop.wait(POLL_SECONDS)
 
     def refresh(self):
@@ -250,7 +287,7 @@ class CanonSearch:
                 rows = {i["id"].replace("-", ""): _node(i, kind) for i in page["results"] if i.get("last_edited_time")}
                 with self._open() as db:
                     db.executemany(
-                        "INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?, ?, ?)", [(i, *n) for i, n in rows.items()]
+                        "INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?, ?)", [(i, *n) for i, n in rows.items()]
                     )
                 seen.update(rows)
                 edits = [n[3] for n in rows.values()]
@@ -263,7 +300,7 @@ class CanonSearch:
 
     def _get(self, db, ident, kind):
         """One node: held, or asked of Notion once. None when it is gone or the login cannot read it."""
-        held = db.execute("SELECT kind, parent, title, edited, url, props FROM node WHERE id = ?", (ident,)).fetchone()
+        held = db.execute("SELECT kind, parent, out, edited, url FROM node WHERE id = ?", (ident,)).fetchone()
         if held:
             return held
         try:
@@ -275,14 +312,14 @@ class CanonSearch:
         if item.get("archived") or item.get("in_trash"):
             return None
         node = _node(item, kind)
-        db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?, ?, ?)", (ident, *node))
+        db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?, ?)", (ident, *node))
         return node
 
     def _order(self, db, ident, kind="page_id"):
         """Which approved root a page hangs under, or None: below no root, or a title on its way there says old or TGP."""
         for _ in range(40):
             node = self._get(db, ident, kind)
-            if node is None or _OLD.search(node[2] or "") or TGP.search(node[2] or ""):
+            if node is None or node[2]:
                 return None
             if mark(ident) in ROOTS:
                 return ROOTS.index(mark(ident))
@@ -296,9 +333,9 @@ class CanonSearch:
         self.failed = 0
         with self._open() as db:
             held = dict(db.execute("SELECT id, edited FROM page WHERE final"))
-            kept = [i for (i,) in db.execute("SELECT id FROM page")]
-            if listed:  # the listing can miss a page that is there, so what it misses is asked for by its id
-                for ident in {i for (i,) in db.execute("SELECT id FROM node WHERE kind = 'page_id'")} - listed:
+            kept = [i for (i,) in db.execute("SELECT id FROM page UNION SELECT page FROM passage")]
+            if listed is not None:  # what it misses, a page or the block a page stands in, is asked for again by its id
+                for ident in {i for (i,) in db.execute("SELECT id FROM node")} - listed:
                     db.execute("DELETE FROM node WHERE id = ?", (ident,))
             nodes = db.execute("SELECT id, edited FROM node WHERE kind = 'page_id'").fetchall()
             wanted = {ident: edited for ident, edited in nodes}
@@ -344,7 +381,8 @@ class CanonSearch:
             self._keep(ident, None, [], True)
             return []
         with self._open() as db:
-            row = self._get(db, ident, "page_id")[5]
+            in_table = self._get(db, ident, "page_id")[1].startswith("data_source_id:")
+        row = _shown(self._client.call("GET", f"/pages/{ident}").get("properties") or {}) if in_table else ""
         cut = passages({**got, "top": [{"type": "paragraph", "lines": [row]}, *got["top"]]} if row else got)
         # Notion gives the minute of an edit, so what was read within two minutes of it is read again
         final = now - got["modified"].timestamp() > 120
@@ -366,7 +404,7 @@ class CanonSearch:
             if got:
                 edited = got["modified"].strftime("%Y-%m-%dT%H:%M:%S.000Z")
                 db.execute("INSERT INTO page VALUES (?, ?, ?)", (ident, edited, int(final)))
-                db.execute("UPDATE node SET edited = ?, title = ? WHERE id = ?", (edited, got["title"], ident))
+                db.execute("UPDATE node SET edited = ? WHERE id = ?", (edited, ident))
                 title = drive_text.safe(got["title"])
                 for heading, text in dict.fromkeys(cut):
                     vector = vectors.get((heading, text))
@@ -505,7 +543,10 @@ def wire(environ):
     if not token or not os.path.isdir(folder):
         return None
     client = Client({"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True)
-    search = CanonSearch(client, os.path.join(folder, "notion-search.db"))
+    try:
+        search = CanonSearch(client, os.path.join(folder, "notion-search.db"))
+    except (OSError, sqlite3.Error):  # no room or no right to write: the service runs without the search
+        return None
     search.start()
     return search
 
