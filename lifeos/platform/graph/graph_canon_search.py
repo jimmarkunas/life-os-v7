@@ -100,6 +100,18 @@ _ASKS = re.compile(  # whether something was decided, is allowed or still holds
     r"|^\W*(?:may|can|should|do|does|did|is|are|was|were|has|have)\b",
     re.I,
 )
+# Someone is named who decided, or the section holds what came of it: that stands, also when it speaks of a proposal.
+_OUTCOME = re.compile(
+    rf"\b(?:approved|decided|rejected|chosen|dropped|withdrawn|confirmed|settled|accepted)(?: \w+)? by {_WHO}\b"
+    rf"|\b{_WHO}(?: \w+)? (?:chose|decided|approved|rejected|dropped|picked|confirmed|accepted|agreed)\b"
+    r"|^\W*(?:Outcome|Applied)\b",
+    re.I | re.M,
+)
+_WAITS = re.compile(  # ... unless it is still his to decide
+    r"for Jim.s (?:review|decision|approval|choice)|waiting for Jim|\b(?:if|until|unless|once|when|before|should) (?:Jim|the owner|you)\b"
+    r"|\bnot (?:yet )?approved\b|\bopen (?:question|decision|point)s?\b",
+    re.I,
+)
 _IN_WORDS = " OR ".join("approved decided decision rejected chose dropped withdrawn confirmed accepted settled".split())
 _PAST = re.compile(r"^\W*superseded (?:by|on) \w", re.I)
 # "This replaces "x"", and the note above a rule that has gone: ""x" below lost to the decision of Dec 25"
@@ -127,7 +139,7 @@ def _stands(title, heading, text):
     if negated and review:
         return "review"
     if review and decided:
-        return ""
+        return "decision" if _OUTCOME.search(words) and not negated and not _WAITS.search(words) else ""
     if decided:
         return "decision"
     return "review" if review else ""
@@ -651,10 +663,10 @@ class CanonSearch:
         worded = [i for (i,) in db.execute(find, (f"({words}) AND ({_IN_WORDS})",))] if words else []
         rows = self._rows(db, "id", list({*near, *worded}))
         anchor = next((i for i in near if i in rows and rows[i][1] == title), None)
-        if anchor is None or self._order(db, rows[anchor][0]) is None:
+        if anchor is None:
             return {}
 
-        def family(page):
+        def family(page):  # by what is held: a question asks Notion nothing and writes nothing
             found = {page}
             for _ in range(40):
                 node = db.execute("SELECT parent FROM node WHERE id = ?", (page,)).fetchone()
@@ -670,7 +682,6 @@ class CanonSearch:
             i
             for i, row in rows.items()
             if row[1] != title
-            and self._order(db, row[0]) is not None
             and (row[0] in relatives or anchor_page in family(row[0]) or relatives.intersection(family(row[0])))
             and close(i) >= CLOSE
             and _stands(*row[1:4]) == "decision"
@@ -781,15 +792,13 @@ class CanonSearch:
             )
         if not self.whole or (near is not None and not self._vectors):
             note["canon"] = "loading"
-        if facts:
+        if facts and near is not None:  # the words alone cannot say that nothing fits
             words = self._words(question)
             every = db.execute("SELECT count(*) FROM passage").fetchone()[0]
             coverage = dict.fromkeys(shown, 0.0)
             total = 0.0
             for word in words:
-                found = [
-                    ident for (ident,) in db.execute("SELECT rowid FROM words WHERE words MATCH ?", (f'"{word}"',))
-                ]
+                found = {i for (i,) in db.execute("SELECT rowid FROM words WHERE words MATCH ?", (f'"{word}"',))}
                 weight = math.log((every + 1) / (len(found) + 0.5))
                 total += weight
                 for ident in shown:

@@ -310,6 +310,9 @@ class Pages(unittest.TestCase):
             ],
             ["review"] * 3,
         )
+        self.assertEqual(canon._stands("Proposal", "Outcome", "Jim approved the proposal."), "decision")
+        self.assertEqual(canon._stands("Plan", "Options", "Approved by Jim, as recommended."), "decision")
+        self.assertEqual(canon._stands("Plan", "Next", "If Jim approved it, we go on. Recommended: two."), "")
         self.notion.edit(RULES, *rows, at="2026-12-03T10:00:00.000Z")
         self.assertTrue(self.said(self.search(), "Is kite launch with two people allowed?")[1]["undecided"])
 
@@ -345,6 +348,7 @@ class Pages(unittest.TestCase):
             with search._open() as db:
                 rows = search._rows(db, "page", [RULES, other])
                 near = [ident for ident, row in rows.items() if row[0] == RULES]
+                search._get = self.fail  # a question asks Notion nothing
                 self.assertEqual(
                     search._elsewhere(db, "Kite launch people decision", "Launching", near, lambda _i: 0.9), {}
                 )
@@ -439,6 +443,7 @@ class Pages(unittest.TestCase):
         fact = search.ask("how many people on windy days", {})["facts"][0]
         self.assertIn("two people", fact["value"])
         self.assertIn("uncertain", fact)
+        self.assertNotIn("weak", self.said(search, "how many people fly a kite")[1])
         self.embed.down = False
         self.every(search)
         self.assertEqual(search.counts()["unmeasured"], 0)
