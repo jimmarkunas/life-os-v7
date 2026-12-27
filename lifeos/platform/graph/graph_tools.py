@@ -675,6 +675,19 @@ SHORT = 4  # words: a question this short needs all its rare words in one ticket
 JIRA_HITS, JIRA_SHOWN = 8, 3  # tickets one text search returns, and the best of them shown with their passage
 
 
+def _jira_words(question):
+    """-> (the question's words as the checks count them, the words Jira is asked, longest first). Words that say little
+    (out, left, run, day) neither ask nor count. Jira gets the words as written ("stale"), not as counted ("stal"): its
+    own word endings would not meet the cut ones."""
+    asked = drive_text.asked_words(question)
+    asked = (asked - jira_ticket.LOW) or asked
+    written = {}
+    for word in re.findall(r"[A-Za-z0-9]+", question):
+        for stem in drive_text.asked_words(word):
+            written.setdefault(stem, word.casefold())
+    return asked, sorted((written.get(w, w) for w in asked), key=lambda w: (-len(w), w))
+
+
 def _jira_text(args, state, now):
     """Jira asked for an ordinary question, by the question's own words: one read-only text search over title, description
     and comments (the projects and the login `jira_ticket` reads, nothing wider), the best few tickets, and for each the
@@ -684,7 +697,7 @@ def _jira_text(args, state, now):
     question = args["question"]
     if not callable(search) or not _canonical_allowed(args, state, SOURCE_TOOL["jira"]):
         return None
-    words = sorted(drive_text.asked_words(question), key=len, reverse=True)
+    asked, words = _jira_words(question)
     if not words:
         return {"facts": [], "freshness": "fresh", "provenance": {"source": "jira", "fetched_at": ct_stamp.stamp(now)}}
     try:
@@ -693,7 +706,7 @@ def _jira_text(args, state, now):
         return None
     if not _canonical_allowed(args, state, SOURCE_TOOL["jira"]):
         return None
-    facts, asked = [], drive_text.asked_words(question)
+    facts = []
     # a ticket whose whole text (all of it, every comment) meets a G2 rule stays out: client matter, email text, secrets
     rows = [r for r in rows if not graph_workspace_exclude.left_out({"summary": r["summary"], "text": r["text"]})]
     # a word is rare when at most half of five or more tickets found hold it (none is rare when every ticket holds all of
@@ -702,7 +715,7 @@ def _jira_text(args, state, now):
     held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
     rare = {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2} if len(rows) >= 5 else set()
     rare = rare or set(asked)
-    need = min(len(asked), max(2, -(-len(asked) * 3 // 5)))
+    need = jira_ticket.needed(len(asked))
     for row in rows:
         text = drive_text.safe(f"{row['summary']}\n{row['text']}")
         part = drive_text.passage(text, question, None, FACT_MAX)
