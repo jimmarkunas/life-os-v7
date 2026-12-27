@@ -142,6 +142,31 @@ python3 tools/buzz_release.py build $FULL /tmp/buzz-$SHA.tgz && scp /tmp/buzz-$S
 REL=/opt/lifeos-buzz-mcp/releases/$SHA; sudo install -d -m 0755 $REL && sudo tar -xzf /tmp/buzz-$SHA.tgz -C $REL --no-same-owner
 python3 tools/buzz_release.py verify $FULL <copy of $REL>    # 0 differences, nothing missing or extra
 sudo -u buzz-mcp env PYTHONPATH=$REL python3 -s -B -c "import lifeos.buzz.mcp"   # dry load as the service user
+# Oracle, only when a finished page index is to go along (see "The page index goes along" below): stage it, checked, beside the live one
+INDEX=${INDEX:-}   # the notion-search.db that tools/ask_sources_check.py finished with this release's code, its run over
+STATE=/var/lib/lifeos-buzz-mcp
+sudo rm -f $STATE/notion-search.db.new
+if [ -n "$INDEX" ]; then
+  sudo -u "$(sudo stat -c %U "$INDEX")" env PYTHONPATH=$REL python3 -s -B - "$INDEX" <<'PY' || { echo "the page index is not finished; stopping before switch" >&2; exit 1; }
+import os, sqlite3, sys
+from lifeos.platform.graph.graph_canon_search import RULES
+os.umask(0o077)
+ready = sys.argv[1] + ".ready"
+if os.path.exists(ready):
+    os.remove(ready)
+held, copy = sqlite3.connect(sys.argv[1]), sqlite3.connect(ready)
+held.backup(copy)
+copy.execute("PRAGMA journal_mode = DELETE")
+one = lambda query: (copy.execute(query).fetchone() or (None,))[0]
+every, left = one("SELECT count(*) FROM passage"), one("SELECT count(*) FROM passage WHERE vector IS NULL")
+good = one("PRAGMA quick_check(1)") == "ok" and one("SELECT value FROM about WHERE name = 'rules'") == RULES
+good = good and one("SELECT value FROM about WHERE name = 'whole'") == "1" and left * 100 <= every
+print("pages", one("SELECT count(*) FROM page"), "passages", every, "not measured", left, "ready" if good else "NOT READY")
+sys.exit(not good)
+PY
+  sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$INDEX.ready" $STATE/notion-search.db.new && sudo rm "$INDEX.ready"
+  test "$(sudo stat -c '%U:%G %a' $STATE/notion-search.db.new)" = "buzz-mcp:buzz-mcp 600" || { echo "the page index has the wrong owner or mode; stopping before switch" >&2; exit 1; }
+fi
 # Oracle: if this SHA is already current, source PREVIOUS_FROM_RECORD from the prior successful release record.
 CURRENT=$(basename "$(readlink -f /opt/lifeos-buzz-mcp/current)")
 if [ "$CURRENT" = "$SHA" ]; then
@@ -158,7 +183,7 @@ TIMER_ROW=$(sudo systemctl list-timers --all --no-legend "$ROLLBACK_UNIT.timer")
 printf '%s\n' "$TIMER_ROW"
 printf '%s\n' "$TIMER_ROW" | grep -Fq "$ROLLBACK_UNIT.timer" || { echo "rollback timer is not listed; stopping before switch" >&2; exit 1; }
 sudo systemctl is-active --quiet "$ROLLBACK_UNIT.timer" || { echo "rollback timer is not active; stopping before switch" >&2; exit 1; }
-sudo env EXPECTED="$SHA" /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'ln -sfn "releases/$EXPECTED" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp'
+sudo env EXPECTED="$SHA" /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'cd /var/lib/lifeos-buzz-mcp && if [ -f notion-search.db.new ]; then systemctl stop lifeos-buzz-mcp; rm -f notion-search.before.db*; for END in "" -wal -shm; do [ ! -e "notion-search.db$END" ] || mv "notion-search.db$END" "notion-search.before.db$END"; done; mv notion-search.db.new notion-search.db; fi; ln -sfn "releases/$EXPECTED" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp'
 # Refresh Hermes only after Buzz active + 401; keep the rollback guard armed.
 registrations() { sed -n 's/^registrations: *\([0-9][0-9]*\)$/\1/p'; }
 BEFORE=$(sh tools/hermes_relist.sh --check | registrations)   # counted after the Buzz restart: only a later one is proof
@@ -180,7 +205,11 @@ ssh -o BatchMode=yes opc@lifeos-edge-01 "sudo env EXPECTED='$EXPECTED' /usr/bin/
 
 The timer is transient and collected; it leaves no timer unit file. A same-SHA rerun uses the original `PREVIOUS` from its successful release record instead of treating the target as its own rollback. The release stops before switching if that record is absent, points at the target, or is not installed. Arming and confirming the timer are mandatory before the switch. The rollback shares a lock with the switch and final check, and only changes `current` if it still names the guarded SHA; rollback restarts Buzz and both Hermes services. Hermes must have written a registration after this release's Buzz restart: the lines in its log are counted before and after the Hermes restart, and a count that did not grow (also after a log rotation) keeps the guard armed. The check output must name this SHA and contain every expected `has` line with no `MISSING`. Only then does the locked Oracle command confirm that exact release, Buzz active + 401, both Hermes services and an active rollback timer before stopping the rollback service and timer. If the guard expires during checks, rollback wins the lock and the final command refuses to disarm it.
 
-Rollback: point `current` back at the previous release directory and restart; the service keeps no ledger or database.
+**The page index goes along (LOS8-29).** The search behind `ask_sources` keeps what it read of the Notion pages in `notion-search.db` in the service's state folder. Without a finished one the gateway reads and measures every page itself and says "some pages are still loading" for about two hours. So set `INDEX` when the live file is missing, unfinished or made by other rules (`RULES` in `graph_canon_search.py`); leave it empty otherwise. The step copies the index, checks the copy (sound, same rules, every page read, at most 1 passage in 100 not measured) and stages it as the service's own file with mode 0600. The switch swaps it in while the service is stopped, as a file that is in use must not be replaced; that adds a second or two. The service then reads only what changed since. The one before stays as `notion-search.before.db`, one copy only, until the next swap.
+
+A rollback of the release needs no step for the index: a release with the same rules reads the new file, and one with other rules or without the search is not harmed by it. To put the index itself back, one command: `ssh opc@lifeos-edge-01 'sudo flock -x /run/lock/lifeos-buzz-release.lock sh -c "cd /var/lib/lifeos-buzz-mcp && test -f notion-search.before.db && systemctl stop lifeos-buzz-mcp && rm -f notion-search.db notion-search.db-wal notion-search.db-shm && for END in \"\" -wal -shm; do [ ! -e notion-search.before.db\$END ] || mv notion-search.before.db\$END notion-search.db\$END; done; systemctl start lifeos-buzz-mcp"'`, then the 401 check.
+
+Rollback: point `current` back at the previous release directory and restart; the service keeps no ledger, and the page index can always be read again.
 
 **The rollback line (LIFE-1238), one command, safe at any hour.** Keep the previous release directory's 12-character sha with every release record, then run: `ssh opc@lifeos-edge-01 'sudo ln -sfn releases/<previous12> /opt/lifeos-buzz-mcp/current && sudo systemctl restart lifeos-buzz-mcp; sleep 5; systemctl is-active lifeos-buzz-mcp; curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8787/mcp -d "{}"'` and expect `active` then `401`. A release switch does the same on its own: it points `current` at the new directory, restarts, waits five seconds and, unless the service is active and answers 401, points `current` back at the previous directory and restarts (the switch prints `SWITCHED <dir>` or `FAILED rolling back`). Releases are immutable and nothing is deleted without Jim's yes, so any earlier directory is a valid target. The current and previous directories are in the Jira record of each release.
 

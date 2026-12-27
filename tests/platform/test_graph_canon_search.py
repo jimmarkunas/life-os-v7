@@ -318,6 +318,7 @@ class Pages(unittest.TestCase):
         self.assertEqual((found[0][0], found[-1]), (new, (old, "replaced")))
         note = 'History: "needs three people" below lost to the decision of Dec 2: two are enough.'
         self.assertTrue(canon._replaces(note, old))
+        self.assertFalse(canon._replaces(note, 'The rule "needs three people" is quoted here.'))
 
     def test_three_texts_that_cannot_be_measured_do_not_stop_the_others(self):
         measure = self.embed

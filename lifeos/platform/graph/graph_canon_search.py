@@ -129,9 +129,11 @@ def _when(day):
 
 
 def _replaces(new, old):
-    """Whether a passage says that it replaces another of its page and names it: by its words or by its time."""
+    """Whether a passage says that it replaces another of its page and names it: by some of its words or by its time. One
+    that only quotes those words itself is not meant."""
     named = [n for said in _REPLACES.findall(new) for n in _NAMES.findall(" ".join(said))]
-    return any(q.casefold() in old.casefold() if q else at in old[:30] for q, at in named)
+    says = lambda q: len(q.split()) > 2 and re.search(rf'(?<!["\u201c]){re.escape(q.strip(" ."))}', old, re.I)
+    return any(says(q) if q else at in old[:30] for q, at in named)
 
 
 def mark(ident):
