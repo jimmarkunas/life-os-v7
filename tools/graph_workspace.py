@@ -421,10 +421,12 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     if now is None:
         now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
     environ = os.environ if environ is None else environ
+    named = {}  # commitments switch on: the person each commitment's words seem to name
     if more is None:
-        more = {} if readers else gwn.readers(environ, now, _load)  # made-up readers bring no live ones with them
+        more = {} if readers else gwn.readers(environ, now, _load, named)  # made-up readers bring no live ones
     readers = readers or personal_readers(environ, now)
     records, links, rejected, merged, status, own = real_rows(readers, now.date().isoformat(), more)
+    links += gwn.link_people(records, named)
     waiting = {ws: [name for name, labels in items.items() if not labels] for ws, items in gw.G2_LIST.items()}
     out(
         json.dumps(

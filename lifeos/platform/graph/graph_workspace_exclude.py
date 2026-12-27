@@ -113,6 +113,14 @@ RULES = (
 CODES = tuple(code for code, _ in RULES)
 
 
+_BYTALOS = re.compile(_WORD.format("bytalos"), re.IGNORECASE)
+
+
+def names_bytalos(row):
+    """True when any text in a row names Bytalos. Such a row is never Personal: the caller of a Personal source leaves it out."""
+    return any(_BYTALOS.search(text) for text in texts(row))
+
+
 def texts(value):
     """Every text in a row: its string values and its keys' values, through lists and nested dicts."""
     if isinstance(value, str):
