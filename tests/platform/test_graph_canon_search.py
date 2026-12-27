@@ -11,6 +11,7 @@ NOW = datetime(2026, 12, 26, tzinfo=timezone.utc)
 PAGE_A = "a" * 32
 PAGE_B = "b" * 32
 PAGE_TEST = "c" * 32
+PAGE_UNLISTED = "d" * 32
 
 
 class _Search(unittest.TestCase):
@@ -43,16 +44,22 @@ class _Search(unittest.TestCase):
                 "id": PAGE_A,
                 "title": "Fixture A",
                 "modified": NOW,
-                "text": f"# Access\nCanonical access rule.\n[child_page {PAGE_B} Fixture B]\n"
-                f"[child_page {PAGE_TEST} Fixture C]",
+                "text": f"# Access\nCanonical access rule.\n[child_page {PAGE_B} Requirement B]\n"
+                f"[child_page {PAGE_TEST} Fixture C]\n[child_page {PAGE_UNLISTED} Notes]",
             },
-            PAGE_B: {"id": PAGE_B, "title": "Fixture B", "modified": NOW, "text": "# Section B\nSynthetic content."},
+            PAGE_B: {
+                "id": PAGE_B,
+                "title": "Requirement B",
+                "modified": NOW,
+                "text": "# Section B\nSynthetic content.",
+            },
             PAGE_TEST: {
                 "id": PAGE_TEST,
                 "title": "Fixture C",
                 "modified": NOW,
                 "text": "| question | expected answer |",
             },
+            PAGE_UNLISTED: {"id": PAGE_UNLISTED, "title": "Notes", "modified": NOW, "text": "Unrelated text."},
         }
         fetch = lambda ident: pages[ident]
         embed = lambda text, query=False: [1.0, 0.0] if query or "access" in text.casefold() else [0.0, 1.0]

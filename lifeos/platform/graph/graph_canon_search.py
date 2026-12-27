@@ -21,7 +21,10 @@ _STOP = frozenset(
     "there these they this was were what when where which who whom why with you your".split()
 )
 _ROUTE = re.compile(r"canon|rule|decision|requirement|v8|people|correct|policy|develop|knowledge|scope|access", re.I)
-_TITLE = re.compile(r"v8|people|rule|correct", re.I)
+_TITLE = re.compile(r"v8|people|rule|correct|decision|requirement|\breq(?:[-\s#:]?\d+)?\b", re.I)
+_CANON_LINK_TITLE = re.compile(
+    r"\b(?:v8 master|people check|rule|decision|correction|requirement|req[-\s#:]?\d+)\b", re.I
+)
 _NOT_SOURCE = re.compile(r"test|question|baseline|data check", re.I)
 _QUESTION_FIELD = re.compile(r"(?im)^\s*(?:question|prompt)\s*[:|]|\|\s*(?:question|prompt)\s*\|")
 _ANSWER_FIELD = re.compile(
@@ -258,6 +261,7 @@ class CanonSearch:
                     roots.add(hit["id"])
 
         # Follow only links and child-page markers from routed canon; never search test artifacts.
+        approved_roots = set(roots)
         todo, seen, pages = [(key, 0) for key in roots], set(), {}
         while todo and len(seen) < _MAX_PAGES:
             page_id, depth = todo.pop(0)
@@ -272,6 +276,8 @@ class CanonSearch:
             except Exception:  # noqa: BLE001  one unreadable page cannot empty other sources
                 continue
             title, text = str(got.get("title") or ""), str(got.get("text") or "")
+            if page_id not in approved_roots and not _CANON_LINK_TITLE.search(title):
+                continue
             if _test_artifact(title, text):
                 continue
             pages[page_id] = got
