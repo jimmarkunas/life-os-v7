@@ -19,11 +19,16 @@ _STOP = frozenset(
     "about after again all also and are did does for from had has have how its jim our tell than that the their them "
     "there these they this was were what when where which who whom why with you your".split()
 )
-_ROUTE = re.compile(r"canon|rule|decision|requirement|v8|people|correct|policy|develop|knowledge|scope|access", re.I)
+_ROUTE = re.compile(
+    r"canon|rule|decision|requirement|v8|people|correct|policy|develop|build|knowledge|scope|access", re.I
+)
 _OUTSIDE_WORKSPACE = re.compile(r"(?<![a-z0-9])(?:bytalos|tgp)(?![a-z0-9])", re.I)
 _WORKSPACE_LABEL = re.compile(r"(?im)^\s*(?:workspace|area)\s*[:|]\s*(?:bytalos|tgp)\s*(?:$|[|])")
 _HISTORICAL = re.compile(r"\b(?:history|historical|archive|past|previous|superseded|retired|archived)\b", re.I)
-_CANON_LINK_TITLE = re.compile(r"\b(?:v8|people|rule|decision|correction|requirement|req[-\s#:]?\d+)\b", re.I)
+_HISTORY_STATE = re.compile(
+    r"(?im)^\s*(?:status|state|lifecycle)\s*[:|]\s*(?:historical|superseded|retired|archived)\b"
+)
+_CANON_LINK_TITLE = re.compile(r"\b(?:v8|people|rule|decision|correction|requirement|build|req[-\s#:]?\d+)\b", re.I)
 _NOT_SOURCE = re.compile(r"test|question|baseline|data check", re.I)
 _QUESTION_FIELD = re.compile(r"(?im)^\s*(?:q|question|prompt|query)\s*[:|]|\|\s*(?:question|prompt|query)\s*\|")
 _ANSWER_FIELD = re.compile(
@@ -66,7 +71,7 @@ def _historical_page(page):
         "\n".join(block.get("lines") or []) for block in top if str(block.get("type") or "") == "callout"
     )
     leading = str(page.get("text") or "")[:1000]
-    return bool(_HISTORICAL.search(title) or _HISTORICAL.search(leading_callout) or _HISTORICAL.search(leading))
+    return bool(_HISTORICAL.search(title) or _HISTORICAL.search(leading_callout) or _HISTORY_STATE.search(leading))
 
 
 def _outside_workspace(route_key="", role="", title="", text=""):
@@ -74,8 +79,30 @@ def _outside_workspace(route_key="", role="", title="", text=""):
         _OUTSIDE_WORKSPACE.search(str(route_key))
         or _OUTSIDE_WORKSPACE.search(str(role))
         or _OUTSIDE_WORKSPACE.search(str(title))
-        or _WORKSPACE_LABEL.search(str(text)[:1000])
+        or _WORKSPACE_LABEL.search(str(text))
     )
+
+
+def _historical_passage(section, body):
+    return bool(_HISTORICAL.search(str(section)) or _HISTORY_STATE.search(str(body)))
+
+
+def _page_links(page):
+    top = page.get("top")
+    if not isinstance(top, list):
+        text = str(page.get("text") or "")
+        return [match.group(1) for match in _CHILD.finditer(text)] + [match.group(1) for match in _LINK.finditer(text)]
+    section, refs = "", []
+    for block in top:
+        kind = str(block.get("type") or "")
+        body = "\n".join(block.get("lines") or [])
+        if kind in ("heading_1", "heading_2", "heading_3"):
+            section = body
+        if _HISTORICAL.search(section) or _historical_passage(section, body):
+            continue
+        refs.extend(match.group(1) for match in _CHILD.finditer(body))
+        refs.extend(match.group(1) for match in _LINK.finditer(body))
+    return refs
 
 
 def _split(text):
@@ -84,7 +111,7 @@ def _split(text):
 
     def flush():
         body = "\n".join(buf).strip()
-        if body:
+        if body and not _historical_passage(section, body):
             out.append((section, body))
         buf.clear()
 
@@ -96,7 +123,11 @@ def _split(text):
             continue
         if line.lstrip().startswith("|"):
             flush()
-            if line.strip() and not re.fullmatch(r"\|[\s|:-]+\|?", line.strip()):
+            if (
+                line.strip()
+                and not re.fullmatch(r"\|[\s|:-]+\|?", line.strip())
+                and not _historical_passage(section, line)
+            ):
                 out.append((section, line.strip()))
         elif not line.strip():
             flush()
@@ -114,7 +145,7 @@ def _page_passages(page):
 
     def flush():
         body = "\n".join(buf).strip()
-        if body:
+        if body and not _historical_passage(section, body):
             out.append((section, body))
         buf.clear()
 
@@ -126,7 +157,7 @@ def _page_passages(page):
             section = body
         elif kind == "table_row":
             flush()
-            if body:
+            if body and not _historical_passage(section, body):
                 out.append((section, body))
         elif kind not in ("child_page", "child_database"):
             buf.extend(line for line in body.splitlines() if line)
@@ -301,10 +332,8 @@ class CanonSearch:
             pages[page_id] = got
             if depth >= _MAX_DEPTH:
                 continue
-            for match in _CHILD.finditer(text):
-                if not _NOT_SOURCE.search(match.group(2)):
-                    todo.append((match.group(1), depth + 1))
-            todo.extend((match.group(1), depth + 1) for match in _LINK.finditer(text))
+            for page_ref in _page_links(got):
+                todo.append((page_ref, depth + 1))
         return pages
 
     def warm(self, permitted=None):
@@ -494,7 +523,7 @@ class CanonSearch:
             {
                 "subject": f"{row['title']} — {row['section'] or 'page'}",
                 "value": row["text"],
-                **({"confidence": "uncertain"} if lexical_only else {}),
+                **({"confidence": "uncertain"} if lexical_only or row.get("vector") is None else {}),
             }
             for row in selected
         ]

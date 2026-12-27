@@ -217,7 +217,22 @@ class _Search(unittest.TestCase):
         self.assertTrue(canon._outside_workspace(route_key="bytalos_people"))
         self.assertTrue(canon._outside_workspace(role="tgp advisor"))
         self.assertTrue(canon._outside_workspace(text="Workspace: Bytalos\nprivate project"))
+        self.assertTrue(canon._outside_workspace(text="Safe prefix\n" + "x" * 1500 + "\nWorkspace: TGP"))
         self.assertFalse(canon._outside_workspace(route_key="personal_goals"))
+
+    def test_history_sections_and_children_are_not_indexed(self):
+        page = {
+            "text": "# Current\nCurrent evidence.\n# Previous version\nOld evidence.",
+            "top": [
+                {"type": "heading_1", "lines": ["Current"]},
+                {"type": "paragraph", "lines": ["Current evidence."]},
+                {"type": "heading_1", "lines": ["Previous version"]},
+                {"type": "paragraph", "lines": ["Old evidence."]},
+                {"type": "child_page", "lines": [f"[child_page {PAGE_B} Requirement]"]},
+            ],
+        }
+        self.assertEqual(canon._page_passages(page), [("Current", "Current evidence.")])
+        self.assertEqual(canon._page_links(page), [])
 
     def test_loading_is_reported_instead_of_an_empty_answer(self):
         instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: None)
@@ -241,6 +256,24 @@ class _Search(unittest.TestCase):
             }
         ]
         result = instance.search("unrelated question", lambda: True)
+        self.assertEqual(result["facts"][0]["confidence"], "uncertain")
+
+    def test_missing_passage_vector_is_marked_uncertain_even_when_query_embedding_works(self):
+        page = {"id": PAGE_A, "title": "Requirement", "modified": NOW, "text": "# Purpose\nAccess applies."}
+        instance = canon.CanonSearch({}, lambda _ident: page, embed=lambda *_a, **_k: [1.0, 0.0])
+        instance._semantic_available = True
+        instance._passages = [
+            {
+                "page_id": PAGE_A,
+                "title": "Requirement",
+                "revision": NOW.isoformat(),
+                "section": "Purpose",
+                "text": "Access applies.",
+                "terms": {"access", "applies"},
+                "vector": None,
+            }
+        ]
+        result = instance.search("access applies", lambda: True)
         self.assertEqual(result["facts"][0]["confidence"], "uncertain")
 
     def test_cold_cache_waits_for_authorized_background_warm(self):
