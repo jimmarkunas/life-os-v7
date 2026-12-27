@@ -1,5 +1,6 @@
 """The pages the search holds: which are read, how they are cut, and what a question gets. Every text and id is made up."""
 
+import contextlib
 import os
 import shutil
 import sqlite3
@@ -292,20 +293,66 @@ class Pages(unittest.TestCase):
         found, note = self.said(self.search(), "what did the dentist say")
         self.assertTrue(found and note["weak"])
 
-    def test_one_failed_measure_does_not_stop_the_others(self):
-        measure, failed = self.embed, []
+    def test_three_texts_that_cannot_be_measured_do_not_stop_the_others(self):
+        measure = self.embed
 
-        def once(text, query=False):
-            if "Start here" in text and not failed:
-                failed.append(text)
-                raise graph_index.Unserved("EMBEDDING_UNREACHABLE")
+        def some(text, query=False):
+            if "bad" in text:
+                raise graph_index.Unserved("EMBEDDING_BAD_REPLY")
             return measure(text, query)
 
-        search = canon.CanonSearch(self.notion, self.path, once)
+        self.notion.edit(ROOT, *(block("table", f"bad | {n}") for n in range(4)))  # the first that are measured
+        search = canon.CanonSearch(self.notion, self.path, some)
         search.refresh()
-        self.assertLessEqual(search.counts()["unmeasured"], 1)
-        search.refresh()
-        self.assertEqual((len(failed), search.counts()["unmeasured"]), (1, 0))
+        self.assertEqual((search.counts()["unmeasured"], search.whole), (4, True))
+
+    def test_a_measure_is_not_kept_for_a_text_that_changed_meanwhile(self):
+        search = self.search()
+        with search._open() as db:
+            page, last = db.execute("SELECT page, max(id) FROM passage").fetchone()
+            db.execute("UPDATE passage SET vector = NULL WHERE id = ?", (last,))
+        page_edited = {"title": "New", "modified": datetime(2026, 12, 5, tzinfo=timezone.utc)}
+
+        def meanwhile(text, _query):  # the new passages take the numbers of the old ones
+            search._keep(page, page_edited, [("", f"The dentist, part {n}.") for n in range(3)], True)
+            return self.embed(text)
+
+        meanwhile.version = self.embed.version
+        search._embed_page = meanwhile
+        search._measure()
+        with search._open() as db:
+            held = db.execute("SELECT id, vector FROM passage WHERE page = ?", (page,)).fetchall()
+        self.assertIn((last, None), held)
+        self.assertNotIn(last, search._vectors)
+
+    def test_the_file_is_free_while_notion_is_asked_where_a_page_hangs(self):
+        call, asked = self.notion.call, []
+        above = {"7" * 32: ("block_id", "8" * 32), "8" * 32: ("page_id", ROOT)}
+        self.notion.nodes["9" * 32] = ["Strings", ("block_id", "7" * 32)]
+        self.notion.edit("9" * 32, block("paragraph", "The string is long."))
+
+        def slow(verb, path, body=None):
+            ident = path.split("/")[-1]
+            if ident not in above:
+                return call(verb, path, body)
+            asked.append(ident)
+            with contextlib.closing(sqlite3.connect(self.path, timeout=0)) as other, other:  # what measuring does
+                other.execute("UPDATE passage SET vector = vector")
+            kind, parent = above[ident]
+            return {"id": ident, "type": "toggle", "toggle": {"rich_text": []}, "parent": {"type": kind, kind: parent}}
+
+        self.notion.call = slow
+        search = self.search()
+        self.assertEqual((len(asked), search.failed, search.counts()["pages"]), (2, 0, 4))
+
+    def test_one_page_in_a_hundred_that_cannot_be_read_does_not_keep_it_loading(self):
+        for n in range(100):
+            self.notion.nodes[f"{n:032d}"] = ["Strings", ("page_id", ROOT)]
+            self.notion.edit(f"{n:032d}", block("paragraph", "The string is long."))
+        fetch = self.notion.fetch
+        self.notion.fetch = lambda ident: fetch(ident) if ident != RULES else {}
+        search = self.search()
+        self.assertEqual((search.failed, self.said(search, "how long is the string")[1]), (1, {}))
 
     def test_a_silent_model_leaves_the_words_marked_uncertain_and_the_measuring_for_later(self):
         self.embed.down = True

@@ -323,6 +323,7 @@ class CanonSearch:
             return None
         node = _node(item, kind)
         db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
+        db.commit()  # Notion may be asked again before this work ends: the file is not kept locked for that long
         return node
 
     def _order(self, db, ident, kind="page_id"):
@@ -449,14 +450,18 @@ class CanonSearch:
                 continue
             try:
                 vector = small(self._embed_page("\n".join(x for x in row[1:] if x), False))
-            except graph_index.Unserved:  # one text it cannot measure does not hold up the rest; three in a row do
+            except graph_index.Unserved:  # a text it cannot measure waits for the next try and holds up no other
                 silent += 1
-                if silent == 3:
-                    raise
+                if silent == 3:  # the texts or the model? A model that does not answer this either ends the try
+                    self._embed_page("Is the model there?", False)
+                    silent = 0
                 continue
             silent = 0
             with self._changing, self._open() as db:
-                if db.execute("UPDATE passage SET vector = ? WHERE id = ?", (vector, ident)).rowcount:
+                # a page read again meanwhile can have given this number to another text
+                same = "SELECT 1 FROM words WHERE rowid = passage.id AND (title, heading, text) = (?, ?, ?)"
+                keep = f"UPDATE passage SET vector = ? WHERE id = ? AND page = ? AND EXISTS ({same})"
+                if db.execute(keep, (vector, ident, *row)).rowcount:
                     self._vectors[ident] = _held(row[0], vector)
 
     def counts(self):
