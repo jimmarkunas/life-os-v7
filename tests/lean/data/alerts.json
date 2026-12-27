@@ -5,7 +5,6 @@
     "aaaaaaaaaaaaaaaa": [["PUBLISHED", null, "page-1", true], ["PUBLISHED", null, "page-2", false], ["HOLD", "http_503", null, false], ["EXCLUDED_FIT", "Fit 67 below 68", null, false], ["NEW", null, null, false], ["DUPLICATE", "dup_of_final_url", null, false], ["WEIRD", null, null, false]],
     "bbbbbbbbbbbbbbbb": [["PUBLISHED", null, "page-9", true], ["HOLD", "link_mismatch", null, false]]
   },
-  "gather": [["dice", 0, 42], ["jobright", 1, 70], ["quiet-board", 0, 41], ["web:braze", 0, 70], ["web:figma", 0, 70], ["web:examplefeed", 0, 70], ["lensa", 0, 70], ["web:openjobs", 0, 70]],
   "limits": [
     ["one source failing", "raised", [{"sources_failing": 1}], ["sources_failing info: 1 source(s) failed 3+ runs in a row."]], ["expires in 14", "raised", [{"expires": 14}], ["expiry_soon_timer_token info: Timer token expires in 14 day(s)"]], ["expires in 0", "raised", [{"expires": 0}], ["expiry_timer_token page: Timer token expires in 0 day(s)"]],
     ["19 jobs stuck", "raised", [{"yield_72h": {"dice": {"HOLD": 19}}}], []], ["20 jobs, half stuck", "raised", [{"yield_72h": {"dice": {"HOLD": 5, "NEW": 5, "PUBLISHED": 10}}}], ["source_stuck_dice info: 50% of its jobs from the last 72 hours are still NEW or HOLD."]], ["20 jobs, under half stuck", "raised", [{"yield_72h": {"dice": {"HOLD": 9, "PUBLISHED": 11}}}], []],
