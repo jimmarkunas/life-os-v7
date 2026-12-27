@@ -538,7 +538,9 @@ def _rerouted(agent, began, out):
     took = began.get("agent") or agent
     if out is not None and took != agent:
         out["window"] = took
-        if agent not in PROGRAMS:  # a program (claude, codex) asks for any window, so the one that took it was not a reroute
+        if (
+            agent not in PROGRAMS
+        ):  # a program (claude, codex) asks for any window, so the one that took it was not a reroute
             out["rerouted_from"] = agent
             out["reroute_why"] = began.get("reroute_why") or "not_given"  # only the Mac's own word, never a guessed one
     return took, (str(began.get("id")) if took != agent else None)
@@ -840,7 +842,11 @@ def _watch(row, args, state):
         word = "stopped"
     elif screen == "finished":
         word = "finished"
-    elif screen in ("idle", "on_screen", "hidden"):  # on_screen and hidden: a Claude app chat whose place a layout reading gave
+    elif screen in (
+        "idle",
+        "on_screen",
+        "hidden",
+    ):  # on_screen and hidden: a Claude app chat whose place a layout reading gave
         word = screen
     else:
         word = "unknown"
