@@ -787,6 +787,8 @@ class _Operations(unittest.TestCase):
         self.assertIn('test "$PREVIOUS" != "$SHA"', release)
         self.assertIn('systemctl is-active --quiet "$ROLLBACK_UNIT.timer"', release)
         self.assertIn("grep -q 'MISSING'", release)
+        self.assertIn('grep -Fq "  has $TOOL"', release)
+        self.assertIn('test "$EXPECTED" = "$SHA"', release)
         self.assertLess(release.index("grep -q 'MISSING'"), release.index("systemctl stop buzz-release-rollback-"))
         for tool in ("day_snapshot", "calendar_events", "todoist_tasks", "memory_recall"):
             self.assertIn(tool, release)
