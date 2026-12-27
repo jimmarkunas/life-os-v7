@@ -64,7 +64,7 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
     if len(records) > MAX_RECORDS or len(records) != sum(
         1 for n in nodes if n.get("ws") == workspace and not n.get("suppressed")
     ):
-        raise gi.Refused("TOO_MANY_RECORDS")
+        raise gi.Refused("VALUE_NOT_ALLOWED:records")
     if any(n.get("ws") != workspace for n in nodes if not n.get("suppressed")):
         raise gi.Failed("ROW_OUTSIDE_SCOPE")
 
