@@ -59,6 +59,8 @@ class Reports(unittest.TestCase):
             "funnel": lambda: funnel.run(0, live, now=now),
             "review": lambda: review.run(0, live, environ={"REVIEW_COMPANY": "Acme", **given}),
             "backlog": lambda: backlog.run(0, live, connect=self.db.connect, client=self.notion, now=now),
+            "excluded": lambda: ex.run(0, live, connect=self.db.connect),
+            "excluded_review": lambda: ex.review(0, live, connect=self.db.connect, client=self.notion),
             "explain": lambda: explain.run(0, live, environ={"EXPLAIN_COMPANY": "Acme", **given}),
         }
         self.notion.fail = given.pop("fail", {})

@@ -1,6 +1,7 @@
 """Finding the employer's own posting when the alert hides it: the public ATS boards, the web search, and the LinkedIn
 lane that tries both before falling back to the LinkedIn page."""
 
+import json
 import unittest
 import urllib.error
 from unittest import mock
@@ -28,6 +29,41 @@ class Matching(unittest.TestCase):
         ):
             self.enterContext(patch)
         return web
+
+    def met(self, jobs, title=SDE, location="", company="Acme Data"):
+        """What a company's Greenhouse board of `jobs` [title, place] gives for this role, and the boards asked."""
+        shown = [
+            {"title": t, "absolute_url": f"u{n}" if t != "No Link" else None, "location": {"name": at} if at else None}
+            for n, (t, at) in enumerate(jobs)
+        ]
+        web = self.web({"greenhouse": {"jobs": shown}} if jobs else {})
+        return [ats_match.match_many([(company, title, location)])[0], len(web.asked)]
+
+    def read(self, kind, body):
+        """The jobs of one board that answers `body`."""
+        self.web({kind: body})
+        return ats_match.board(kind, "acme")
+
+    def sought(self, results, title=SDE, company="Acme Data"):
+        """What the web search gives for a role when it answers `results` [url, title, snippet]."""
+        self.web({SEARCH: {"results": [dict(zip(("url", "title", "snippet"), r, strict=True)) for r in results]}})
+        return search_match.find(company, title)
+
+    def lane(self, answers, given, left=5, **routes):
+        """The LinkedIn lane over alert rows `given` [url, company, title, place, source]: outcomes, searches made."""
+        guest = {"jobPosting/": [tuple(a) if isinstance(a, list) else a for a in answers]}
+        more = {k: tuple(v) if isinstance(v, list) else v for k, v in routes.pop("web", {}).items()}
+        web = self.web(guest | {SEARCH: {"results": []}} | more)
+        out = linkedin.resolve_rows(
+            [(n, *row) for n, row in enumerate(given)], None if left is None else {"left": left}
+        )
+        return [out, sum(SEARCH in url for url in web.asked)]
+
+    def test_a_role_is_taken_only_when_title_company_and_place_leave_one_posting(self):
+        def case(name, helper, args, want):
+            self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args[0], **args[1]))), want)
+
+        rows(self, PAGE["matching"], case)
 
     def test_a_board_is_read_in_its_shape_and_matched_precisely(self):
         def check(case, routes, kind, want, asked):

@@ -2,10 +2,11 @@
 an aggregator twin of an ATS vacancy; a trashed page counts as trashed; a repost links only on clear evidence."""
 
 import datetime as dt
+import json
 import unittest
 from unittest import mock
 
-from lifeos.jobs import audit, guard, hiring_pipeline as hp, repost, retention, store
+from lifeos.jobs import audit, guard, hiring_pipeline as hp, identity, intake, repost, retention, store, tombstone
 from lifeos.platform.notion.notion_adapter import NotionError
 from tests.kit.notion import LANE_OPTIONS
 from tests.lean import Db, Ledger, Notion, example, make, props, rows
@@ -35,6 +36,74 @@ class Leaving(unittest.TestCase):
             self.db.insert("v7_source_items", provider_job_id=f"j{n}", state=state, **ITEM)
         page = {"Posting Date": dt.date(2026, 8, 1), "Applied": False, "Visible Lane": ("select", lane)}
         self.notion.page("p1", source="ledger", **props(**page))
+
+    def purged(self, jobs, live=True, handoff=(), fail=None):
+        """What the Notion purge counts and each job's status after it. A job says how many days ago it was `posted` and
+        `first` surfaced, and how its employer's `board` lists it; `handoff`: the pursuits read, or None (unreadable)."""
+        self.setUp()
+        days = lambda n: None if n is None else (NOW - dt.timedelta(days=n)).date()  # noqa: E731
+        for job in jobs:
+            posted, first, board = days(job.pop("posted", None)), days(job.pop("first", None)), job.pop("board", (0, 0))
+            lane, page = job.get("lane", "Skilled Worker"), f"p{self.db.jobs + 1}"
+            row = self.db.job(
+                **{"status": "PUBLISHED", "notion_page_id": page, "source": "web:acme", "lane": lane} | job
+            )
+            for n, state in enumerate(["CURRENT"] * board[0] + ["REMOVED"] * board[1]):
+                item = {"provider_job_id": f"{row}-{n}", "state": state, "job_id": row}
+                self.db.insert("v7_source_items", **ITEM | item)
+            dates = {k: v for k, v in (("Posting Date", posted), ("First Surfaced", first)) if v}
+            self.notion.page(
+                page,
+                source="ledger",
+                **props(**{"Applied": False, "Visible Lane": ("select", lane.replace("-U", "-u"))} | dates),
+            )
+        self.notion.fail = fail or {}
+        read = [hp.Opportunity("o", t, hp.ACTIVE, 0, *t.split(" — ")) for t in handoff or ()], handoff is not None
+        snapshot = lambda *a, **k: (read[0], "ok" if read[1] else "unreadable")  # noqa: E731
+        with mock.patch.object(hp, "snapshot", snapshot):
+            env = ENV if handoff == () else {"HIRING_PIPELINE_PAGE_ID": "root"}
+            try:
+                counts = retention.run(live, env, NOW, force=True)["notion"]
+            except NotionError as error:
+                counts = {"error": str(error)}
+        left = [row["status"] for row in self.db.rows("v7_jobs")]
+        return [{k: v for k, v in counts.items() if v}, {s: left.count(s) for s in left}]
+
+    def tried(self, ok, tried, live=True, force=""):
+        """A purge `ok` and `tried` hours after the last success and the last attempt: what it says when it does not run."""
+        self.setUp()
+        for key, hours in (("purge_ok", ok), ("purge_try", tried)):
+            if hours is not None:
+                retention._mark(self.db.cursor(), key, NOW - dt.timedelta(hours=hours))
+        with mock.patch.dict(retention.os.environ, {"PURGE_FORCE": force}):
+            return retention.run(live, now=NOW).get("purge") or "ran"
+
+    def back(self, posted, retired=10, same="key", **over):
+        """Whether a vacancy retired `retired` days ago comes in again, posted `posted` days ago."""
+        self.setUp()
+        url, day = "https://jobs.example.com/1", lambda n: NOW - dt.timedelta(days=n)
+        job = dict.fromkeys(("salary", "age_days", "received", "provider_score", "provider"))
+        job |= {"url": url, "status": "NEW", "title": "Program Manager", "company": "Acme", "location": "Austin, TX"}
+        job |= {"source": "dice", "lane": "US Web", "posted": None if posted is None else day(posted).date()} | over
+        key = identity.url_hash(url) if same == "key" else "k"
+        fuzzy = identity.fuzzy_key("Acme", "Program Manager", "Austin, TX", url) if same == "role" else "f"
+        tombstone.write(self.db.cursor(), key, fuzzy, day(retired))
+        new = intake.add_job(self.db.cursor(), job, NOW)[1]
+        return [new, len(self.db.rows("v7_tombstones")), [r["location_text"] for r in self.db.rows("v7_jobs")]]
+
+    def aged(self, days, **cols):
+        """What the database purge leaves of one job first seen `days` ago: its row and its description."""
+        self.setUp()
+        job = self.db.job(first_seen=NOW - dt.timedelta(days=days), **cols)
+        self.db.insert("v7_job_descriptions", **make("store_description_row", job_id=job))
+        counts = retention.purge_database(True, NOW)
+        return [counts["descriptions"], counts["job_rows"], len(self.db.rows("v7_jobs"))]
+
+    def test_what_is_kept_retired_or_let_in_again_at_each_age_and_limit(self):
+        def case(name, helper, args, want):
+            self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args))), want)
+
+        rows(self, map(tuple, example("store_cases", "leaving")), case)
 
     def published(self, url, fit=None, **cols):
         """A sound published job on page p<id> (its link and description pass every guard)."""
