@@ -4,6 +4,7 @@ the alarm is raised by the stage it stops, and the abandon grace is zero.
 """
 
 import io
+import json
 import signal
 import threading
 import time
@@ -13,7 +14,7 @@ from unittest import mock
 
 from lifeos.jobs import tick
 from lifeos.jobs.tick import Step
-from tests.lean import rows
+from tests.lean import example, rows
 
 SIDE_BY_SIDE = {"caps": {}, "parallel": 4}
 
@@ -26,6 +27,66 @@ def quiet(plan, stages, **kwargs):
 
 
 class Tick(unittest.TestCase):
+    def ran(self, steps, budget=2100, quick=False, caps=None, parallel=4):
+        """One tick over `steps` [name, budget, options, what its stage does]: each outcome, the --limit each stage got,
+        the alarms set. A stage takes the seconds it is told, `meet`s another at work, or stays `busy` until stopped."""
+        clock, given, armed, both = [0.0], [], [], threading.Barrier(2)
+
+        def stage(name, does):
+            def work(limit, live):
+                if does == "busy":
+                    while True:
+                        time.sleep(0.001)
+                given.append([name, limit])
+                if does == "meet":
+                    try:
+                        both.wait(0.1)
+                    except threading.BrokenBarrierError:
+                        return 1
+                clock[0] += does if isinstance(does, (int, float)) else 0
+                return does if isinstance(does, dict) else 0
+
+            return work
+
+        plan = tuple(Step(name, seconds, **{k: v for k, v in kw.items()}) for name, seconds, kw, _ in steps)
+        stages, together = {name: stage(name, does) for name, _, _, does in steps}, {"caps": caps, "parallel": parallel}
+        with (
+            mock.patch.object(tick, "EARLY_START_DELAY", 0),
+            mock.patch.object(tick.signal, "alarm", armed.append),
+        ):
+            more = {"clock": lambda: clock[0], "budget": budget, "quick": quick}
+            result, _, _ = quiet(plan, stages, concurrency=None if caps is None else together, **more)
+        return [result, sorted(given), [seconds for seconds in armed if seconds]]
+
+    def ended(self, outcome, bulk=(), not_due=()):
+        """The exit code of a run whose stages end as `outcome`, and the line it prints for them."""
+        out, full = io.StringIO(), tuple(Step(name, 1, bulk=name in bulk) for name in [*outcome, *not_due])
+        out.reconfigure = lambda **kwargs: None
+        with (
+            mock.patch.object(tick, "tick", return_value=dict(outcome)),
+            mock.patch.object(tick, "planned", lambda: full),
+            mock.patch(
+                "lifeos.platform.gate.due.split_plan", lambda plan: (plan, [(Step(n, 1), "x") for n in not_due])
+            ),
+            mock.patch("lifeos.platform.runtime_config.shadow", return_value={"status": "off"}),
+            mock.patch.dict(tick.os.environ, {"LIFEOS_SETTINGS": "off", "GITHUB_STEP_SUMMARY": ""}),
+            redirect_stdout(out),
+        ):
+            code = tick.main([])
+        return [code, next(line for line in out.getvalue().splitlines() if line.startswith("tick: {"))]
+
+    def set_by(self, environ, given=True):
+        """The caps, the parallel count and the last planned stages under these settings."""
+        with mock.patch.dict(tick.os.environ, {} if given else environ):
+            environ = environ if given else None
+            return [tick.concurrency_from_env(environ), [step.name for step in tick.planned(environ)][-6:]]
+
+    def test_each_stage_gets_its_time_its_limit_and_its_turn(self):
+        def case(name, helper, args, want):
+            self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args))), want)
+
+        rows(self, example("store_cases", "tick"), case)
+
     def test_a_skipped_bulk_stage_prints_its_line_and_its_zero_seconds_in_both_runners(self):
         plan, stages = (Step("b1", 20, bulk=True, group="B"), Step("b2", 20, bulk=True, group="B")), {}
 

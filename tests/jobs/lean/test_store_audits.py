@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from lifeos.jobs import safety, security_audit as audit, store
+from lifeos.platform.gate import authorization_gate
 from tests.lean import Rows, example, rows
 
 NOW, TOKEN = dt.datetime(2026, 12, 7, 14, 0, tzinfo=dt.timezone.utc), "ghp_" + "a1B2" * 9  # split: no token shape here
@@ -59,6 +60,40 @@ class Security(unittest.TestCase):
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_bytes(text if isinstance(text, bytes) else text.encode())
         return root
+
+    def said(self, check, files, receipts=None, gate=None, answer=None):
+        """What one check says of a folder holding `files`; `gate`: [decision, provider calls] the access gate gives."""
+
+        def execute(session, request, catalog, policy, grants, used, humans, provider, *rest):
+            for _ in range(gate[1]):
+                provider()
+            return types.SimpleNamespace(decision=gate[0])
+
+        root, post = self.repo(files), {"post": lambda url, body: answer} if answer else {}
+        with mock.patch.object(authorization_gate, "execute", execute) if gate else contextlib.nullcontext():
+            out = audit.RUNNERS[check](root, receipts or {}, NOW, **post)
+        return [out["status"], out["code"], {k: v for k, v in out["counts"].items() if v}]
+
+    def all_said(self, receipts, given=True):
+        """The whole audit of a small clean folder: each check's verdict, and the hour it is dated."""
+        root, options = self.repo(WORKFLOW | ONE), {"dependency_advisories": {"post": CLEAN}}
+        offline = mock.patch.object(audit, "_post_json", side_effect=OSError)
+        with offline, mock.patch.dict(audit.os.environ, {"GITHUB_REPOSITORY": "", "GITHUB_TOKEN": ""}):
+            report = audit.audit(root, receipts, NOW if given else None, **options)
+        return [
+            {r["check"]: r["code"] for r in report["checks"]},
+            report["summary"],
+            report["as_of"][:13] == "2026-12-07T14",
+        ]
+
+    def produced(self, environ):
+        return audit.produce_receipts(environ, get=lambda url, token: {"protected": False})
+
+    def test_a_check_says_ok_only_with_its_own_evidence_and_fails_on_what_it_finds(self):
+        def case(name, helper, args, want):
+            self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args))), want)
+
+        rows(self, example("store_cases", "security"), case)
 
     def test_each_check_passes_only_what_it_read_and_counts_honestly(self):
         self.assertEqual(audit.pinned_packages(self.repo(LOCK)), [("bar", "2.0"), ("foo", "1.0")])
