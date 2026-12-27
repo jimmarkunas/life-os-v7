@@ -5,16 +5,18 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from lifeos.hiring import compile as C, models as M, outcomes, render, snapshot
+from lifeos.hiring import auto_close, compile as C, models as M, outcomes, render, snapshot
 from lifeos.platform import router
 from lifeos.platform.notion import report_region as R
 from lifeos.sources.pipeline import hiring as stage
 from tests.hiring.lean.ledger import SIBLING, TARGET, ledger, pipeline
-from tests.lean import Db, Notion, make
+from tests.lean import Db, Notion, example, make, rows as table
 
 NOW = datetime(2026, 10, 6, 14, 0, tzinfo=ZoneInfo("America/Chicago"))
 PAUSED = M.hold_line(M.PAUSED, "2026-10-05T19:00:00-05:00", "0123456789abcdef")
 EVENT = {"id": "e1", "title": "Interview Acme", "start": "2026-10-08T10:00:00-05:00", "updated": NOW.isoformat()}
+
+KEY, COUNTED = "acme|manager|program|senior", ("unsupported", "unmatched_events", "untitled_pages", "closed", "due")
 
 
 def held(hand=(PAUSED,), page=TARGET):
@@ -26,7 +28,35 @@ def compiled(rows, parents=(), events=(), prior=None, now=NOW):
     return C.compile_rows(rows, list(parents), list(events), prior, ok, now)
 
 
+def drawn(given):
+    """The status line and table rows the page shows for what the sources hold, and what the run counted. `given` lays
+    values over one application; `before` is an earlier run whose snapshot this one starts from."""
+    now, prior = datetime.fromisoformat(given.get("now", NOW.isoformat())), None
+    if "before" in given:
+        *_, prior = drawn({"now": (now - timedelta(hours=1)).isoformat(), **given["before"]})
+    ok = {**dict.fromkeys(("ledger", "parents", "calendar"), True), **given.get("ok", {})}
+    applied = [make("hiring_applied_row") | row for row in given.get("applied", [{}])]
+    pages = [{"rounds": 0, "company": "Acme", "role": "Senior Program Manager", **p} for p in given.get("pages", [])]
+    events = [dict(zip(("title", "start", "updated"), e, strict=False)) for e in given.get("events", [])]
+    heard = [{KEY: given[k]} if k in given else None for k in ("mail", "contact")]
+    got = C.compile_rows(applied, pages, events, prior, ok, now, *heard)
+    got["reasons"] += given.get("reasons", [])
+    kept = (snapshot.build(got, prior, now) or {}) | given.get("kept", {})
+    got |= {"outcome_unread": given.get("unread"), "due": len(auto_close.due(got["rows"]))}
+    text, cells, _ = render.render(got, kept, now, (given.get("close", ""), {KEY: given.get("close_id", TARGET)}))
+    cells = [[cell if isinstance(cell, list) else [cell] for cell in row] for row in cells or []]
+    lines = [" | ".join("".join(t + (f"<{u}>" if u else "") for t, u in cell) for cell in row) for row in cells]
+    return [text, lines, {k: v for k, v in got.items() if v and k in COUNTED}, kept]
+
+
 class HiringPipeline(unittest.TestCase):
+    def shown(self, given):
+        return drawn(given)[:3]
+
+    def test_the_page_shows_each_pursuit_with_its_stage_next_step_and_date_at_every_limit(self):
+        case = lambda name, given, want: self.assertEqual(self.shown(given), want)  # noqa: E731
+        table(self, example("hiring_cases", "pipelines"), case)
+
     def test_a_cleared_hold_stays_cleared_after_its_evidence_leaves_the_window_until_jim_sets_a_new_one(self):
         first, later = compiled([held()], events=[EVENT]), NOW + timedelta(days=40)
         again = compiled([held()], prior=first, now=later)["rows"][0]

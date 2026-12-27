@@ -6,6 +6,7 @@ import json
 import unittest
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -53,6 +54,39 @@ class BrokenOutlook:
 
 
 class OutcomeMail(unittest.TestCase):
+    def read(self, message, roster=(["Fabrikam", "Senior Manager, Operations"],)):
+        """What one mail is taken for: the row it settles, how sure, and whether it is that row's own contact."""
+        mail = {**msg(), "subject": "Fabrikam", "body": REJECTION.partition(" at ")[0], **message}
+        fields = ("company", "role", "applied_on", "event_start")
+        pursuits = [{"key": r[0] + "|" + r[1], **dict(zip(fields, r, strict=False))} for r in roster]
+        found, stats = outcomes.find([mail], pursuits)
+        settled = [[k, v["kind"], v["match"], v["exact"]] for k, v in found.items()]
+        return [settled, [k for k, n in stats.items() if n], list(outcomes.contacts([mail], pursuits))]
+
+    def scan(self, stored, messages, outlook=(), live=True, roster=(FABRIKAM, CONTOSO)):
+        """One scheduled scan: what it reports (or why it stopped) and the record it leaves."""
+        store = Db()
+        accepted = {"schema": 1, "taken_at": NOW.isoformat(), "accepted_at": NOW.isoformat(), "rows": list(roster)}
+        snapshot.STORE.save_verified(store, snapshot.KEY, accepted, snapshot.fail)
+        if stored:
+            outcomes.STORE.save_verified(store, outcomes.KEY, {**accepted, "outcomes": {}} | stored, outcomes.fail)
+        gmail = inbox(*[msg(id=str(i), body=REJECTION) | m for i, m in enumerate(messages or [])])
+        if messages is None:
+            gmail = inbox(broken=True)
+        clients = {"broken": BrokenOutlook(), "empty": SimpleNamespace(messages=lambda *a, **k: [])}
+        try:
+            counts = outcomes.run(0, live, {}, gmail, [(n, clients.get(c)) for n, c in outlook], store, NOW)
+        except outcomes.OutcomeError as error:
+            return [str(error)]
+        found, _, heard, unread = outcomes.load(store)
+        kept = [[k, v["kind"], v["received"][:10]] for k, v in found.items()]
+        return [{k: v for k, v in counts.items() if v}, kept, heard, unread, gmail.calls]
+
+    def test_a_mail_settles_or_reaches_a_row_only_when_it_names_it_and_each_scan_keeps_what_was_accepted(self):
+        case = lambda name, act, given, want: self.assertEqual(getattr(self, act)(*given), want)  # noqa: E731
+        with contextlib.redirect_stdout(io.StringIO()):
+            rows(self, example("hiring_cases", "mail"), case)
+
     def test_a_message_naming_two_pipeline_companies_or_two_unreadable_roles_is_never_guessed(self):
         def check(case, subject, extra, roster, keys):
             found, stats = outcomes.find([msg(subject=subject, body=REJECTION + extra)], roster)
