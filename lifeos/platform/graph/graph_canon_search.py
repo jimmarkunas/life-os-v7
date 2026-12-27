@@ -355,7 +355,9 @@ class CanonSearch:
                 self._about(db, "below", "1")
             self.whole = self._about(db, "whole") == "1"
             self._vectors = {}
-            for ident, _, vector in db.execute("SELECT id, page, vector FROM passage WHERE vector IS NOT NULL ORDER BY id"):
+            for ident, _, vector in db.execute(
+                "SELECT id, page, vector FROM passage WHERE vector IS NOT NULL ORDER BY id"
+            ):
                 self._vectors[ident] = _known(vector[:SHORT])
 
     @contextlib.contextmanager
