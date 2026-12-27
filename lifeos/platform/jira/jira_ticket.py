@@ -132,6 +132,74 @@ def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
     return search
 
 
+TEXT_PROJECTS = "LIFE, LOS8"  # the projects `jira_ticket` may read (TICKET above): nothing wider
+TEXT_FIELDS = "summary,status,updated,description,comment"
+TEXT_TIMEOUT = 4  # seconds, inside the 4.8 an answer is given: a stuck read never outlives its question
+TEXT_MAX = 200_000  # characters of one ticket's own words kept: all of it is checked for what must stay out
+
+
+def _plain(node, out):
+    """The words of an Atlassian document (description or comment body), in reading order."""
+    if isinstance(node, str):
+        out.append(node)
+    elif isinstance(node, dict):
+        if isinstance(node.get("text"), str):
+            out.append(node["text"])
+        for child in node.get("content") or []:
+            _plain(child, out)
+        if node.get("type") in ("paragraph", "heading", "listItem", "codeBlock", "tableRow"):
+            out.append("\n")
+    elif isinstance(node, list):
+        for child in node:
+            _plain(child, out)
+    return out
+
+
+def text_searcher(base, email, token, opener=urllib.request.urlopen):
+    """-> search(words, limit): one read-only text search over title, description and comments of the tickets in
+    TEXT_PROJECTS, with the same login as `reader`. Each row: key, summary, status, updated day, and `text`, the
+    ticket's own words (description, then comments newest first, each with its day). Never writes."""
+    auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
+
+    def search(words, limit):
+        terms = [w for w in dict.fromkeys(re.sub(r"[^\w-]", "", str(w)) for w in words) if len(w) >= 3][:8]
+        if not terms:
+            return []
+        jql = f"project in ({TEXT_PROJECTS}) AND (" + " OR ".join(f'text ~ "{w}"' for w in terms) + ")"
+        query = urllib.parse.urlencode({"jql": jql, "fields": TEXT_FIELDS, "maxResults": min(max(limit, 1), 10)})
+        request = urllib.request.Request(
+            f"{base.rstrip('/')}/rest/api/3/search/jql?{query}",
+            headers={"Authorization": auth, "Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            with opener(request, timeout=TEXT_TIMEOUT) as reply:
+                data = json.loads(reply.read(2_000_000))
+        except (OSError, ValueError):
+            raise TicketError("source_unavailable") from None
+        rows = []
+        for item in (data.get("issues") if isinstance(data, dict) else None) or []:
+            key, fields = item.get("key"), item.get("fields") or {}
+            if not isinstance(key, str) or not TICKET.match(key):  # a key outside LIFE and LOS8 is never shown
+                continue
+            parts = ["".join(_plain(fields.get("description"), []))]
+            comments = ((fields.get("comment") or {}).get("comments")) or []
+            for c in sorted(comments, key=lambda c: str(c.get("created")), reverse=True):
+                parts.append(f"[comment {str(c.get('created'))[:10]}] " + "".join(_plain(c.get("body"), [])))
+            rows.append(
+                {
+                    "key": key,
+                    "summary": str(fields.get("summary") or "")[:SUMMARY_MAX],
+                    "status": ((fields.get("status") or {}).get("name")) or "",
+                    "updated": str(fields.get("updated") or "")[:10],
+                    "text": "\n".join(p for p in parts if p.strip())[:TEXT_MAX],
+                }
+            )
+        return rows
+
+    return search
+
+
 def run(op, args, state):
     """-> the record with its provenance, or raises TicketError(reason)."""
     if op not in OPS:
@@ -190,5 +258,6 @@ def wire(environ, state):
     if base.startswith("https://") and email and token and "\n" not in base + email + token:
         state["read"] = reader(base, email, token)
         state["search"] = searcher(base, email, token)
+        state["search_text"] = text_searcher(base, email, token)
         state["search_active"] = searcher(base, email, token, jql=ACTIVE_JQL)
         state["check_get"] = ticket_check.getter(base, email, token)
