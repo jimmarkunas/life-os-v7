@@ -434,7 +434,7 @@ class RealArea(unittest.TestCase):
         self.area = gw.AuraArea(self.aura)
 
     def test_the_gate_names_the_list_and_the_present_readers_labels(self):
-        self.assertEqual((len(gw.G2_LIST["Personal"]), len(gw.G2_LIST["Bytalos"])), (13, 7))
+        self.assertEqual((len(gw.G2_LIST["Personal"]), len(gw.G2_LIST["Bytalos"])), (14, 7))
         self.assertNotIn("TGP", gw.G2_LIST)
         labels = [label for items in gw.G2_LIST.values() for found in items.values() for label in found]
         self.assertTrue(all(gw._SOURCE.match(label) for label in labels))
