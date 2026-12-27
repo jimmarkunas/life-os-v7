@@ -348,7 +348,63 @@ class Push(unittest.TestCase):
 
         with self.assertRaises(mp.PushError) as ctx:
             mp.push("/x/mac-20261109-0100.tar.gz.gpg", run=run)
-        self.assertEqual(str(ctx.exception), "mac_backup_push_failed")
+        self.assertEqual(str(ctx.exception), "mac_backup_push_failed reason=unknown")
+
+    def test_a_remote_storage_failure_is_logged_as_a_fixed_reason(self):
+        def run(command, **kwargs):
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="No space left on device")
+
+        with self.assertRaises(mp.PushError) as ctx:
+            mp.sftp("put archive part\n", run=run, sleep=lambda _: self.fail("must not retry a space error"))
+        self.assertEqual(str(ctx.exception), "mac_backup_push_failed reason=space")
+
+    def test_a_transient_connection_failure_gets_one_later_retry(self):
+        calls, delays = [], []
+
+        def run(command, **kwargs):
+            calls.append(kwargs["input"])
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(
+                    command, 1, stdout="", stderr="ssh: connect to host box port 22: Connection timed out"
+                )
+            return subprocess.CompletedProcess(command, 0, stdout="connected", stderr="")
+
+        result = mp.sftp("quit\n", run=run, sleep=delays.append)
+        self.assertEqual(result, "connected")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(delays, [5])
+
+    def test_the_words_of_a_mac_are_tried_again_and_a_timeout_inside_a_session_is_not(self):
+        connect = "ssh: connect to host box port 22: "
+        for text, tries in (
+            (connect + "Operation timed out", 2),
+            (connect + "Network is unreachable", 2),
+            (connect + "Network is down", 2),
+            (connect + "Host is down", 2),
+            ("Read from remote host box: Operation timed out", 1),
+            ("Read from remote host box: Connection timed out", 1),
+        ):
+            calls = []
+
+            def run(command, calls=calls, said=text, **kwargs):
+                calls.append(kwargs["input"])
+                return subprocess.CompletedProcess(command, 1, stdout="", stderr=said)
+
+            with self.assertRaises(mp.PushError) as ctx:
+                mp.sftp("rename staged final\n", run=run, sleep=lambda _: None)
+            self.assertEqual((len(calls), ctx.exception.reason), (tries, "address"), text)
+
+    def test_a_broken_connection_does_not_replay_a_batch_that_may_have_run(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(kwargs["input"])
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="Connection reset by peer")
+
+        with self.assertRaises(mp.PushError) as ctx:
+            mp.sftp("rename staged final\n", run=run, sleep=lambda _: self.fail("must not replay a batch"))
+        self.assertEqual(str(ctx.exception), "mac_backup_push_failed reason=address")
+        self.assertEqual(len(calls), 1)
 
     def test_the_sftp_command_uses_the_dedicated_key_only(self):
         seen = {}
