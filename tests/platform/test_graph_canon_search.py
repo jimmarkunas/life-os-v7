@@ -175,6 +175,19 @@ class _Search(unittest.TestCase):
         self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
         self.assertEqual(out["conflicts"][0]["derived_source"], "honcho")
 
+    def test_current_canon_wins_when_deadline_differs(self):
+        result = {
+            "used": ["notion", "honcho"],
+            "facts": [
+                {"source": "notion", "subject": "fixture", "value": "Employees must submit the form by Friday."},
+                {"source": "honcho", "subject": "memory 3", "value": "Employees must submit the form by Monday."},
+            ],
+            "conflicts": [],
+        }
+        out = canon.canonical_memory_wins(result, ["Employees must submit the form by Friday."])
+        self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
+        self.assertEqual(out["conflicts"][0]["derived_source"], "honcho")
+
     def test_overlapping_memory_is_kept_when_it_does_not_disagree(self):
         result = {
             "used": ["notion", "honcho"],

@@ -25,6 +25,9 @@ _ROUTE = re.compile(
 _OUTSIDE_WORKSPACE = re.compile(r"(?<![a-z0-9])(?:bytalos|tgp)(?![a-z0-9])", re.I)
 _WORKSPACE_LABEL = re.compile(r"(?im)^\s*(?:workspace|area)\s*[:|]\s*(?:bytalos|tgp)\b")
 _HISTORICAL = re.compile(r"\b(?:history|historical|archive|past|previous|superseded|retired|archived)\b", re.I)
+_TEMPORAL_WORDS = frozenset(
+    "monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split()
+)
 _HISTORY_STATE = re.compile(
     r"(?im)^\s*(?:status|state|lifecycle)\s*[:|]\s*(?:historical|superseded|retired|archived)\b"
 )
@@ -228,8 +231,13 @@ def canonical_memory_wins(result, canon_texts):
                 c_numbers = set(_NUMBERED.findall(canonical))
                 m_numbers = set(_NUMBERED.findall(str(fact.get("value", ""))))
                 c_stance, m_stance = _stance(terms), _stance(words)
-                differs = (c_stance and m_stance and c_stance != m_stance) or (
-                    c_numbers and m_numbers and c_numbers != m_numbers
+                c_values = set(_words(canonical)) & _TEMPORAL_WORDS
+                m_values = set(_words(str(fact.get("value", "")))) & _TEMPORAL_WORDS
+                slot_differs = bool(c_values and m_values and c_values != m_values)
+                differs = (
+                    (c_stance and m_stance and c_stance != m_stance)
+                    or (c_numbers and m_numbers and c_numbers != m_numbers)
+                    or slot_differs
                 )
                 matches.append(bool(differs))
         if fact.get("source") == "honcho" and matches:
