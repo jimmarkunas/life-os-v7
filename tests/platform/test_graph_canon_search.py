@@ -188,6 +188,19 @@ class _Search(unittest.TestCase):
         self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
         self.assertEqual(out["conflicts"][0]["derived_source"], "honcho")
 
+    def test_current_canon_wins_when_categorical_value_differs(self):
+        result = {
+            "used": ["notion", "honcho"],
+            "facts": [
+                {"source": "notion", "subject": "fixture", "value": "Use the current plan local option."},
+                {"source": "honcho", "subject": "memory 4", "value": "Use the current plan cloud option."},
+            ],
+            "conflicts": [],
+        }
+        out = canon.canonical_memory_wins(result, ["Use the current plan local option."])
+        self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
+        self.assertEqual(out["conflicts"][0]["derived_source"], "honcho")
+
     def test_overlapping_memory_is_kept_when_it_does_not_disagree(self):
         result = {
             "used": ["notion", "honcho"],
