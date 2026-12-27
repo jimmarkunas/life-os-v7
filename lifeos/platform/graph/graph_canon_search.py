@@ -23,8 +23,11 @@ _STOP = frozenset(
 _ROUTE = re.compile(r"canon|rule|decision|requirement|v8|people|correct|policy|develop|knowledge|scope|access", re.I)
 _TITLE = re.compile(r"v8|people|rule|correct", re.I)
 _NOT_SOURCE = re.compile(r"test|question|baseline|data check", re.I)
-_QUESTION_FIELD = re.compile(r"\b(?:question|prompt)\b", re.I)
-_ANSWER_FIELD = re.compile(r"\b(?:expected answer|correct answer|scoring rule|expected evidence)\b", re.I)
+_QUESTION_FIELD = re.compile(r"(?im)^\s*(?:question|prompt)\s*[:|]|\|\s*(?:question|prompt)\s*\|")
+_ANSWER_FIELD = re.compile(
+    r"(?im)^\s*(?:answer|expected(?: answer| evidence)?|correct(?: answer)?|scoring rule)\s*[:|]"
+    r"|\|\s*(?:answer|expected answer|correct answer|scoring rule|expected evidence)\s*\|"
+)
 _NEGATIVE = frozenset(("not", "never", "cannot", "without", "prohibited", "forbidden", "denied"))
 _POSITIVE = frozenset(("must", "require", "required", "always", "allow", "allowed", "may", "should", "can"))
 _NUMBERED = re.compile(r"\b\d+(?:\.\d+)?\s*(?:days?|weeks?|months?|years?|hours?|minutes?)?\b", re.I)
@@ -36,7 +39,11 @@ def _words(text):
 
 
 def _test_artifact(title, text):
-    return bool(_NOT_SOURCE.search(title) or (_QUESTION_FIELD.search(text) and _ANSWER_FIELD.search(text)))
+    if _NOT_SOURCE.search(title):
+        return True
+    question = _QUESTION_FIELD.search(text) or re.search(r"(?m)^\s*\d+[.)]\s+.{12,}\?\s*$", text)
+    answer = _ANSWER_FIELD.search(text) or re.search(r"(?m)^\s*(?:answer|expected|score)\s*[:|]", text, re.I)
+    return bool(question and answer)
 
 
 def _split(text):
@@ -104,7 +111,7 @@ def _cosine(left, right):
 
 
 def provider(search, question, note):
-    got = search.search(question)
+    got = search.search(question, note.get("permitted")) if hasattr(search, "start_warm") else search.search(question)
     note["canon_warm"] = search.consume_warm_request() if hasattr(search, "consume_warm_request") else False
     if got:
         note["canon_partial"] = bool(got.get("partial"))
@@ -153,8 +160,12 @@ def canonical_memory_wins(result, canon_texts):
                 )
                 matches.append(bool(differs))
         if fact.get("source") == "honcho" and matches:
+            # Canon owns an overlapping claim; only call it a conflict when the
+            # recalled value actually disagrees with the current passage.
             if any(matches):
                 conflicts.append(fact)
+            else:
+                kept.append(fact)
         else:
             kept.append(fact)
     if conflicts:
@@ -183,6 +194,8 @@ class CanonSearch:
         self._refresh_lock = threading.Lock()
         self._pages, self._passages = {}, []
         self._warming = False
+        self._warm_done = threading.Event()
+        self._warm_done.set()
         self._semantic_available = None
         self._last_warm = float("-inf")
         self._warm_requested = False
@@ -317,6 +330,7 @@ class CanonSearch:
             if self._warming:
                 return
             self._warming = True
+            self._warm_done.clear()
 
         def run():
             try:
@@ -326,16 +340,24 @@ class CanonSearch:
             finally:
                 with self._lock:
                     self._warming = False
+                    self._warm_done.set()
 
         threading.Thread(target=run, name="canon-page-warm", daemon=True).start()
 
-    def search(self, question):
+    def search(self, question, permitted=None):
         with self._lock:
             passages = list(self._passages)
         if not passages:
             with self._lock:
                 self._warm_requested = True
-            return None
+            # The first authorized request may wait briefly for the background
+            # corpus build; the provider's outer budget still bounds the call.
+            self.start_warm(permitted)
+            self._warm_done.wait(timeout=3.0)
+            with self._lock:
+                passages = list(self._passages)
+            if not passages:
+                return None
         query_terms = set(_words(question))
         query_vector = None
         if self._semantic_available:
@@ -430,7 +452,8 @@ class CanonSearch:
         }
         with self._lock:
             self._warm_requested = True
-        return {"facts": facts, "freshness": "fresh", "revision": revision, "partial": bool(pending)}
+        failed = any(page is None for page in refreshed)
+        return {"facts": facts, "freshness": "fresh", "revision": revision, "partial": bool(pending or failed)}
 
 
 def wire(environ, fetch):

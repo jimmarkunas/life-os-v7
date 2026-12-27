@@ -1807,6 +1807,7 @@ def _ask_sources(args, state):
             source != "graph" or not on_demand or _canonical_routes_allowed(args, state)
         )  # before any read or cache, and again after
 
+    note["permitted"] = lambda: authorized("notion", "before")
     out = memory_router.reason(question, providers, authorized, sources=order)
     if note.get("canon_warm") and out["skipped"].get("notion") != "denied":
         state["canon_search"].start_warm(lambda: authorized("notion", "before"))

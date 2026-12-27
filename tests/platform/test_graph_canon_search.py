@@ -162,6 +162,63 @@ class _Search(unittest.TestCase):
         self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
         self.assertEqual(out["conflicts"][0]["derived_source"], "honcho")
 
+    def test_overlapping_memory_is_kept_when_it_does_not_disagree(self):
+        result = {
+            "used": ["notion", "honcho"],
+            "facts": [
+                {"source": "notion", "subject": "rule", "value": "Access requires approval."},
+                {"source": "honcho", "subject": "memory", "value": "Access requires review."},
+            ],
+            "conflicts": [],
+        }
+        out = canon.canonical_memory_wins(result, ["Access requires approval."])
+        self.assertEqual(len(out["facts"]), 2)
+
+    def test_neutral_test_page_with_question_and_answer_fields_is_excluded(self):
+        self.assertTrue(canon._test_artifact("Notes", "Question: what changed?\nAnswer: fixture text"))
+        self.assertTrue(canon._test_artifact("Notes", "1. What changed this week?\nExpected: fixture text"))
+
+    def test_cold_cache_waits_for_authorized_background_warm(self):
+        page = {"id": PAGE_A, "title": "Fixture", "modified": NOW, "text": "# Access\nAccess requires approval."}
+        instance = canon.CanonSearch({}, lambda _ident: page, embed=lambda *_a, **_k: None)
+
+        def warm(permitted=None):
+            self.assertTrue(permitted())
+            instance._passages = [
+                {
+                    "page_id": PAGE_A,
+                    "title": "Fixture",
+                    "revision": NOW.isoformat(),
+                    "section": "Access",
+                    "text": "Access requires approval.",
+                    "terms": set(canon._words("Access requires approval")),
+                    "vector": None,
+                }
+            ]
+
+        instance.warm = warm
+        result = instance.search("access approval", lambda: True)
+        self.assertTrue(result["facts"])
+
+    def test_one_failed_revision_is_reported_as_partial(self):
+        pages = {PAGE_A: {"id": PAGE_A, "title": "A", "modified": NOW, "text": "# Access\naccess approval"}}
+        instance = canon.CanonSearch({}, lambda ident: pages.get(ident), embed=lambda *_a, **_k: None)
+        instance._passages = [
+            {
+                "page_id": ident,
+                "title": ident,
+                "revision": NOW.isoformat(),
+                "section": "Access",
+                "text": "access approval",
+                "terms": {"access", "approval"},
+                "vector": None,
+            }
+            for ident in (PAGE_A, PAGE_B)
+        ]
+        result = instance.search("access approval")
+        self.assertTrue(result["facts"])
+        self.assertTrue(result["partial"])
+
 
 if __name__ == "__main__":
     unittest.main()
