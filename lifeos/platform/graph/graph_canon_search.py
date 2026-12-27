@@ -331,6 +331,14 @@ class CanonSearch:
             for page in {page for page, text in tests if _TEST.search(text)}:
                 db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
                 db.execute("DELETE FROM passage WHERE page = ?", (page,))
+            if (
+                self._about(db, "below") != "1"
+            ):  # nobody wrote down yet what hangs below the pages: each is read once more
+                rows = db.execute("SELECT id, parent FROM node").fetchall()
+                adverts = {i for i, above in rows if mark(above.partition(":")[2]) in ADVERTS}
+                again = [(i,) for (i,) in db.execute("SELECT id FROM page") if i not in adverts]
+                db.executemany("UPDATE page SET final = 0 WHERE id = ?", again)
+                self._about(db, "below", "1")
             self.whole = self._about(db, "whole") == "1"
             found = db.execute("SELECT id, page, vector FROM passage WHERE vector IS NOT NULL")
             self._vectors = {ident: _held(page, vector) for ident, page, vector in found}
@@ -409,9 +417,7 @@ class CanonSearch:
             for page in notion_pages.pages(fetch, LookupError, "incomplete"):
                 rows = {i["id"].replace("-", ""): _node(i, kind) for i in page["results"] if i.get("last_edited_time")}
                 with self._open() as db:
-                    db.executemany(
-                        "INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?)", [(i, *n) for i, n in rows.items()]
-                    )
+                    self._put(db, rows)
                 seen.update(rows)
                 edits = [n[3] for n in rows.values()]
                 newest = max([newest, *edits])
@@ -426,6 +432,13 @@ class CanonSearch:
         held = db.execute("SELECT kind, parent, out, edited FROM node WHERE id = ?", (ident,)).fetchone()
         if held:
             return held
+        node = self._asked(ident, kind)
+        if node:
+            db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
+            db.commit()  # Notion may be asked again before this work ends: the file is not kept locked for that long
+        return node
+
+    def _asked(self, ident, kind):
         try:
             item = self._client.call("GET", f"/{_PATHS[kind]}/{ident}")
         except NotionError as error:
@@ -434,10 +447,7 @@ class CanonSearch:
             return None
         if item.get("archived") or item.get("in_trash"):
             return None
-        node = _node(item, kind)
-        db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
-        db.commit()  # Notion may be asked again before this work ends: the file is not kept locked for that long
-        return node
+        return _node(item, kind)
 
     def _order(self, db, ident, kind="page_id"):
         """Which approved root a page hangs under, or None."""
@@ -462,49 +472,59 @@ class CanonSearch:
                 return "outside" if kind == "workspace" else "broken"
         return "broken"
 
-    def _table_rows(self, listed):
-        """Notion's listing misses rows, so every table below a root is asked for its own. -> how many adverts are left out"""
+    def _rows_below(self, table):
+        """The pages that are the rows of a table, some at a time, as {id: node}."""
+        body = {"page_size": 100}
+        for page in notion_pages.query(self._client, table, body, LookupError, incomplete="incomplete"):
+            yield {i["id"].replace("-", ""): _node(i, "page_id") for i in page["results"]}
+
+    def _unlisted(self, listed):
+        """Notion's listing misses pages, tables and rows. What is known of them is asked for by its id, and every table below
+        a root for its rows; what cannot be asked now stays as it is known. -> how many adverts are left out"""
         with self._open() as db:
-            held = {i for (i,) in db.execute("SELECT id FROM page")}
-            tables = [i for (i,) in db.execute("SELECT id FROM node WHERE kind = 'data_source_id'")]
+            known = dict(db.execute("SELECT id, kind FROM node"))
+        for ident, kind in known.items():
+            if ident in listed:
+                continue
+            try:  # a block or database is asked for when something hangs below it
+                node = self._asked(ident, kind) if kind in ("page_id", "data_source_id") else None
+            except Exception:  # noqa: BLE001
+                self.failed += 1
+                continue
+            with self._open() as db:
+                db.execute("DELETE FROM node WHERE id = ?", (ident,))
+                self._put(db, {ident: node} if node else {})
         adverts = 0
-        for table in tables:
+        for table in [i for i, kind in known.items() if kind == "data_source_id"]:
             try:
                 with self._open() as db:
                     if self._order(db, table, "data_source_id") is None:
                         continue
-                for page in notion_pages.query(
-                    self._client, table, {"page_size": 100}, LookupError, incomplete="incomplete"
-                ):
-                    rows = {i["id"].replace("-", ""): _node(i, "page_id") for i in page["results"]}
-                    rows = {i: n for i, n in rows.items() if i not in listed}
-                    if mark(table) in ADVERTS:
-                        adverts += len(rows.keys() - held)
-                        continue
+                for rows in self._rows_below(table):
                     with self._open() as db:
-                        db.executemany(
-                            "INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?)", [(i, *n) for i, n in rows.items()]
-                        )
-            except Exception:  # noqa: BLE001  what is held of this table stays, and the next full round asks again
+                        new = {i: n for i, n in rows.items() if i not in known}
+                        if mark(table) in ADVERTS:
+                            adverts += len(new)
+                        else:
+                            self._put(db, new)
+            except Exception:  # noqa: BLE001
                 self.failed += 1
         return adverts
 
+    @staticmethod
+    def _put(db, nodes):
+        db.executemany("INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?)", [(i, *n) for i, n in nodes.items()])
+
     def _read_changed(self, listed):
         """Read every page that is new or edited, and drop what is gone, moved out or old. `listed`: every id Notion has."""
-        self.failed, lost = 0, set()
+        self.failed = 0
+        adverts = self._unlisted(listed) if listed is not None else None
         with self._open() as db:
             held = dict(db.execute("SELECT id, edited FROM page WHERE final"))
             kept = [i for (i,) in db.execute("SELECT id FROM page UNION SELECT page FROM passage")]
-            if listed is not None:  # what it misses, a page or the block a page stands in, is asked for again by its id
-                for ident, kind in db.execute("SELECT id, kind FROM node").fetchall():
-                    if ident not in listed:
-                        db.execute("DELETE FROM node WHERE id = ?", (ident,))
-                        lost |= {ident} if kind == "page_id" else set()
-        adverts = self._table_rows(listed) if listed is not None else None
-        with self._open() as db:
             nodes = db.execute("SELECT id, edited FROM node WHERE kind = 'page_id'").fetchall()
             wanted = {ident: edited for ident, edited in nodes}
-            wanted.update({ident: None for ident in [*kept, *lost] if ident not in wanted})
+            wanted.update({ident: None for ident in kept if ident not in wanted})
         todo, inside, left = [], set(), collections.Counter()
         for ident, edited in wanted.items():
             try:
@@ -555,10 +575,36 @@ class CanonSearch:
             in_table = self._get(db, ident, "page_id")[1].startswith("data_source_id:")
         row = _shown(self._client.call("GET", f"/pages/{ident}").get("properties") or {}) if in_table else ""
         cut = passages({**got, "top": [{"type": "paragraph", "lines": [row]}, *got["top"]]} if row else got)
+        below = self._below(got["text"].replace("-", ""))  # first: a page whose children are not known is read again
         # Notion gives the minute of an edit, so what was read within two minutes of it is read again
         final = now - got["modified"].timestamp() > 120
         self._keep(ident, got, cut, final)
-        return re.findall(r"^\[child_page ([0-9a-f-]{32,36})", got["text"].replace("-", ""), re.M)
+        return below
+
+    def _below(self, text):
+        """The pages in a page, and the rows of a table in it that the listing missed, all written down."""
+        below = re.findall(r"^\[child_page ([0-9a-f]{32})", text, re.M)
+        with self._open() as db:
+            for child in below:
+                self._get(db, child, "page_id")
+        for database in re.findall(r"^\[child_database ([0-9a-f]{32})", text, re.M):
+            try:
+                sources = self._client.call("GET", f"/databases/{database}").get("data_sources") or []
+            except NotionError as error:
+                if str(error) != "NOTION_HTTP_404":  # a view of a table elsewhere has none of its own
+                    raise
+                continue
+            for table in (x["id"].replace("-", "") for x in sources):
+                with self._open() as db:
+                    if db.execute("SELECT 1 FROM node WHERE id = ?", (table,)).fetchone():
+                        continue
+                    if not self._get(db, table, "data_source_id") or mark(table) in ADVERTS:
+                        continue
+                for rows in self._rows_below(table):
+                    with self._open() as db:
+                        self._put(db, rows)
+                    below += rows
+        return below
 
     def _keep(self, ident, got, cut, final):
         """Put a page's passages in the place of what was held of it; an edit measures only what it changed."""

@@ -256,12 +256,27 @@ class Pages(unittest.TestCase):
         self.notion.hidden.add(block_above)
         search.refresh()
         self.assertEqual((search.counts()["pages"], search.counts()["left_out"].get("broken", 0)), (3, 0))
+        child, call = "6" * 32, self.notion.call  # a page in a page: the listing misses it and its first try fails
+        self.notion.nodes[child] = ["Strings", ("page_id", ROOT)]
+        self.notion.edit(child, block("paragraph", "The string is forty meters."))
+        self.notion.hidden.add(child)
+        self.notion.blocks[ROOT].append(block("child_page", f"[child_page {child} Strings]"))
+        with search._open() as db:  # a file from before what is below a page was written down
+            db.execute("DELETE FROM about WHERE name = 'below'")
+        self.notion.call = mock.Mock(
+            side_effect=lambda verb, path, body=None: call(verb, path, body) if child not in path else call("GET", None)
+        )
+        search = self.search()
+        self.assertEqual((search.counts()["pages"], search.failed), (3, 1))
+        self.notion.call = call
+        search.refresh()
+        self.assertEqual((search.counts()["pages"], search.failed), (4, 0))
         with mock.patch.object(canon, "ADVERTS", (canon.mark(TABLE),)):
             self.notion.nodes["8" * 32] = ["Kite wanted", ("data_source_id", TABLE)]
             self.notion.edit("8" * 32, block("paragraph", "Buy a kite."))
             self.notion.hidden.add("8" * 32)
             self.every(search)
-        self.assertEqual((search.counts()["pages"], search.counts()["left_out"]["adverts"]), (3, 1))
+        self.assertEqual((search.counts()["pages"], search.counts()["left_out"]["adverts"]), (4, 1))
 
     def test_only_an_edited_page_is_read_and_only_its_changed_passage_measured(self):
         search = self.search()
