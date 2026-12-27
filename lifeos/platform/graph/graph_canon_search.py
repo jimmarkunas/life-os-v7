@@ -275,7 +275,8 @@ class CanonSearch:
                     concurrent.futures.wait([reading], 1)
                 reading.result()
             self._measure()
-            if full and not self.failed:
+            # a few pages that never can be read are tried every hour and do not keep the rest "loading" for ever
+            if full and self.failed * 100 <= self.counts()["pages"]:
                 with self._open() as db:
                     self._about(db, "whole", "1")
                 self.whole = True

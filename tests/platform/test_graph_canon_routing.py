@@ -71,6 +71,7 @@ class RulePagesInAnAnswer(unittest.TestCase):
         out = ask(pages, ["Tail color: red"])
         self.assertEqual([f["value"] for f in out["facts"]], [*pages.values, "Tail color: red"])
         self.assertNotIn("notice", out)
+        self.assertTrue(out["untrusted_text"])
         pages.weak = True
         out = ask(pages)
         self.assertEqual((len(out["facts"]), "nothing clearly fits" in out["notice"]), (10, True))
