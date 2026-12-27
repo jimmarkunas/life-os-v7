@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from lifeos.hiring import auto_close, compile as C, models as M, outcomes, render, snapshot
+from lifeos.jobs import hiring_pipeline
 from lifeos.platform import router
 from lifeos.platform.notion import report_region as R
 from lifeos.sources.pipeline import hiring as stage
@@ -49,7 +50,36 @@ def drawn(given):
     return [text, lines, {k: v for k, v in got.items() if v and k in COUNTED}, kept]
 
 
+def grown(notion, parent, kids):  # each kid is [kind, text, its own kids]
+    for kind, text, *under in kids:
+        page = kind == "child_page"
+        block = notion.block(parent, kind, None if page else text, **({"title": text} if page else {}))
+        grown(notion, block, under[0] if under else [])
+
+
 class HiringPipeline(unittest.TestCase):
+    def pursued(self, tree, applied=None, rounds=True, unread=()):
+        """Every pursuit read from the page tree and the Ledger rows ([row, page content]), and what is known of it."""
+        rows = [(f"{n:x}" * 32, over) for n, (over, _) in enumerate(applied or [], 10)]
+        notion = ledger(*rows)
+        for (page, _), (_, kids) in zip(rows, applied or [], strict=True):
+            grown(notion, page, kids)
+        grown(notion, root := notion.page(), tree)
+        notion.fail_reads = {f"/blocks/{int(n):032x}/": "NOTION_HTTP_500" for n in unread}
+        got, status = hiring_pipeline.snapshot(notion, root, rounds, None if applied is None else notion)
+        known = [[o.section, o.rounds, o.lead, o.replied, len(o.holds), o.from_row, bool(o.tree_id)] for o in got]
+        return [status, {o.title: [v for v in row if v] for o, row in zip(got, known, strict=True)}]
+
+    def protected(self, company, title, opportunities):
+        """Whether a job is protected by the pursuits ([section, company, role, rounds]) and how far they are."""
+        pursuits = [hiring_pipeline.Opportunity("p", "t", s, n, c, r) for s, c, r, n in opportunities]
+        got = hiring_pipeline.handoff_for(company, title, pursuits)
+        return [got.protected, got.progression_state, len(got.evidence)]
+
+    def test_each_page_and_row_is_read_as_the_pursuit_it_is_and_protects_only_its_own_job(self):
+        case = lambda name, act, given, want: self.assertEqual(getattr(self, act)(*given), want)  # noqa: E731
+        table(self, example("hiring_cases", "pursuits"), case)
+
     def shown(self, given):
         return drawn(given)[:3]
 
