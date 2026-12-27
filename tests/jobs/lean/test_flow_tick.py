@@ -6,6 +6,7 @@ the alarm is raised by the stage it stops, and the abandon grace is zero.
 import io
 import json
 import threading
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -25,11 +26,14 @@ def quiet(plan, stages, **kwargs):
 class Tick(unittest.TestCase):
     def ran(self, steps, budget=2100, quick=False, caps=None, parallel=4):
         """One tick over `steps` [name, budget, options, what its stage does]: each outcome, the --limit each stage got,
-        the alarms set. A stage takes the seconds it is told, `meet`s another at work, or looks for one in vain when `alone`."""
+        the alarms set. A stage takes the seconds it is told, `meet`s another at work, looks for one in vain when
+        `alone`, or stays `busy` until it is stopped."""
         clock, given, armed, both = [0.0], [], [], threading.Barrier(2)
 
         def stage(name, does):
             def work(limit, live):
+                while does == "busy":
+                    time.sleep(0.001)
                 given.append([name, limit])
                 if does in ("meet", "alone"):
                     try:
