@@ -19,6 +19,7 @@ OPP = [hp.Opportunity("o1", "Acme — Program Manager", hp.ACTIVE, 0, "Acme", "P
 LINKEDIN = "https://www.linkedin.com/jobs/view/4482175447"
 WORKDAY = "https://example.wd12.myworkdayjobs.com/northwind/job/Chicago-IL/Project-Manager---Advanced_JR102945"
 TITLE = {"company": "Northwind Technology", "title": "Project Manager - Advanced"}
+BOARD, DESCRIPTION = "https://boards.greenhouse.io/acme/jobs/", make("store_description_row")["full_text"]
 REFUSED = NotionError("NOTION_HTTP_400")
 REFUSED.detail = "validation_error body.filter.and[3]"  # the part of the filter Notion could not take
 
@@ -98,6 +99,52 @@ class Leaving(unittest.TestCase):
         self.db.insert("v7_job_descriptions", **make("store_description_row", job_id=job))
         counts = retention.purge_database(True, NOW)
         return [counts["descriptions"], counts["job_rows"], len(self.db.rows("v7_jobs"))]
+
+    def audited(self, jobs, live=True, handoff=(), fail=None, gate="true", ready=False):
+        """What the audit counts, and each job's status, reason and page after it. `jd`: its description (None: none),
+        `admission`: its Fit; the jobs' links are in the published-link index too."""
+        self.setUp()
+        for job in jobs:
+            text, admission = job.pop("jd", DESCRIPTION), job.pop("admission", None)
+            page = f"p{self.db.jobs + 1}" if job.pop("page", True) else None
+            sound = {"status": "PUBLISHED", "notion_page_id": page, "final_apply_url": f"{BOARD}{self.db.jobs + 71}"}
+            row = self.db.job(**sound | {"title": f"Role {self.db.jobs}"} | job)
+            if text is not None:
+                self.db.insert("v7_job_descriptions", **make("store_description_row", job_id=row, full_text=text))
+            if admission:
+                self.db.insert("v7_job_fit", **make("store_fit_row", job_id=row, admission=admission))
+            if page:
+                self.notion.page(page, **props(**UNTOUCHED))
+        self.notion.fail = fail or {}
+        read = [hp.Opportunity("o", t, hp.ACTIVE, 0, *t.split(" — ")) for t in handoff or ()]
+        snapshot = lambda *a, **k: (read, "unreadable" if handoff is None else "ok")  # noqa: E731
+        with mock.patch.object(hp, "snapshot", snapshot):
+            env = {"V7_FIT_GATE": gate} | ({} if handoff == () else {"HIRING_PIPELINE_PAGE_ID": "root"})
+            counts = audit.run(100, live, env, ready)
+        after = [[r["status"], r["unresolved_reason"], r["notion_page_id"]] for r in self.db.rows("v7_jobs")]
+        return [{k: v for k, v in counts.items() if v}, after]
+
+    def synced(self, jobs, live=True, fail=None):
+        """The Last Seen sync over published jobs [times seen, days since first seen, dated?]: counts, ghosts flagged."""
+        self.setUp()
+        for seen, days, dated in jobs:
+            first, page = NOW - dt.timedelta(days=days), self.notion.page(f"p{self.db.jobs + 1}")
+            row = {"status": "PUBLISHED", "notion_page_id": page, "seen_count": seen, "first_seen": first}
+            self.db.job(**row, last_seen=NOW, **({"posted_date": first.date()} if dated else {}))
+        self.notion.fail = fail or {}
+        with mock.patch.object(repost, "_now", lambda: NOW):
+            counts = repost.sync_last_seen(live=live)
+        return [counts, [r["ghost_flag"] for r in self.db.rows("v7_jobs")], len(self.notion.writes())]
+
+    def seen_again(self, before):
+        """A vacancy that comes in when jobs of its kind were first seen `before` days ago: every row after it."""
+        self.setUp()
+        for days in before:
+            self.db.job(fuzzy_key="f", first_seen=NOW - dt.timedelta(days=days))
+        self.db.job(fuzzy_key="f", first_seen=NOW)
+        repost.link(self.db.cursor(), f"{len(before) + 1:064d}", "f", NOW)
+        columns = ("status", "repost_of", "unresolved_reason", "seen_count")
+        return [[r[c] for c in columns] for r in self.db.rows("v7_jobs")]
 
     def test_what_is_kept_retired_or_let_in_again_at_each_age_and_limit(self):
         def case(name, helper, args, want):

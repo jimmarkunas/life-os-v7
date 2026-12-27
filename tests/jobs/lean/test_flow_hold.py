@@ -10,9 +10,9 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 from lifeos import run
-from lifeos.jobs import alerts as jobs_alerts, hold, store
+from lifeos.jobs import alerts as jobs_alerts, hold, holds, store
 from lifeos.platform import limits
-from tests.lean import Db, clock
+from tests.lean import Db, clock, example, rows
 
 NOW, TOP = datetime(2026, 10, 10, 12, 0), limits.RESOLVE_MAX_ATTEMPTS
 VIEW = "https://www.linkedin.com/jobs/view/430000000"
@@ -34,6 +34,34 @@ class Hold(unittest.TestCase):
 
     def go(self, now=NOW, live=True):
         return hold.run(0, live, now=now)
+
+    def held(self, jobs, at=NOW.isoformat(), live=True):
+        """What the hold run counts and each job's status, reason and link after it. A job says how many `days` it is
+        held, how many days ago it was `posted`, and what else it carries."""
+        self.setUp()
+        now = datetime.fromisoformat(at)
+        for job in jobs:
+            days, posted = job.pop("days", 6.2), job.pop("posted", None)
+            dated = {} if posted is None else {"posted_date": (now - timedelta(days=posted)).date()}
+            tried = {"recovered_at": now - timedelta(hours=job.pop("tried"))} if "tried" in job else {}
+            self.job(now, days, job.pop("reason", "no_match_title"), **dated, **tried, **job)
+        known = lambda v: {k: known(x) for k, x in v.items() if x} if isinstance(v, dict) else v  # noqa: E731
+        return [known(self.go(now, live)), [self.row(i + 1) for i in range(len(jobs))]]
+
+    def waiting(self, jobs):
+        """The Scale-Up hold report: one job [status, reason, days since its last change, has an employer link]."""
+        self.setUp()
+        for status, reason, days, linked in jobs:
+            link = {"final_apply_url": "https://x.example.com/jobs/1"} if linked else {}
+            self.job(days_held=days, reason=reason, status=status, source="web:su-x", **link)
+        with mock.patch.object(holds.enrich, "_now", lambda: NOW):
+            return holds.run(0, False)
+
+    def test_a_hold_is_retried_released_or_ended_at_its_day_and_hour(self):
+        def case(name, helper, args, want):
+            self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args))), want)
+
+        rows(self, example("store_cases", "held"), case)
 
     def test_recovery_is_bounded_per_run(self):
         for _ in range(hold.RECOVER_PER_RUN + 5):
