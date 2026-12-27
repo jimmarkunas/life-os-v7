@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -37,6 +38,39 @@ class Stage(unittest.TestCase):
         for tool in ("day_snapshot", "calendar_events", "todoist_tasks", "memory_recall"):
             self.assertIn(tool, release)
         self.assertLess(release.index("grep -q 'MISSING'"), release.index("systemctl stop buzz-release-rollback-"))
+
+    def test_the_release_guard_is_called_off_only_by_a_registration_after_the_restart(self):
+        with open(os.path.join(ROOT, "docs", "buzz-remote-mcp-deploy.md")) as handle:
+            block = handle.read().split("# Refresh Hermes only after", 1)[1].split("\n```", 1)[0].split("\n", 1)[1]
+        with open(os.path.join(ROOT, "tools", "hermes_relist.sh")) as handle:
+            relist = handle.read().replace("sleep 45", "")
+        old = "MCP server 'lifeos-buzz' (HTTP): registered 4 tool(s): " + ", ".join(
+            f"mcp__lifeos_buzz__{t}" for t in ("day_snapshot", "calendar_events", "todoist_tasks", "memory_recall")
+        )
+        for registers, called_off in ((True, True), (False, False)):
+            with tempfile.TemporaryDirectory() as folder:
+                at = lambda name, folder=folder: os.path.join(folder, name)
+                os.mkdir(at("tools")), os.mkdir(at("bin"))
+                new = f"echo \"{old}\" >> '{at('log')}'" if registers else ":"
+                files = {
+                    "log": old + "\n",
+                    "tools/hermes_relist.sh": relist.replace(
+                        "/var/lib/hermeseval/home/.hermes/logs/agent.log", at("log")
+                    ),
+                    # the last argument is what would run on Oracle: here, or only noted when it stops the guard
+                    "bin/ssh": "#!/bin/sh\nfor c; do :; done\ncase $c in *'systemctl stop'*) touch "
+                    f"'{at('off')}';; *) sh -c \"$c\";; esac\n",
+                    "bin/sudo": '#!/bin/sh\nexec "$@"\n',
+                    "bin/readlink": "#!/bin/sh\necho releases/abc\n",
+                    "bin/systemctl": f"#!/bin/sh\ncase $1 in restart) {new};; *) echo active;; esac\n",
+                }
+                for name, text in files.items():
+                    with open(at(name), "w") as handle:
+                        handle.write(text)
+                    os.chmod(at(name), 0o755)
+                env = {"PATH": at("bin") + ":/usr/bin:/bin", "SHA": "abc"}
+                done = subprocess.run(["sh", "-euc", block], cwd=folder, env=env, capture_output=True, text=True)
+                self.assertEqual((os.path.exists(at("off")), done.returncode == 0), (called_off,) * 2, done.stderr)
 
     def dest(self):
         return os.path.join(tempfile.mkdtemp(), "tree")

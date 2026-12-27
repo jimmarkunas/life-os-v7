@@ -160,9 +160,14 @@ printf '%s\n' "$TIMER_ROW" | grep -Fq "$ROLLBACK_UNIT.timer" || { echo "rollback
 sudo systemctl is-active --quiet "$ROLLBACK_UNIT.timer" || { echo "rollback timer is not active; stopping before switch" >&2; exit 1; }
 sudo env EXPECTED="$SHA" /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'ln -sfn "releases/$EXPECTED" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp'
 # Refresh Hermes only after Buzz active + 401; keep the rollback guard armed.
+registrations() { sed -n 's/^registrations: *\([0-9][0-9]*\)$/\1/p'; }
+BEFORE=$(sh tools/hermes_relist.sh --check | registrations)   # counted after the Buzz restart: only a later one is proof
+test -n "$BEFORE" || { echo "Hermes registrations cannot be counted; keep rollback armed" >&2; exit 1; }
 sh tools/hermes_relist.sh
 HERMES_CHECK=$(sh tools/hermes_relist.sh --check)
 printf '%s\n' "$HERMES_CHECK"
+AFTER=$(printf '%s\n' "$HERMES_CHECK" | registrations)
+test "${AFTER:-0}" -gt "$BEFORE" || { echo "Hermes has not registered since this release's restart; keep rollback armed" >&2; exit 1; }
 if printf '%s\n' "$HERMES_CHECK" | grep -q 'MISSING'; then echo "Hermes is missing a required tool; keep rollback armed" >&2; exit 1; fi
 for TOOL in day_snapshot calendar_events todoist_tasks memory_recall; do
   printf '%s\n' "$HERMES_CHECK" | grep -Fq "  has $TOOL" || { echo "Hermes tool check incomplete; keep rollback armed" >&2; exit 1; }
@@ -173,7 +178,7 @@ test "$EXPECTED" = "$SHA" || { echo "Hermes check is for a different release; ke
 ssh -o BatchMode=yes opc@lifeos-edge-01 "sudo env EXPECTED='$EXPECTED' /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'test \"\$(readlink -f /opt/lifeos-buzz-mcp/current)\" = \"/opt/lifeos-buzz-mcp/releases/\$EXPECTED\" && systemctl is-active --quiet lifeos-buzz-mcp && test \"\$(curl -s -o /dev/null -w \"%{http_code}\" -X POST http://127.0.0.1:8787/mcp -d \"{}\")\" = 401 && systemctl is-active --quiet hermes-eval-backend && systemctl is-active --quiet hermes-eval-buzz && systemctl is-active --quiet buzz-release-rollback-\$EXPECTED.timer && systemctl stop buzz-release-rollback-\$EXPECTED.service buzz-release-rollback-\$EXPECTED.timer'"
 ```
 
-The timer is transient and collected; it leaves no timer unit file. A same-SHA rerun uses the original `PREVIOUS` from its successful release record instead of treating the target as its own rollback. The release stops before switching if that record is absent, points at the target, or is not installed. Arming and confirming the timer are mandatory before the switch. The rollback shares a lock with the switch and final check, and only changes `current` if it still names the guarded SHA; rollback restarts Buzz and both Hermes services. The check output must name this SHA and contain every expected `has` line with no `MISSING`. Only then does the locked Oracle command confirm that exact release, Buzz active + 401, both Hermes services and an active rollback timer before stopping the rollback service and timer. If the guard expires during checks, rollback wins the lock and the final command refuses to disarm it.
+The timer is transient and collected; it leaves no timer unit file. A same-SHA rerun uses the original `PREVIOUS` from its successful release record instead of treating the target as its own rollback. The release stops before switching if that record is absent, points at the target, or is not installed. Arming and confirming the timer are mandatory before the switch. The rollback shares a lock with the switch and final check, and only changes `current` if it still names the guarded SHA; rollback restarts Buzz and both Hermes services. Hermes must have written a registration after this release's Buzz restart: the lines in its log are counted before and after the Hermes restart, and a count that did not grow (also after a log rotation) keeps the guard armed. The check output must name this SHA and contain every expected `has` line with no `MISSING`. Only then does the locked Oracle command confirm that exact release, Buzz active + 401, both Hermes services and an active rollback timer before stopping the rollback service and timer. If the guard expires during checks, rollback wins the lock and the final command refuses to disarm it.
 
 Rollback: point `current` back at the previous release directory and restart; the service keeps no ledger or database.
 
