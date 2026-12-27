@@ -25,6 +25,8 @@ RENEW_WITHIN = 30 * 86400
 MIN_NEW = 50 * 86400  # a freshly minted token must be good for at least this long
 API = "http://127.0.0.1:8000"
 MCP = "http://127.0.0.1:8787/mcp"
+MCP_READY_TIMEOUT = 30
+MCP_POLL_INTERVAL = 1
 ALERT = "/opt/lifeos-buzz-mcp/current/bin/honcho-alert"
 SERVICE = "lifeos-buzz-mcp"
 MINT = [
@@ -103,22 +105,58 @@ def answers(token, opener=urllib.request.urlopen):
         return False
 
 
-def mcp_ok(run=subprocess.run, opener=urllib.request.urlopen, sleep=time.sleep):
-    sleep(3)
-    if run(["systemctl", "is-active", "--quiet", SERVICE]).returncode != 0:
-        return False
+def mcp_ok(run=subprocess.run, opener=urllib.request.urlopen, sleep=time.sleep, monotonic=time.monotonic):
+    deadline = monotonic() + MCP_READY_TIMEOUT
+    while True:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return False
+        try:
+            active = run(["systemctl", "is-active", "--quiet", SERVICE], timeout=min(5, remaining)).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            active = False
+        if active:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                return False
+            try:
+                request = urllib.request.Request(
+                    MCP,
+                    data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+                    method="POST",
+                    headers={"Content-Type": "application/json"},
+                )
+                opener(request, timeout=min(5, remaining))
+                return False
+            except urllib.error.HTTPError as err:
+                if err.code == 401:
+                    return True
+            except (urllib.error.URLError, OSError):
+                pass
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return False
+        sleep(min(MCP_POLL_INTERVAL, remaining))
+
+
+def invocation_id(run=subprocess.run):
     try:
-        request = urllib.request.Request(
-            MCP,
-            data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
-            method="POST",
-            headers={"Content-Type": "application/json"},
+        result = run(
+            ["systemctl", "show", "--property=InvocationID", "--value", SERVICE],
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
-        opener(request, timeout=20)
-        return False
-    except urllib.error.HTTPError as err:
-        return err.code == 401
-    except (urllib.error.URLError, OSError):
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    value = (result.stdout or "").strip()
+    return value if result.returncode == 0 and value and value != "0" * 32 else ""
+
+
+def restart_service(run=subprocess.run):
+    try:
+        return run(["systemctl", "restart", SERVICE], timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
         return False
 
 
@@ -139,7 +177,15 @@ def alert(why, run=subprocess.run):
         pass
 
 
-def renew(now=None, path=CONFIG, run=subprocess.run, opener=urllib.request.urlopen, sleep=time.sleep, out=print):
+def renew(
+    now=None,
+    path=CONFIG,
+    run=subprocess.run,
+    opener=urllib.request.urlopen,
+    sleep=time.sleep,
+    out=print,
+    monotonic=time.monotonic,
+):
     """-> 0 ok (renewed or not yet due), 1 failed (alert sent, old token in place)."""
     now = now if now is not None else time.time()
     old = read_token(path)
@@ -163,13 +209,24 @@ def renew(now=None, path=CONFIG, run=subprocess.run, opener=urllib.request.urlop
         alert("The new token was not accepted by Honcho.", run)
         out("new token not accepted")
         return 1
+    old_invocation = invocation_id(run)
+    if not old_invocation:
+        alert("The MCP restart identity could not be read; the token was not changed.", run)
+        out("restart identity unavailable")
+        return 1
     write_token(new, path)
-    run(["systemctl", "restart", SERVICE], timeout=60)
-    if not mcp_ok(run, opener, sleep):
+    restarted = restart_service(run)
+    new_invocation = invocation_id(run) if restarted else ""
+    if (
+        not restarted
+        or not new_invocation
+        or new_invocation == old_invocation
+        or not mcp_ok(run, opener, sleep, monotonic)
+    ):
         write_token(old, path)
-        run(["systemctl", "restart", SERVICE], timeout=60)
-        alert("The MCP did not come back with the new token; the old token was put back.", run)
-        out("rolled back")
+        restored = restart_service(run)
+        alert("The MCP restart was not verified with the new token; the old token was put back.", run)
+        out("rolled back" if restored else "rolled back; service restart failed")
         return 1
     out(f"renewed: new token days left: {int(nc['exp'] - now) // 86400}")
     return 0
