@@ -201,6 +201,19 @@ class _Search(unittest.TestCase):
         self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
         self.assertEqual(out["conflicts"][0]["derived_source"], "honcho")
 
+    def test_current_canon_keeps_complementary_requirement(self):
+        result = {
+            "used": ["notion", "honcho"],
+            "facts": [
+                {"source": "notion", "subject": "fixture", "value": "Access requires legal review."},
+                {"source": "honcho", "subject": "memory 5", "value": "Access requires manager review."},
+            ],
+            "conflicts": [],
+        }
+        out = canon.canonical_memory_wins(result, ["Access requires legal review."])
+        self.assertEqual(len(out["facts"]), 2)
+        self.assertEqual(out["conflicts"], [])
+
     def test_overlapping_memory_is_kept_when_it_does_not_disagree(self):
         result = {
             "used": ["notion", "honcho"],

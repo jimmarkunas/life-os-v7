@@ -25,6 +25,18 @@ _ROUTE = re.compile(
 _OUTSIDE_WORKSPACE = re.compile(r"(?<![a-z0-9])(?:bytalos|tgp)(?![a-z0-9])", re.I)
 _WORKSPACE_LABEL = re.compile(r"(?im)^\s*(?:workspace|area)\s*[:|]\s*(?:bytalos|tgp)\b")
 _HISTORICAL = re.compile(r"\b(?:history|historical|archive|past|previous|superseded|retired|archived)\b", re.I)
+_VALUE_GROUPS = (
+    frozenset("monday tuesday wednesday thursday friday saturday sunday".split()),
+    frozenset("january february march april may june july august september october november december".split()),
+    frozenset(("local", "cloud")),
+    frozenset(("online", "offline")),
+    frozenset(("active", "inactive")),
+    frozenset(("open", "closed")),
+    frozenset(("public", "private")),
+    frozenset(("personal", "business")),
+    frozenset(("current", "previous")),
+    frozenset(("required", "optional")),
+)
 _HISTORY_STATE = re.compile(
     r"(?im)^\s*(?:status|state|lifecycle)\s*[:|]\s*(?:historical|superseded|retired|archived)\b"
 )
@@ -230,8 +242,7 @@ def canonical_memory_wins(result, canon_texts):
                 c_stance, m_stance = _stance(terms), _stance(words)
                 c_values = set(_words(canonical))
                 m_values = set(_words(str(fact.get("value", ""))))
-                c_only, m_only = c_values - m_values, m_values - c_values
-                slot_differs = len(c_values & m_values) >= 3 and len(c_only) == len(m_only) == 1
+                slot_differs = _value_slot_differs(c_values, m_values)
                 differs = (
                     (c_stance and m_stance and c_stance != m_stance)
                     or (c_numbers and m_numbers and c_numbers != m_numbers)
@@ -261,6 +272,10 @@ def _stance(tokens):
     if _NEGATIVE & tokens:
         return "negative"
     return "positive" if _POSITIVE & tokens else None
+
+
+def _value_slot_differs(left, right):
+    return any((left & group) and (right & group) and (left & group) != (right & group) for group in _VALUE_GROUPS)
 
 
 class CanonSearch:
