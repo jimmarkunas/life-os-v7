@@ -14,7 +14,7 @@ from unittest import mock
 from lifeos.jobs import store as jobs_store
 from lifeos.jobs.fit import edge
 from lifeos.platform.http import Fetched
-from lifeos.platform.notion.notion_client import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from tests.fakes.gmail import FakeGmail
 from tests.fakes.jira import FakeJira
 from tests.jobs.fakes_jobsdb import JobsDB

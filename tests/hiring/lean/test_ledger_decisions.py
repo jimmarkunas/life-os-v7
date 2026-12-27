@@ -9,7 +9,7 @@ from lifeos.hiring import auto_close as A
 from lifeos.hiring import decision as D
 from lifeos.hiring import decision_sync as S
 from lifeos.hiring import models as M
-from lifeos.platform.notion.notion_client import NotionError
+from lifeos.platform.notion.notion_adapter import NotionError
 from tests.lean import example, props, rows
 from tests.lean.hiring import COMPANY, ROLE, TARGET, ledger, read
 
