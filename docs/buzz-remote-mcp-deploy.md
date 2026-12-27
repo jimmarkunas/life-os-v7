@@ -210,13 +210,14 @@ The timer is transient and collected; it leaves no timer unit file. A same-SHA r
 ```
 set -eu; umask 077; T=/var/tmp/lifeos-ask-test   # CODE: a clean checkout of the merged commit; INDEX, QUESTIONS: private files
 sudo test ! -e $T || { echo "an earlier run is still there" >&2; exit 1; }
-sudo install -d -o buzz-mcp -g buzz-mcp -m 0700 $T $T/run && trap 'sudo rm -rf /var/tmp/lifeos-ask-test' EXIT
+trap 'rm -f "$INDEX.ask"; sudo rm -rf /var/tmp/lifeos-ask-test' EXIT   # before anything is copied, so that a failure leaves nothing
+sudo install -d -o buzz-mcp -g buzz-mcp -m 0700 $T $T/run
 git -C "$CODE" archive HEAD lifeos tools deploy | sudo -u buzz-mcp tar -x -C $T
 python3 - "$INDEX" "$INDEX.ask" <<'PY'
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as held, sqlite3.connect(sys.argv[2]) as copy: held.backup(copy)
 PY
-sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$INDEX.ask" $T/run/notion-search.db && rm "$INDEX.ask"
+sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$INDEX.ask" $T/run/notion-search.db
 sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$QUESTIONS" $T/run/questions.json
 CREDS=(); while read -r LINE; do CREDS+=(-p "$LINE"); done < <(systemctl cat lifeos-buzz-mcp | grep '^LoadCredentialEncrypted=.')
 ENVS=(); while read -r LINE; do ENVS+=(-p "$LINE"); done < <(systemctl cat lifeos-buzz-mcp | grep '^EnvironmentFile=.')
