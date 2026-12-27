@@ -39,7 +39,7 @@ def stuck(cursor, now):
 
 
 def _units(text):
-    return len(text.encode("utf-16-le")) // 2
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
 def body_shape(blocks):
