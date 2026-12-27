@@ -607,6 +607,47 @@ class IncrementalScanTest(unittest.TestCase):
             night() == [] and "links_v" not in state["pages"][pid(4)]
         )  # all live pages have it; trashed is never read
 
+    def test_a_fill_page_not_read_completely_keeps_its_old_record_without_the_marker(self):
+        edited = "2026-11-30T00:00:00.000Z"
+        old = {"edited": edited, "ok": True, "findings": [["blocks[0]", "token"]], "children": [], "links": [pid(7)]}
+        state = {"pages": {pid(1): dict(old)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+
+        class Broken(Workspace):
+            def get_page(self, page_id):
+                return {"id": page_id, "last_edited_time": edited, "properties": {}, "parent": {"type": "workspace"}}
+
+            def call(self, method, path, body=None):
+                if path.startswith("/blocks/"):
+                    raise RuntimeError("block read failed")
+                return super().call(method, path, body)
+
+            call_once = call
+
+        report = audit.audit_workspace(Broken({}), state=state, incremental=True)
+        kept = report.manifest["pages"][pid(1)]
+        assert "links_v" not in kept and kept["findings"] == old["findings"] and kept["links"] == [pid(7)]
+        assert kept["fill_tries"] == 1 and [f.category for f in report.findings] == ["token"]
+        assert audit.links_fill({pid(0): {**old, "fill_tries": 1}, pid(9): dict(old)}) == {pid(0), pid(9)}
+        with mock.patch.object(audit, "LINKS_FILL_PER_RUN", 1):  # a page that keeps failing moves behind the others
+            assert audit.links_fill({pid(0): {**old, "fill_tries": 1}, pid(9): dict(old)}) == {pid(9)}
+
+    def test_the_fill_checks_the_room_before_each_page_so_the_run_still_saves(self):
+        edited = "2026-11-30T00:00:00.000Z"
+        old = {"edited": edited, "ok": True, "findings": [], "children": []}
+        state = {"pages": {pid(n): dict(old) for n in range(1, 21)}, "checkpoint": "2026-12-01T00:00:00.000Z"}
+
+        class Counted(Workspace):
+            def get_page(self, page_id):
+                self.calls += 1
+                return {"id": page_id, "last_edited_time": edited, "properties": {}, "parent": {"type": "workspace"}}
+
+        notion = Counted({})
+        report = audit.audit_workspace(notion, state=state, incremental=True, max_calls=20)
+        assert "budget_exceeded_unverified" not in report.coverage.unverified and notion.calls <= 12
+        assert state["checkpoint"] > "2026-12-03" and len(state["pages"]) == 20  # the run saved
+        filled = [k for k, v in state["pages"].items() if v.get("links_v") == audit.LINKS_VERSION]
+        assert 0 < len(filled) < 20  # the rest keep their old record for the next night
+
     def test_first_incremental_run_starts_from_the_newest_saved_edit(self):
         state = {
             "pages": {pid(1): {"edited": "2026-12-01T03:51:00.000Z"}, pid(2): {"edited": "2026-11-01T00:00:00.000Z"}}

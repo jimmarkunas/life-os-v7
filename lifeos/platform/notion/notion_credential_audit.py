@@ -316,25 +316,28 @@ class _Audit:
                 return
             self.seen_pages.add(page_id)
         if page_hint.get("in_trash") or page_hint.get("is_archived"):
-            # Jim, Dec 1 2026: trashed and archived pages are counted, not read (their content is not live, and Notion refuses their blocks)
-            self._count("trashed_pages_seen" if page_hint.get("in_trash") else "archived_pages_seen")
-            with self.lock:
-                self.new[page_id] = {
-                    "edited": str(page_hint.get("last_edited_time") or "")[:30],
-                    "ok": False,
-                    "findings": [],
-                    "children": [],
-                    "parent": self._parent(page_hint),
-                    "created": str(page_hint.get("created_time") or "")[:30],
-                    "blocks": 0,
-                    "chars": 0,
-                    "depth": 0,
-                    "trashed": bool(page_hint.get("in_trash")),
-                    "archived": bool(page_hint.get("is_archived")),
-                }
-            self._mark("trashed_and_archived_page_content_not_read")
+            self._gone(page_id, page_hint)
             return
         self._submit(self._scan_page_now, page_hint, page_id)
+
+    def _gone(self, page_id: str, page_hint: dict[str, Any]) -> None:
+        # Jim, Dec 1 2026: trashed and archived pages are counted, not read (their content is not live, and Notion refuses their blocks)
+        self._count("trashed_pages_seen" if page_hint.get("in_trash") else "archived_pages_seen")
+        with self.lock:
+            self.new[page_id] = {
+                "edited": str(page_hint.get("last_edited_time") or "")[:30],
+                "ok": False,
+                "findings": [],
+                "children": [],
+                "parent": self._parent(page_hint),
+                "created": str(page_hint.get("created_time") or "")[:30],
+                "blocks": 0,
+                "chars": 0,
+                "depth": 0,
+                "trashed": bool(page_hint.get("in_trash")),
+                "archived": bool(page_hint.get("is_archived")),
+            }
+        self._mark("trashed_and_archived_page_content_not_read")
 
     def _over_budget(self) -> bool:
         calls = int(getattr(self.client, "calls", 0) or 0)
@@ -352,7 +355,22 @@ class _Audit:
             return False
         return not (self.max_seconds and time.monotonic() - self.started >= self.max_seconds / 2)
 
+    def _keep(self, page_id: str, before: dict, tried: bool = False) -> None:
+        """Keep an unchanged page's saved record and its findings. A fill read that failed counts a try, so a page that
+        always fails moves behind the others instead of holding its place in the first LINKS_FILL_PER_RUN."""
+        self._count("pages_scanned")
+        self._count("pages_unchanged")
+        for location, category in before.get("findings", []):
+            self._add(page_id, "", "", Detection(category, location))
+        with self.lock:
+            self.new[page_id] = {**before, "fill_tries": int(before.get("fill_tries") or 0) + 1} if tried else before
+
     def _scan_page_now(self, page_hint: dict[str, Any], page_id: str) -> None:
+        before = self.old.get(page_id)
+        refill = page_id in self.refill and isinstance(before, dict)
+        if refill and not isinstance(page_hint.get("properties"), dict) and not self._room():
+            self._keep(page_id, before)  # no room left for the fill: the old record stays, the run still saves
+            return
         if self._over_budget():
             return
         if isinstance(
@@ -366,12 +384,17 @@ class _Audit:
                 page = page_hint
                 self._mark("page_fetch_failed_unverified")
                 self._gap("page_fetch_failed", page_id)
+                if refill:
+                    self._keep(page_id, before, tried=True)
+                    return
         if not isinstance(page, dict):
             self._mark("page_response_unverified")
             return
+        if page.get("in_trash") or page.get("is_archived"):  # trashed or archived since its record was saved
+            self._gone(page_id, page)
+            return
 
         edited = page.get("last_edited_time") if isinstance(page.get("last_edited_time"), str) else ""
-        before = self.old.get(page_id)
         if (
             edited
             and isinstance(before, dict)
@@ -380,12 +403,7 @@ class _Audit:
             and not remeasure(before)
             and not (page_id in self.refill and self._room())
         ):
-            self._count("pages_scanned")
-            self._count("pages_unchanged")
-            for location, category in before.get("findings", []):
-                self._add(page_id, "", "", Detection(category, location))
-            with self.lock:
-                self.new[page_id] = before
+            self._keep(page_id, before)
             for child in [] if self.since else before.get("children", []):  # an edited child is found by search itself
                 if isinstance(child, str):
                     self._scan_page({"id": child})
@@ -406,6 +424,10 @@ class _Audit:
         self._scan_fields(page_id, title, url, page.get("title", []), "title")
         self._scan_attachments(page.get("properties", {}))
         self._scan_blocks(page_id, title, url)
+        if refill and not self.local.ok and before.get("edited") == edited:
+            self._keep(page_id, before, tried=True)  # not read completely: the old record stays, without the marker
+            self._gap("blocks_incomplete", page_id)
+            return
         if edited:
             with self.lock:
                 self.new[page_id] = {
@@ -864,10 +886,11 @@ LINKS_FILL_PER_RUN = 1_000  # unchanged pages without that marker read again per
 
 
 def links_fill(old: dict) -> set[str]:
-    """The ids of up to LINKS_FILL_PER_RUN live pages last read completely before LINKS_VERSION, lowest id first. Each run reads them
+    """The ids of up to LINKS_FILL_PER_RUN live pages last read completely before LINKS_VERSION, fewest failed fill tries
+    first, then lowest id. Each run reads them
     again, edited or not, so the marker fills in over a few runs inside the run's own limits."""
     stale = sorted(
-        key
+        (int(rec.get("fill_tries") or 0), key)
         for key, rec in old.items()
         if isinstance(rec, dict)
         and rec.get("ok") is True
@@ -875,7 +898,7 @@ def links_fill(old: dict) -> set[str]:
         and not rec.get("archived")
         and int(rec.get("links_v") or 0) < LINKS_VERSION
     )
-    return set(stale[:LINKS_FILL_PER_RUN])
+    return {key for _, key in stale[:LINKS_FILL_PER_RUN]}
 
 
 _NOTION_ADDRESS = re.compile(r"^https?://([a-z0-9-]+\.)?(notion\.so|notion\.site|notion\.com)/", re.I)
