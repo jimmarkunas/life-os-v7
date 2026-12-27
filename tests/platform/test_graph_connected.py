@@ -5,7 +5,7 @@ import threading
 import unittest
 from unittest import mock
 
-from lifeos.platform.graph import graph_connected as gc, graph_index as gi, graph_workspace as gw
+from lifeos.platform.graph import graph_aura, graph_connected as gc, graph_index as gi, graph_workspace as gw
 from lifeos.platform.graph import graph_tools as gt, graph_workspace_read as gwr
 from tests.platform.test_graph_workspace import FakeAura
 from tools import graph_vectors as tool
@@ -138,7 +138,86 @@ class Connected(unittest.TestCase):
             slow = gc.for_caller(wired, "owner", "made-up idea", 0.1)
             spent = gc.for_caller(wired, "owner", "made-up idea", -2.0)
         release.set()
-        self.assertEqual((slow, spent), ({"way": "graph", "status": "unavailable"},) * 2)
+        self.assertEqual((slow, spent), ({"way": "graph", "status": "DEADLINE_EXCEEDED"},) * 2)
+
+    def test_live_area_uses_real_namespace_and_keeps_the_workspace_walls(self):
+        live = Fake()
+        area = gw.AuraArea(live)
+        nodes = [
+            {
+                "kind": "Company",
+                "ws": ws,
+                "key": key,
+                "name": f"Made-up {ws} project",
+                "source": source,
+                "source_version": "1",
+            }
+            for ws, key, source in (
+                ("Personal", "a" * 16, "notion:target-companies"),
+                ("Bytalos", "b" * 16, "notion:business-plan"),
+            )
+        ]
+        gw.apply(area, gw.NS_REAL, nodes, [])
+        made_up_tgp = {**nodes[1], "ws": "TGP", "source": "notion:business-plan"}
+        with self.assertRaisesRegex(gi.Refused, "REAL_DATA_NOT_APPROVED"):
+            gw.apply(area, gw.NS_REAL, [made_up_tgp], [])
+
+        def reader(name, want=None, run=live):
+            return gwr.Reader(run, gw.NS_REAL, "http", {"credential": name}, want, access=lambda: self.access)
+
+        search = gc.Search("graph", lambda _source: "1", Embed(), today=lambda: TODAY)
+        partner = search.answer(reader("partner"), "Made-up Bytalos")
+        self.assertEqual({row["workspace"] for row in partner["records"]}, {"Bytalos"})
+        self.assertTrue(all(row["workspace"] != "TGP" for row in partner["records"]))
+
+        live.sent.clear()
+        for refused in (reader("nobody"), reader("partner", ["Personal"])):
+            with self.assertRaises(gi.Refused):
+                search.answer(refused, "Made-up project")
+        self.assertEqual(live.sent, [])
+
+        personal = next(row for row in live.nodes.values() if row["ws"] == "Personal")
+
+        def leaking_run(text, mode, **params):
+            rows = live(text, mode, **params)
+            return [*rows, {"p": personal}] if text == gc.NAMES else rows
+
+        gwr._HELD.clear()
+        with self.assertRaisesRegex(gi.Failed, "ROW_OUTSIDE_SCOPE"):
+            search.answer(reader("partner", run=leaking_run), "Made-up cross workspace leak")
+
+    def test_connected_failures_return_only_fixed_codes(self):
+        class BrokenSearch:
+            way = "graph"
+
+            def __init__(self, error):
+                self.error = error
+
+            def answer(self, *_args):
+                raise self.error
+
+        class AuthorizedReader:
+            def __init__(self, *_args):
+                pass
+
+            def _scope(self):
+                return "made-up-client", ("Personal",)
+
+        cases = (
+            (gi.Unserved("NO_LOAD"), "NO_LOAD"),
+            (graph_aura.AuraHttpError("AURA_UNREACHABLE"), "AURA_UNREACHABLE"),
+            (graph_aura.AuraHttpError("AURA_REJECTED"), "AURA_REJECTED"),
+            (graph_aura.AuraHttpError("AURA_BAD_REPLY"), "AURA_BAD_REPLY"),
+            (RuntimeError("made-up private detail"), "GRAPH_ERROR"),
+        )
+        for error, code in cases:
+            with self.subTest(code=code):
+                wired = {"run": self.fake, "search": BrokenSearch(error)}
+                with mock.patch.object(gwr, "Reader", AuthorizedReader):
+                    out = gc._for_caller(wired, "owner", "made-up")
+                self.assertEqual(out, {"way": "graph", "status": code})
+                if code == "GRAPH_ERROR":
+                    self.assertNotIn("made-up private detail", repr(out))
 
     def test_a_vector_whose_record_moved_to_another_workspace_is_made_anew_there(self):
         moved = next(i for i, v in self.fake.vectors.items() if v["ws"] == "Bytalos")
@@ -163,7 +242,7 @@ class Connected(unittest.TestCase):
             on = gt.run("ask_sources", args, {"connected": wired})
         release.set()
         self.assertEqual((off["status"], on["status"], on["facts"]), ("OK", "OK", base["facts"]))
-        self.assertEqual(on["connected"], {"way": "graph", "status": "unavailable"})
+        self.assertEqual(on["connected"], {"way": "graph", "status": "DEADLINE_EXCEEDED"})
         self.assertNotIn("timeout", repr(on["skipped"]))
 
     def test_a_vector_written_again_loses_the_label_of_every_other_workspace(self):

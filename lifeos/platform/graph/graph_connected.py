@@ -19,7 +19,7 @@ import urllib.request
 from datetime import date, timedelta
 
 from lifeos.platform import clock
-from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
+from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
 
 WAYS = ("off", "graph", "vectors")
 VECTOR_KINDS = frozenset(("Concept", "Experience", "Evidence", "Outcome", "Asset", "Decision", "Project", "Page"))  # G1
@@ -438,12 +438,28 @@ def for_caller(wired, client_id, question, budget=None):
     if budget > 0:
         worker.start()
         worker.join(budget)
-    return box.get("out") if "out" in box else {"way": wired["search"].way, "status": "unavailable"}
+    return box.get("out") if "out" in box else {"way": wired["search"].way, "status": "DEADLINE_EXCEEDED"}
+
+
+def _failure_code(error):
+    """Return only a fixed, harmless code. Never forward a provider exception message or row content."""
+    if isinstance(error, gi.Unserved):
+        return "NO_LOAD" if error.args and error.args[0] == "NO_LOAD" else "GRAPH_UNSERVED"
+    if isinstance(error, gi.Failed):
+        return "GRAPH_FAILED"
+    if isinstance(error, graph_aura.AuraHttpError):
+        code = error.args[0] if error.args else ""
+        return (
+            code
+            if code in {"AURA_UNREACHABLE", "AURA_REJECTED", "AURA_BAD_REPLY", "AURA_STATEMENT_REFUSED"}
+            else "AURA_ERROR"
+        )
+    return "GRAPH_ERROR"
 
 
 def _for_caller(wired, client_id, question):
     for facts in ({"credential": client_id}, {"oauth_client": client_id}):
-        reader = gwr.Reader(wired["run"], gw.NS_TEST, "http", facts)
+        reader = gwr.Reader(wired["run"], gw.NS_REAL, "http", facts)
         try:
             reader._scope()
         except gi.Refused as error:
@@ -456,6 +472,6 @@ def _for_caller(wired, client_id, question):
             return {**wired["search"].answer(reader, question), "status": "OK"}
         except gi.Refused:
             return {"way": wired["search"].way, "status": "denied"}
-        except Exception:  # noqa: BLE001  a fixed word, never a message or a value
-            return {"way": wired["search"].way, "status": "unavailable"}
+        except Exception as error:  # noqa: BLE001  map to a fixed code, never expose a message or a value
+            return {"way": wired["search"].way, "status": _failure_code(error)}
     return {"way": wired["search"].way, "status": "denied"}
