@@ -66,6 +66,8 @@ KINDS = {
 # They live only in Aura and the private sources; the repository, a log and a test never hold a real one. Absent is allowed, so a load that has no name stays valid.
 OPTIONAL = {
     **{k: ("name",) for k in ("Company", "Page", "Skill", "Industry")},
+    "Project": ("name",),
+    "Decision": ("name",),
     "Person": ("name", "alias", "rel", "relc"),
     "Role": ("name", "start", "end"),
     "Meeting": ("name", "next", "count"),
