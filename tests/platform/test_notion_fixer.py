@@ -1,12 +1,15 @@
-"""The fixer's gates: what it may touch, the off switch, and output without ids. No Notion call is made here."""
+"""The fixer's gates: what it may touch, the off switch, the daily limit, and output without ids. No Notion call."""
 
 import json
 from datetime import datetime, timezone
 
+import pytest
+
 from lifeos.platform.notion import notion_fixer as F
 
-NOW = datetime(2026, 12, 26, tzinfo=timezone.utc)
-ROOT, HELD, ART = "a" * 32, "b" * 32, "c" * 32
+NOW = datetime(2026, 12, 26, 18, tzinfo=timezone.utc)
+ROOT, HELD, ART, CANON = "a" * 32, "b" * 32, "c" * 32, "e" * 32
+IDS = {"LIFEOS_NOTION_IDS": json.dumps({"MADE_UP_CANON": CANON})}
 
 
 def page(parent=ROOT, kind="page_id", **more):
@@ -25,9 +28,11 @@ def manifest():
             "6" * 32: page(title_key="", findings=[["x", "api_key"]]),  # a credential: listed only
             "7" * 32: page("d" * 32, "data_source_id", chars=40_000),  # a database row: never touched
             "8" * 32: page(links=["9" * 32], title_key="l"),  # links to a trashed page: a candidate
-            "9" * 32: page(trashed=True),
+            "9" * 32: page(trashed=True, title_key="gone"),
+            "f" * 32: page(CANON, title_key=""),  # under a page the code names: never touched
             HELD: page(title_key="h"),
             ART: page(title_key="a"),
+            CANON: page(title_key="c"),
         }
     }
 
@@ -36,27 +41,85 @@ POLICY = {"protected": {HELD: "original"}, "creative": {ART: "chapters"}}
 
 
 def test_candidates_leave_held_rows_and_credentials_alone():
-    found, listed, skipped = F.candidates(manifest(), POLICY, NOW)
+    found, listed, skipped = F.candidates(manifest(), POLICY, NOW, F.system_ids(IDS))
     touched = {pid for _, ids in found for pid in ids}
     assert touched == {"1" * 32, "2" * 32, "3" * 32, "8" * 32}
     assert ("duplicate_title", ["2" * 32, "3" * 32]) in found
     assert listed == {"credential": 1}
-    assert skipped == {"protected_or_creative": 1, "credential_or_unread": 1, "database_row": 1}
+    assert skipped == {"protected_or_creative": 2, "credential_or_unread": 1, "database_row": 1}
+
+
+@pytest.mark.parametrize("policy", [None, {}, {"protected": {HELD: "x"}}, {"creative": {ART: "x"}}])
+def test_nothing_runs_without_the_policy_file(policy):
+    assert F.run(manifest(), policy, None, environ=IDS) == {"mode": "refused", "reason": "policy_missing"}
+
+
+def test_nothing_runs_without_the_systems_own_page_ids():
+    assert F.run(manifest(), POLICY, None, environ={})["reason"] == "system_ids_missing"
 
 
 def test_apply_is_refused_while_the_switch_is_off(tmp_path):
-    out = F.run(manifest(), POLICY, None, apply=True, environ={"NOTION_FIXER_BACKUP_DIR": str(tmp_path)})
-    assert out == {"mode": "refused", "reason": "switch_off"}
+    env = {**IDS, "NOTION_FIXER_BACKUP_DIR": str(tmp_path), "NOTION_FIXER_STATE": str(tmp_path / "s.json")}
+    assert F.run(manifest(), POLICY, None, apply=True, environ=env) == {"mode": "refused", "reason": "switch_off"}
 
 
-def test_apply_needs_a_backup_folder_outside_the_repository():
+def test_apply_needs_a_backup_folder_outside_the_repository_and_a_state_file(tmp_path):
     for folder in ("", str(F.REPO), str(F.REPO / "lifeos")):
-        out = F.run(manifest(), POLICY, None, apply=True, environ={F.SWITCH: "on", "NOTION_FIXER_BACKUP_DIR": folder})
-        assert out["reason"] == "backup_dir_missing_or_in_repo"
+        env = {**IDS, F.SWITCH: "on", "NOTION_FIXER_BACKUP_DIR": folder, "NOTION_FIXER_STATE": str(tmp_path / "s")}
+        assert F.run(manifest(), POLICY, None, apply=True, environ=env)["reason"] == "backup_dir_missing_or_in_repo"
+    env = {**IDS, F.SWITCH: "on", "NOTION_FIXER_BACKUP_DIR": str(tmp_path)}
+    assert F.run(manifest(), POLICY, None, apply=True, environ=env)["reason"] == "state_path_missing"
+
+
+def test_ten_changes_a_day_are_counted_in_the_state_file(tmp_path):
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"day": "2026-12-26", "changed": 10}))
+    env = {**IDS, F.SWITCH: "on", "NOTION_FIXER_BACKUP_DIR": str(tmp_path), "NOTION_FIXER_STATE": str(state)}
+    out = F.run(manifest(), POLICY, None, apply=True, environ=env, now=NOW)  # no page is read: the day is used up
+    assert (out["inspected"], out["changed_today"], out["changed"]) == (0, 10, {})
+
+
+def test_pages_skipped_before_do_not_block_later_ones(tmp_path):
+    found, _, _ = F.candidates(manifest(), POLICY, NOW, F.system_ids(IDS))
+    recs = manifest()["pages"]
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"skipped": {F._print(c, ids, recs): "2026-12-25" for c, ids in found}}))
+    out = F.run(manifest(), POLICY, None, environ={**IDS, "NOTION_FIXER_STATE": str(state)}, now=NOW)
+    assert (out["inspected"], out["skipped_on_an_earlier_run"]) == (0, len(found))
+    edited = manifest()
+    edited["pages"]["1" * 32]["edited"] = "2026-12-26T00:00:00.000Z"  # an edited page is looked at again
+    assert F._print("untitled", ["1" * 32], edited["pages"]) not in json.loads(state.read_text())["skipped"]
+
+
+def test_a_trashed_target_points_to_its_one_replacement_or_loses_the_link():
+    recs = {k: v for k, v in manifest()["pages"].items()}
+    assert F.replacement("9" * 32, recs) == ""
+    recs["0" * 32] = page(title_key="gone")
+    assert F.replacement("9" * 32, recs) == "0" * 32
+    recs["ab" * 16] = page(title_key="gone")
+    with pytest.raises(F.Skip, match="replacement_unclear"):
+        F.replacement("9" * 32, recs)
+
+
+def test_identical_means_every_field_but_ids_times_and_file_signatures():
+    def block(checked, url):
+        return {
+            "id": "x",
+            "last_edited_time": "t",
+            "type": "to_do",
+            "to_do": {"checked": checked, "rich_text": []},
+            "image": {"type": "file", "file": {"url": url, "expiry_time": "t"}},
+        }
+
+    signed = "https://example.amazonaws.com/made-up.png?X-Amz-Signature="
+    assert F._canon(block(False, signed + "1")) == F._canon({**block(False, signed + "2"), "id": "y"})
+    assert F._canon(block(False, signed)) != F._canon(block(True, signed))  # a tick box differs
+    assert F._canon(block(False, "https://made-up.test/a")) != F._canon(block(False, "https://made-up.test/b"))
 
 
 def test_output_holds_counts_and_no_page_ids():
     only_listed = {"pages": {ROOT: page("", "workspace", title_key="r", findings=[["x", "api_key"]])}}
-    out = F.run(only_listed, {}, None, environ={})
+    out = F.run(only_listed, POLICY, None, environ=IDS)
     assert out["mode"] == "preview" and out["listed_only"] == {"credential": 1} and out["changed"] == {}
+    assert "comments" in out["saved_copy_holds"]
     assert ROOT not in json.dumps(out)
