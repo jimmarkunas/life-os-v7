@@ -11,8 +11,10 @@ model version, source version, workspace, dates and state, never the words it wa
 import contextvars
 import functools
 import json
+import math
 import re
 import threading
+import time
 import urllib.request
 from datetime import date, timedelta
 
@@ -149,6 +151,48 @@ class Embedder:
         if len(vector) != DIMENSIONS:
             raise gi.Unserved("EMBEDDING_BAD_REPLY")
         return vector
+
+
+class Near:
+    """How close texts are in meaning to a question: a number from 0 to 1 for each, None for one that was not measured. All
+    of it takes `seconds` at most, and a silent service gives only None. Vectors are kept in memory alone, never written."""
+
+    KEPT = 500
+
+    def __init__(self, embed=None):
+        self._embed, self._held = embed or Embedder(timeout=2), {}
+
+    def _vector(self, text, query):
+        held = self._held.get((text, query))
+        if held is None:
+            vector = self._embed(text, query)
+            size = math.hypot(*vector) or 1.0
+            held = [x / size for x in vector]
+            if len(self._held) >= self.KEPT:
+                self._held.clear()
+            self._held[text, query] = held
+        return held
+
+    def __call__(self, pairs, seconds):
+        """`pairs`: (question, text), the most important first."""
+        found, due = {}, time.monotonic() + seconds
+
+        def work():
+            for n, (question, text) in enumerate(pairs):
+                if time.monotonic() >= due:
+                    return
+                try:
+                    asked, said = self._vector(question, True), self._vector(text, False)
+                except Exception:  # noqa: BLE001  silent or broken: what is not measured keeps its place
+                    return
+                found[n] = sum(a * b for a, b in zip(asked, said))
+
+        if pairs and seconds > 0:
+            worker = threading.Thread(target=work, daemon=True)
+            worker.start()
+            worker.join(seconds)
+        done = dict(found)
+        return [done.get(n) for n in range(len(pairs))]
 
 
 # ---------------------------------------------------------------------------------------------- the refresh

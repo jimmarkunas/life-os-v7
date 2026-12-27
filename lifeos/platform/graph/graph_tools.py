@@ -14,6 +14,7 @@ import time
 from lifeos.platform import (
     context_gate,
     ct_stamp,
+    drive_text,
     memory_router,
     service_owners,
     skill_manifest,
@@ -480,6 +481,11 @@ SOURCE_TOOL = {
 FACT_MAX = 600
 
 
+def _short(text):
+    """A text cut to the length of a fact, its private lines left out first: a key that is cut no longer looks like one."""
+    return drive_text.safe(str(text))[:FACT_MAX]
+
+
 def _cite(result):
     return {"revision": result.get("revision") or result.get("provenance"), "freshness": "fresh"}
 
@@ -493,7 +499,7 @@ def _names_ticket(text, args):
 
 
 def _memory_fact(item, args):
-    text = str(item["text"])[:FACT_MAX]
+    text = _short(item["text"])
     match = re.search(r"\b(?:status[\s:=]*(?:is\s*)?|is\s*)(Done|In Progress|Human UAT|Agent Go|To Do)\b", text, re.I)
     if not (args.get("ticket") and _names_ticket(text, args) and "status" in args["question"].casefold() and match):
         return f"memory {item['id']}", text
@@ -509,6 +515,10 @@ JIRA_KEY = re.compile(r"(?:LIFE|LOS8|JFM|MEJ|LOS|BAD)-")  # Jira owns these: the
 def _id_at(ident, text):
     """-> where `text` holds exactly this id (SAMPLE-4 is not inside SAMPLE-42), or None."""
     return re.search(rf"(?<![\w-]){re.escape(ident)}(?![\w-])", text)
+
+
+def _hidden(count):
+    return f"; {count} line(s) that look private were left out" if count else ""
 
 
 def _unheld_id(question, facts):
@@ -687,7 +697,7 @@ def _asked(source, args, state, now):
             ):  # a person: the whole record is one fact, so the three-fact cap cannot hide a company
                 said = [f"{data['rel']} ({data.get('relc') or 'low'} confidence)"] if data.get("rel") else []
                 said += [f"{k['type']} {k['name']} {k.get('evidence_at') or ''}".strip() for k in held]
-                facts.insert(0, {"subject": f"record {entity}", "value": "; ".join(said)[:FACT_MAX]})
+                facts.insert(0, {"subject": f"record {entity}", "value": _short("; ".join(said))})
             if "status" in data:
                 facts.append({"subject": f"status {entity}", "value": data["status"]})
             return {"facts": facts, **_cite(data), **({"as_source": "jira"} if canonical else {})}
@@ -734,41 +744,48 @@ def _asked(source, args, state, now):
                     "freshness": "fresh",
                     "provenance": {"source": "drive", "account": account, "fetched_at": fetched or ct_stamp.stamp(now)},
                 }
-            doc = None
+            doc, part, opened, hidden, find = None, "", False, 0, args.get("_find")
             for hit in rows[:DRIVE_HITS]:
                 file_id = hit.get("id") if isinstance(hit, dict) else None
                 if not isinstance(file_id, str) or not _drive_allowed(args, state, account, "drive_read"):
                     return None
                 try:
-                    got = read(account, file_id)
+                    got = read(account, file_id, find, args["question"])
                 except Exception:  # noqa: BLE001  gone or export refused: this file only, the next hit is tried
                     got = None
                 if not _drive_allowed(args, state, account, "drive_read"):
                     return None
-                if not isinstance(got, dict) or not isinstance(got.get("text"), str):
-                    note, unread = args.get("_note"), str((got or {}).get("name") or hit.get("name") or file_id)
-                    if isinstance(note, dict) and unread not in note.setdefault("unreadable", []):
-                        note["unreadable"].append(unread)
-                    continue
-                doc = got
-                if not args.get("_find") or _id_at(args["_find"], doc["text"]):
-                    break
+                got = got if isinstance(got, dict) else {}
+                name = str(got.get("name") or hit.get("name") or file_id)
+                if isinstance(got.get("text"), str):
+                    opened, text = True, drive_text.safe(got["text"])
+                    hidden += got.get("private_lines_left_out") or 0
+                    part = drive_text.passage(text, args["question"], find, FACT_MAX)
+                    if not part and not find and drive_text.answers(name, args["question"]):
+                        part = text[:FACT_MAX]
+                    if part and (find or drive_text.answers(f"{name} {part}", args["question"])):
+                        doc = got
+                        break
+                if (
+                    not isinstance(got.get("text"), str) or got.get("tabs_not_read") or got.get("rows_not_read")
+                ):  # it may hold the answer unread
+                    note = args.get("_note")
+                    if isinstance(note, dict) and name not in note.setdefault("unreadable", []):
+                        note["unreadable"].append(name)
+            if doc is None and not opened:
+                return None
             if doc is None:
-                return None
-            name, link, modified = doc.get("name"), doc.get("web_view_link"), doc.get("modified")
-            if not isinstance(name, str) or not isinstance(link, str) or not isinstance(modified, str):
-                return None
-            text = doc["text"]
-            found_id = _id_at(args["_find"], text) if args.get("_find") else None
-            if found_id:  # the text around the id, not the head of the file
-                text = text[max(0, found_id.start() - 100) :]
+                doc, said = {"fetched_at": fetched}, "The files that were found do not state this"
+                facts = [{"subject": f"Drive search {account}", "value": f"{said}{_hidden(hidden)}."}]
+            else:
+                link, modified = doc.get("web_view_link"), doc.get("modified")
+                if not isinstance(doc.get("name"), str) or not isinstance(link, str) or not isinstance(modified, str):
+                    return None
+                late = f"; {doc['rows_not_read']} row(s) were not read" if doc.get("rows_not_read") else ""
+                said = f"{link} (last changed {modified}{_hidden(hidden)}{late})\n{part}"
+                facts = [{"subject": f"Drive file {name}", "value": said}]
             return {
-                "facts": [
-                    {
-                        "subject": f"Drive file {name}",
-                        "value": f"{link} (last changed {modified})\n{text[:FACT_MAX]}",
-                    }
-                ],
+                "facts": facts,
                 "freshness": "fresh",
                 "provenance": {
                     "source": "drive",
@@ -785,7 +802,7 @@ def _asked(source, args, state, now):
         got = state["lookup"](target)
         subject = f"{source} {target.get('path') or target.get('page_id')}"
         return {
-            "facts": [{"subject": subject, "value": got["content"][:FACT_MAX]}],
+            "facts": [{"subject": subject, "value": _short(got["content"])}],
             "freshness": got["freshness"],
             "revision": got["revision"],
         }
@@ -1157,7 +1174,7 @@ def _people_about(question, state, args):
         {
             "name": nodes[n].get("name") or n,
             "key": n.split(":", 1)[1],
-            "why": "; ".join(dict.fromkeys(why[n]))[:FACT_MAX],
+            "why": _short("; ".join(dict.fromkeys(why[n]))),
             "sources": seen[n][0][:3],
             "last_seen": seen[n][1],
         }
@@ -1246,7 +1263,7 @@ def _discover_target(question, state, args=None, caller=None, reader=False, pers
     if not found and args is not None:
         titled = _title_match(question, state, args)
         if len(titled) == 1:
-            found = [{"ticket": titled[0]["key"], "entity": titled[0]["key"]}]
+            found = [{"ticket": titled[0]["key"], "entity": titled[0]["key"], "_title": titled[0]["summary"]}]
         elif titled:
             return None, titled
     return (found[0], False) if len(found) == 1 else (None, len(found) > 1)
@@ -1286,8 +1303,69 @@ def _mark(shown, keys):
         shown.clear()
 
 
+NEAR_SECONDS = 2.0
+# Below this a text is clearly unrelated. Measured with nomic-embed-text on made-up questions: right answers in other words
+# score 0.55 to 0.82, unrelated texts 0.31 to 0.55. It is low on purpose: one fact too many is better than a lost answer.
+RELATED = 0.40
+
+
+def _keep_memory(ranked, room):
+    """The first `room` items. When no memory is among them, the memory nearest in meaning (unmeasured: Honcho's first)
+    takes the place of the last fact that is not a status."""
+    top = ranked[:room]
+    is_memory = lambda i: i["fact"]["source"] == "honcho"
+    near = lambda i: i["fact"].get("_near")
+    memories = [i for i in ranked[room:] if is_memory(i) and (near(i) is None or near(i) >= RELATED)]
+    places = [n for n, i in enumerate(top) if not i["subject"].startswith("status ")]
+    if memories and places and not any(map(is_memory, top)):
+        top[places[-1]] = max(memories, key=lambda i: near(i) or 0)
+    return top
+
+
+def _link_text(fact):
+    """What a graph link says, in words: "AT in Role:1f (Head of product)" is about a job, not about the word "at"."""
+    kind, _, rest = str(fact["subject"]).partition(" ")
+    name = re.search(r"\((.+)\)$", rest)
+    about = "person, job, role or employer" if kind in ("AT", *PERSON_LINKS) else kind.replace("_", " ").lower()
+    return f"{about}: {name[1] if name else rest}"
+
+
+def _on_topic(question, out, args, title, near, seconds):
+    """Leave out what is clearly unrelated to a natural question by its meaning, never for its words: a memory far from it,
+    what Jira says of a ticket guessed from a `title` that is not near it, and a graph link far from it when a memory is
+    near. What was not measured stays, so a silent service changes nothing. With nothing left the answer is UNKNOWN."""
+    name = str(args.get("entity") or "").partition(":")[2]
+    bare = " ".join(re.sub(re.escape(name), " ", question, flags=re.I).split()) if name else question
+    asked = []  # (fact, what it is, the question, the text): memories first, as the time may run out
+    for fact in out["facts"]:
+        if str(fact["subject"]).startswith("status ") and fact["source"] == "honcho":
+            continue
+        if fact["source"] == "honcho":
+            asked.append((fact, "memory", question, str(fact["value"])))
+        elif title and fact["source"] in ("jira", "graph"):
+            asked.append((fact, "ticket", question, title))
+        elif name and fact["source"] == "graph" and not str(fact["subject"]).startswith(("record ", "status ")):
+            asked.append((fact, "link", bare or question, _link_text(fact)))
+    asked.sort(key=lambda a: ("memory", "ticket", "link").index(a[1]))
+    numbers = near([a[2:] for a in asked], seconds) if near and asked else [None] * len(asked)
+    answered = any(kind == "memory" and (n or 0) >= RELATED for (_, kind, *_), n in zip(asked, numbers))
+    off = []
+    for (fact, kind, *_), number in zip(asked, numbers):
+        if number is None:
+            continue
+        fact["_near"] = number
+        if number < RELATED and (kind != "link" or answered):
+            off.append(id(fact))
+    if off:
+        out["left_out_as_unrelated"] = len(off)
+        out["facts"] = [f for f in out["facts"] if id(f) not in off]
+        if not out["facts"] and out["status"] == "OK":
+            out["status"] = "UNKNOWN"
+
+
 def _gate(out, state, args, remember):
-    """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows again."""
+    """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows
+    again but the canonical status and the memories that answer, and a memory that answers keeps a place."""
     shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
     before = set(shown)
     items = [
@@ -1300,11 +1378,12 @@ def _gate(out, state, args, remember):
         }
         for f in out["facts"]
     ]
-    got = context_gate.gate(items, shown=shown)
-    if remember:
-        keys, later = [i["key"] for i in got["items"]], SHOWN.get()
-        _mark(shown, keys) if later is None else later.append((shown, keys))
-    facts = [i["fact"] for i in got["items"]]
+    # a memory that answers this question is given again, however often it was shown: every near one, and the first
+    said = [i for i in items if remember and i["fact"]["source"] == "honcho"]
+    again = {context_gate.item_key(i) for i in said if i is said[0] or (i["fact"].get("_near") or 0) >= RELATED}
+    again |= {context_gate.item_key(i) for i in items if i["fact"]["source"] == "drive"}  # read for this very question
+    got = context_gate.gate(items, shown=shown - again, limit=len(items))
+    new = [i["fact"] for i in got["items"]]
     status = next(
         (
             i["fact"]
@@ -1312,10 +1391,15 @@ def _gate(out, state, args, remember):
             if i["fact"]["authority"] == "canonical"
             and i["subject"].startswith("status ")
             and context_gate.item_key(i) in before
-            and i["fact"] not in facts
+            and i["fact"] not in new
         ),
         None,
     )  # a repeated question still answers with its canonical status, once
+    room = context_gate.MAX_ITEMS - bool(status)
+    kept = _keep_memory(got["items"], room) if remember else got["items"][:room]
+    if remember:
+        keys, later = [i["key"] for i in kept], SHOWN.get()
+        _mark(shown, keys) if later is None else later.append((shown, keys))
     note = (
         {
             "restated": status["subject"],
@@ -1326,7 +1410,10 @@ def _gate(out, state, args, remember):
     )
     return {
         **out,
-        "facts": ([status] if status else []) + facts[: context_gate.MAX_ITEMS - bool(status)],
+        "facts": [
+            {k: v for k, v in f.items() if k != "_near"}
+            for f in [*([status] if status else []), *(i["fact"] for i in kept)]
+        ],
         "dropped": got["dropped"],
         **note,
     }
@@ -1361,7 +1448,7 @@ def weekly_risk(state, now):
             facts=[
                 {
                     "subject": text("Subject"),
-                    "value": "\n".join(t for t in lines if t)[:FACT_MAX],
+                    "value": _short("\n".join(t for t in lines if t)),
                     "authority": "canonical",
                     "cite": cite,
                 }
@@ -1394,7 +1481,7 @@ def _owner_facts(question, args, state):
         facts.append(
             {
                 "subject": f"goals {goals['quarter']}",
-                "value": goals["goals"][:FACT_MAX],
+                "value": _short(goals["goals"]),
                 "authority": "canonical",
                 "cite": cite,
             }
@@ -1406,7 +1493,7 @@ def _owner_facts(question, args, state):
             for p in projects["projects"]
         )
         cite = {"source": projects["source"], "revision": projects.get("fetched_ct")}
-        facts.append({"subject": "active projects", "value": value[:FACT_MAX], "authority": "canonical", "cite": cite})
+        facts.append({"subject": "active projects", "value": _short(value), "authority": "canonical", "cite": cite})
     owed, sources = [], []
     commitments = pack.get("commitments") or {}
     todoist, followup = commitments.get("todoist") or {}, commitments.get("followup") or {}
@@ -1422,7 +1509,7 @@ def _owner_facts(question, args, state):
     if owed:
         cite = {"source": " + ".join(sources), "revision": pack.get("generated_ct")}
         facts.append(
-            {"subject": "owed by Jim", "value": "; ".join(owed)[:FACT_MAX], "authority": "canonical", "cite": cite}
+            {"subject": "owed by Jim", "value": _short("; ".join(owed)), "authority": "canonical", "cite": cite}
         )
     return facts
 
@@ -1540,7 +1627,7 @@ def _summary(question, args, state, now):
         facts = [
             {
                 "subject": f"noted {i.get('id')}",
-                "value": str(i["text"])[:FACT_MAX],
+                "value": _short(i["text"]),
                 "revised": _iso(i.get("stored_at_ct")),
                 "ref": f"memory {i.get('id')}",
                 "note": True,
@@ -1656,7 +1743,8 @@ def ask_sources(args, state):
             extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
             if extra:
                 out = {**out, "connected": extra, "untrusted_text": True}
-        return out
+        # whatever the source, no password, key, or ID or card number leaves the question tool
+        return {k: v if k == "skill" else drive_text.safe(v) for k, v in out.items()}
     finally:
         SERVE_MEMO.reset(token)
 
@@ -1696,7 +1784,7 @@ def _ask_sources(args, state):
     if said := _summary(question, args, state, now):
         return said
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
-    target, vague, titles = None, None, None
+    target, vague, titles, title = None, None, None, None
     if natural:
         if_person = bool(ASKS_IF_PERSON.search(question))  # one named person, or nothing: no company, ticket or list
         asks_people = not if_person and bool(PEOPLE_QUESTION.search(question))
@@ -1732,7 +1820,7 @@ def _ask_sources(args, state):
                 }
             titled = _title_match(question, state, args)
             if len(titled) == 1:
-                target = {"ticket": titled[0]["key"], "entity": titled[0]["key"]}
+                target = {"ticket": titled[0]["key"], "entity": titled[0]["key"], "_title": titled[0]["summary"]}
             elif titled:
                 ambiguous = titled
         # Ticket titles the question's words happen to match do not stop a question memory answers: "current understanding
@@ -1772,6 +1860,7 @@ def _ask_sources(args, state):
             }
             if not (titles or lone):
                 return vague
+        title = (target or {}).pop("_title", None)  # a ticket the question did not name, only its words
         args = {**args, **(target or {})}
     canon_search_question = graph_canon_search.untargeted(natural, target, vague)
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
@@ -1854,6 +1943,9 @@ def _ask_sources(args, state):
             out["skipped"]["drive"] = "could_not_be_read"
             if out["status"] == "OK":
                 out["status"] = "DEGRADED"
+    if natural:
+        left = min(NEAR_SECONDS, memory_router.BUDGET - (time.monotonic() - began))
+        _on_topic(question, out, args, title, state.get("near"), left)
     seen = note.get("graph")
     if seen and out["skipped"].get("graph") == "unavailable":
         if "candidates" in seen:
@@ -2213,6 +2305,7 @@ def wire(environ, state):
             state["store"] = graph_index.AuraStore(state["client"])
         except graph_aura.AuraHttpError:
             state["client"] = None
+    state["near"] = graph_connected.Near()  # reads nothing until a question is asked
     try:
         state["connected"] = graph_connected.wire(environ, aura)
     except Exception:  # noqa: BLE001  whatever goes wrong, the switch stays off and the gateway starts

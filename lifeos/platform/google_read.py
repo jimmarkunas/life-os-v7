@@ -12,9 +12,12 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+import zlib
 from datetime import date
+from xml.etree.ElementTree import ParseError
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import ct_stamp, drive_text
 from lifeos.platform.clock import CT
 
 ACCOUNTS = {"personal": "personal", "bytalos": "bytalos"}
@@ -47,6 +50,8 @@ SECRET = re.compile(
 )
 TEXT_TYPES = ("text/", "application/json")
 GOOGLE_DOC = "application/vnd.google-apps.document"
+GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet"  # exported as a workbook, so every tab is read
+FIND_BYTES, WORKBOOK_BYTES = 2_000_000, 8_000_000  # the most read of one text file for a question, and of one workbook
 OWNER_SHA256 = {
     "personal": "46f409d1f24b8a492700db422d65ed2fa94cd8dfc1a2c7e80f8c8401f095a498",
     "bytalos": "cd72ab1e22b5e26f609ac8c9ed57d3ff3ec3db74c5c55a0be34cb35ea425f1d9",
@@ -141,7 +146,7 @@ class Google:
             raise GoogleError("scope_missing")
         return data["access_token"]
 
-    def _get(self, account, service, url, raw=False):
+    def _get(self, account, service, url, raw=False, limit=MAX_TEXT * 4, binary=False):
         request = urllib.request.Request(
             url,
             headers={"Authorization": "Bearer " + self._token(account, service), "Accept": "application/json"},
@@ -150,7 +155,8 @@ class Google:
         if raw:
             try:
                 with self.opener(request, timeout=15) as reply:
-                    return reply.read(MAX_TEXT * 4).decode("utf-8", "replace")
+                    data = reply.read(limit)
+                    return data if binary else data.decode("utf-8", "replace")
             except urllib.error.HTTPError as error:
                 raise GoogleError("not_found" if error.code == 404 else "google_unavailable") from None
             except Exception:  # noqa: BLE001
@@ -309,7 +315,7 @@ class Google:
                 {
                     "account": account,
                     "id": f["id"],
-                    "name": f.get("name"),
+                    "name": drive_text.safe(f.get("name")),
                     "mime_type": f.get("mimeType"),
                     "modified": f.get("modifiedTime"),
                     "web_view_link": f.get("webViewLink"),
@@ -318,30 +324,68 @@ class Google:
             ],
         }
 
-    def drive_read(self, account, file_id):
+    def drive_read(self, account, file_id, find=None, question=None):
+        """`find` (an id) and `question` are for the gateway's own source question only: the text is then the part of the file
+        that answers. A line that looks like a password, a key, or an ID or card number is never returned, only counted."""
         check_account(account)
         if not isinstance(file_id, str) or not ID.match(file_id):
             raise GoogleError("bad_id")
         quoted = urllib.parse.quote(file_id)
         meta = self._get(account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink")
-        mime, text = meta.get("mimeType", ""), None
-        if mime == GOOGLE_DOC:
-            text = self._get(account, "drive", f"{DRIVE}/{quoted}/export?mimeType=text/plain", raw=True)
-        elif mime.startswith(TEXT_TYPES):
-            text = self._get(account, "drive", f"{DRIVE}/{quoted}?alt=media", raw=True)
-        return _clean(
+        mime, name = meta.get("mimeType", ""), drive_text.safe(meta.get("name"))
+        size = FIND_BYTES if question else MAX_TEXT * 4
+        first = drive_text.wanted(question, find) if question else ()
+        text, left_out, unread, note, limit = self._drive_text(account, quoted, mime, size, first)
+        whole = len(text or "")
+        if question and text:
+            top = text if drive_text.answers(str(name), question) else ""
+            text = drive_text.passage(text, question, find, MAX_TEXT, limit and limit.due) or ("" if find else top)
+            note = note or (None if text else "no_matching_text")
+        elif text:
+            text = _each_tab(text)
+        out = _clean(
             {
                 "account": account,
                 "service": "drive",
                 "id": meta.get("id"),
-                "name": meta.get("name"),
+                "name": name,
                 "mime_type": mime,
                 "modified": meta.get("modifiedTime"),
                 "web_view_link": meta.get("webViewLink"),
                 "text": text,
-                "text_note": None if text is not None else "not_a_text_file",
+                "text_note": note,
+                **({"private_lines_left_out": left_out} if left_out else {}),
+                **({"tabs_not_read": unread} if unread else {}),
+                **({"rows_not_read": limit.unread} if limit and limit.unread else {}),
             }
         )
+        return {**out, "truncated": len(text) < whole} if out.get("truncated") is False else out
+
+    def _drive_text(self, account, quoted, mime, size, first=()):
+        """-> (text or None, private lines left out, tabs not read, why there is no text, the limit the work was under)."""
+        export, media = f"{DRIVE}/{quoted}/export?mimeType=", f"{DRIVE}/{quoted}?alt=media"
+        if mime in (GOOGLE_SHEET, drive_text.XLSX):
+            url = export + urllib.parse.quote(drive_text.XLSX, safe="") if mime == GOOGLE_SHEET else media
+            data = self._get(account, "drive", url, raw=True, limit=WORKBOOK_BYTES + 1, binary=True)
+            if len(data) > WORKBOOK_BYTES:
+                return None, 0, [], "too_large", None
+            try:
+                limit = drive_text.Limit()
+                return (*drive_text.workbook(data, limit, first), None, limit)
+            except (ValueError, KeyError, IndexError, NotImplementedError, RuntimeError, OSError) as error:
+                return None, 0, [], "too_large" if str(error) == "too_large" else "not_a_readable_workbook", None
+            except (zipfile.BadZipFile, zlib.error, ParseError):
+                return None, 0, [], "not_a_readable_workbook", None
+        if mime != GOOGLE_DOC and not mime.startswith(TEXT_TYPES):
+            return None, 0, [], "not_a_text_file", None
+        text = self._get(account, "drive", export + "text/plain" if mime == GOOGLE_DOC else media, raw=True, limit=size)
+        if len(text.encode()) >= size and "\n" in text:
+            text = text[: text.rindex("\n")]  # the last line may be cut, and half a key no longer looks like one
+        limit = drive_text.Limit()
+        if mime in ("text/csv", "text/tab-separated-values"):
+            rows = drive_text.csv_rows(text, "," if mime == "text/csv" else "\t")
+            return (*drive_text.table(rows, "file", limit, first), [], None, limit)
+        return (*drive_text.without_private(text, limit), [], None, limit)
 
     def calendar_list(self, account):
         check_account(account)
@@ -530,6 +574,19 @@ def _redact(value, count):
     if isinstance(value, list):
         return [_redact(v, count) for v in value]
     return value
+
+
+def _each_tab(text):
+    """The start of every tab, each with the same share of the room, so a long first tab does not hide the others."""
+    tabs = {}
+    for line in text.split("\n"):
+        tab = re.match(r"\[(.+), (?:header|row \d+)\] ", line)
+        if not tab:
+            return text
+        tabs.setdefault(tab[1], []).append(line)
+    if len(text) <= MAX_TEXT:
+        return text
+    return "\n".join("\n".join(lines)[: MAX_TEXT // len(tabs) - 1] for lines in tabs.values())
 
 
 def _clean(out):
