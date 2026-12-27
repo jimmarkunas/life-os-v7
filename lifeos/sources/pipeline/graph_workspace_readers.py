@@ -159,8 +159,8 @@ def page_mark(ident):
 
 def known_ids(environ):
     """{mark: id} from the private id lists the system already holds, never from this repository: every id in
-    LIFEOS_NOTION_IDS and the LIFEOS_NOTION_<NAME> variables, and every page and data source in the Notion scan's
-    manifest (NOTION_AUDIT_MANIFEST). An id is only ever read when its mark is approved."""
+    LIFEOS_NOTION_IDS and the LIFEOS_NOTION_<NAME> variables, and every page, data source and page link in the
+    Notion scan's manifest (NOTION_AUDIT_MANIFEST): a link names a page that the scan's own logins cannot open. An id is only ever read when its mark is approved."""
     texts = [str(value) for name, value in environ.items() if name.startswith("LIFEOS_NOTION_") and value]
     path = str(environ.get("NOTION_AUDIT_MANIFEST") or "").strip()
     if path:
@@ -168,6 +168,7 @@ def known_ids(environ):
             with open(path, encoding="utf-8") as handle:
                 manifest = json.load(handle)
             texts += [str(k) for part in ("pages", "data_sources") for k in (manifest.get(part) or {})]
+            texts += [str(page.get("links") or "") for page in (manifest.get("pages") or {}).values()]
         except (OSError, ValueError, AttributeError, TypeError):
             pass  # no manifest here: the ids it would give stay missing, and their sources unavailable
     return {page_mark(ident): ident.replace("-", "").lower() for text in texts for ident in _ID.findall(text)}
@@ -184,6 +185,20 @@ def _read(client, kind, ident):
     if not isinstance(found, dict) or page_mark(found.get("id")) != page_mark(ident) or not _live(found):
         raise Unavailable("SOURCE_INCOMPLETE")
     return found
+
+
+def with_subpages(client, approved, ids):
+    """`ids`, and when an approved page is missing there, the pages filed straight under the approved business plan."""
+    plan = ids.get(BUSINESS_PLAN[0])
+    if not plan or all(mark in ids for mark in approved):
+        return ids
+    below = [
+        str(block.get("id"))
+        for page in notion_pages.children(client, plan, _fail, incomplete="SOURCE_INCOMPLETE", read="SOURCE_INCOMPLETE")
+        for block in page["results"]
+        if block.get("type") == "child_page"
+    ]
+    return {**{page_mark(ident): ident for ident in below}, **ids}
 
 
 def pages(client, rows, approved, ids):
@@ -240,16 +255,21 @@ def team_meetings(client, source_id, rows):
 # ------------------------------------------------------------------------------------------------------------ Google
 
 
-def workbook(google, rows):
-    """The sponsor workbook as a reference only: the Drive reader does not open spreadsheets."""
-    found = [
-        f
-        for f in google.drive_search("personal", "sponsor")["results"]
-        if "spreadsheet" in str(f.get("mime_type")) or str(f.get("name", "")).lower().endswith(".xlsx")
-    ]
-    found = [f for f in found if "sponsor" in str(f.get("name", "")).lower()]
+SPONSOR_WORKBOOK = (
+    "cbf3c9b9932d3eb2"  # the one the registry names as current; other files have the same words in their name
+)
+
+
+def file_mark(ident):
+    return hashlib.sha256(str(ident).encode()).hexdigest()[:16]  # a Drive id: capitals and dashes count
+
+
+def workbook(google, rows, approved=SPONSOR_WORKBOOK):
+    """The sponsor workbook as a reference only: the Drive reader does not open spreadsheets. The search only lists files;
+    the approved one is known by the mark of its id."""
+    found = [f for f in google.drive_search("personal", "sponsor")["results"] if file_mark(f.get("id")) == approved]
     if len(found) != 1:
-        raise Unavailable("SOURCE_INCOMPLETE")  # not shared with the login, or two of them: never a guess
+        raise Unavailable("SOURCE_INCOMPLETE")  # not shared with the login, or not listed: never another file
     rows.keep("Page", id_key("page", found[0]["id"]), found[0]["modified"], found[0]["name"], name="Sponsor workbook")
     return rows.done()
 
@@ -478,6 +498,9 @@ def readers(environ, now, load_secrets):
     def page_reader(workspace, source, approved):
         return lambda: pages(notion(), rows(workspace, source), approved, ids())
 
+    def research(source, approved):
+        return lambda: pages(notion(), rows("Bytalos", source), approved, with_subpages(notion(), approved, ids()))
+
     def base(source, approved, kind, field):
         return database(notion(), rows("Personal", source), approved, kind, field, ids())
 
@@ -493,8 +516,8 @@ def readers(environ, now, load_secrets):
         ("Personal", "tasks"): lambda: tasks(todo(), rows("Personal", "todoist:personal-tasks")),
         ("Personal", "follow-ups"): lambda: followups(connect, rows("Personal", "followup:personal"), now),
         ("Bytalos", "business plan"): page_reader("Bytalos", "notion:business-plan", BUSINESS_PLAN),
-        ("Bytalos", "buyer research"): page_reader("Bytalos", "notion:buyer-research", BUYER_RESEARCH),
-        ("Bytalos", "market research"): page_reader("Bytalos", "notion:market-research", MARKET_RESEARCH),
+        ("Bytalos", "buyer research"): research("notion:buyer-research", BUYER_RESEARCH),
+        ("Bytalos", "market research"): research("notion:market-research", MARKET_RESEARCH),
         ("Bytalos", "work calendar matches"): lambda: work_calendar(google(), rows("Bytalos", "calendar:work"), now),
         ("Bytalos", "team meeting notes"): lambda: team_meetings(
             notion(), configured_id("DATA_SOURCE", secrets()), rows("Bytalos", "notion:team-meeting-notes")

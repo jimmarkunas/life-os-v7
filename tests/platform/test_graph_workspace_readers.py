@@ -126,8 +126,8 @@ def reasons(left):
 class Readers(unittest.TestCase):
     def test_the_public_code_names_the_approved_pages_only_by_a_mark(self):
         marks = [*gwn.MOVE_PAGES, *gwn.BUSINESS_PLAN, *gwn.BUYER_RESEARCH, *gwn.MARKET_RESEARCH]
-        marks += [*gwn.SKILLS_AND_TOOLS, *gwn.TARGET_COMPANIES]
-        self.assertEqual(len(set(marks)), 9)
+        marks += [*gwn.SKILLS_AND_TOOLS, *gwn.TARGET_COMPANIES, gwn.SPONSOR_WORKBOOK]
+        self.assertEqual(len(set(marks)), 10)
         self.assertTrue(all(re.fullmatch("[0-9a-f]{16}", mark) for mark in marks))
 
     def test_an_approved_page_is_read_by_its_id_even_under_a_parent_the_login_cannot_read(self):
@@ -149,10 +149,22 @@ class Readers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "manifest.json")
             with open(path, "w", encoding="utf-8") as handle:
-                json.dump({"pages": {NOTES: {}}, "data_sources": {LIVE: {}}}, handle)
+                json.dump({"pages": {NOTES: {"links": [OLD]}, HIDDEN: {}}, "data_sources": {LIVE: {}}}, handle)
             ids = gwn.known_ids({"LIFEOS_NOTION_IDS": json.dumps({"A": PLAN}), "NOTION_AUDIT_MANIFEST": path})
-        self.assertEqual(ids, {gwn.page_mark(i): i for i in (PLAN, NOTES, LIVE)})
+        self.assertEqual(ids, {gwn.page_mark(i): i for i in (PLAN, NOTES, HIDDEN, LIVE, OLD)})
         self.assertEqual(gwn.known_ids({"NOTION_AUDIT_MANIFEST": "/made-up/missing.json"}), {})
+
+    def test_a_research_page_is_found_only_straight_under_the_approved_plan(self):
+        blocks = [{"id": NOTES, "type": "child_page"}, {"id": OLD, "type": "paragraph"}]
+        path = f"/blocks/{PLAN}/children?page_size=100"
+        client = Notion({path: {"results": blocks, "has_more": False}})
+        known = {gwn.page_mark(PLAN): PLAN}
+        with mock.patch.object(gwn, "BUSINESS_PLAN", (gwn.page_mark(PLAN),)):
+            found = gwn.with_subpages(client, (gwn.page_mark(NOTES),), known)
+            self.assertEqual(found, {**known, gwn.page_mark(NOTES): NOTES})
+            self.assertEqual(gwn.with_subpages(client, (gwn.page_mark(NOTES),), found), found)
+            self.assertEqual(gwn.with_subpages(client, (gwn.page_mark(NOTES),), {}), {})
+        self.assertEqual(client.asked, [("GET", path)])  # asked once: not when the id is known, nor without the plan
 
     def test_only_the_live_data_source_counts_and_its_archived_copy_never_does(self):
         ids = gwn.known_ids({"LIFEOS_NOTION_IDS": json.dumps({"A": LIVE, "B": OLD})})
@@ -277,6 +289,18 @@ class Readers(unittest.TestCase):
         with self.assertRaises(gwn.Unavailable):  # the gateway gives this client no meeting titles
             reader.calendar_events("bytalos", "2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00")
         self.assertEqual(calls, [("drive_search", {"account": "personal", "query": "sponsor", "limit": 2})])
+
+    def test_only_the_approved_workbook_counts_among_files_with_the_same_words(self):
+        files = [
+            {"id": ident, "name": f"Made-up sponsors {ident}.xlsx", "modified": "2026-08-11T00:00:00Z"}
+            for ident in ("Made-Up1", "made-up1", "Made-Up2")
+        ]
+        drive = mock.Mock(drive_search=lambda *_: {"results": files})
+        source = "drive:target-companies"
+        records, _, _ = gwn.workbook(drive, rows("Personal", source), gwn.file_mark("Made-Up1"))
+        self.assertEqual([r["key"] for r in records], [gwn.id_key("page", "Made-Up1")])
+        with self.assertRaises(gwn.Unavailable):  # it is not listed: never one of the others
+            gwn.workbook(drive, rows("Personal", source), gwn.file_mark("Made-Up3"))
 
     def test_team_meeting_source_id_comes_from_the_working_notion_setting(self):
         calls = []
