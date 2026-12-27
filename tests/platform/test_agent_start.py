@@ -491,3 +491,37 @@ class TimeoutChecked(unittest.TestCase):
             self.assertNotIn("start_item", out)
             self.assertEqual((out["answer"], "Check agent_sessions" in out["say"]), ("refused start_unconfirmed", True))
         self.assertEqual(st["notes_posted"], [])
+
+
+class AppChatPlace(unittest.TestCase):
+    """Live Dec 27: a dispatch for a new Claude app chat landed in APP-CC1 and was said to be rerouted for `no_checkout`."""
+
+    def test_a_program_taken_by_a_window_is_no_reroute_and_an_app_chat_has_its_layout_place(self):
+        out = {}
+        self.assertEqual(O._rerouted("claude", {"agent": "app-cc1", "id": "7"}, out), ("app-cc1", "7"))
+        self.assertEqual(out, {"window": "app-cc1"})
+        out = {}
+        O._rerouted("vsc-cc1", {"agent": "vsc-cc2", "id": "8"}, out)
+        self.assertEqual(out["reroute_why"], "not_given")  # the Mac gave no reason, so none is made up
+        line = "app-cc1 - claude-app registered 65829 Thu_Dec_24 UTC state=on_screen project=life-os-v8 seen=2026-12-27T08:20:00Z"
+        row = A._row(A.LINE.match(line))
+        self.assertEqual((row["screen"], row["seen"]), ("on_screen", "2026-12-27T08:20:00Z"))
+        self.assertEqual(O._watch(dict(row, screen="hidden"), {}, {"gateway": lambda *a: {}})["state"], "hidden")
+
+    def test_an_app_chat_restart_needs_jims_words_and_comment_and_a_working_chat_is_refused(self):
+        said = []
+
+        class Mac:
+            def cancel(self, agent, window=None, jim_asked=False):
+                said.append((agent, window, jim_asked))
+                return {"state": "not_cancellable", "reason": "window_busy"}
+
+        st = {"mac": Mac()}
+        with self.assertRaises(O.OrchestratorError):
+            O._session_ops("agent_cancel", {"agent": "app-cc1", "jim_asked": "restart them"}, st)
+        out = O._session_ops(
+            "agent_cancel", {"agent": "app-cc1", "jim_asked": "restart both app chats", "jira_comment": "19700"}, st
+        )
+        self.assertEqual(
+            (said, out["reason"], out["jira_comment"]), ([("app-cc1", None, True)], "window_busy", "19700")
+        )

@@ -163,8 +163,8 @@ OPS = {
         },
     ),
     "agent_cancel": (
-        "Stop one agent's live session (optional window: the id agent_sessions shows, when the agent has several) on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed.",
-        {"agent": ("str", True), "window": ("str", False)},
+        "Stop one agent's live session (optional window: the id agent_sessions shows, when the agent has several) on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed. A Claude app chat stops only with jim_asked (Jim's own words, quoted) and jira_comment (the id of the Jira comment that holds them), and never while it works on a turn or a task.",
+        {"agent": ("str", True), "window": ("str", False), "jim_asked": ("str", False), "jira_comment": ("str", False)},
     ),
 }
 NEEDS = {
@@ -537,8 +537,12 @@ def _rerouted(agent, began, out):
     """The Mac gave the task to another live window because `agent` had no checkout for the ticket -> (window, its id) that took it."""
     took = began.get("agent") or agent
     if out is not None and took != agent:
-        out["window"], out["rerouted_from"] = took, agent
-        out["reroute_why"] = began.get("reroute_why") or "no_checkout"
+        out["window"] = took
+        if (
+            agent not in PROGRAMS
+        ):  # a program (claude, codex) asks for any window, so the one that took it was not a reroute
+            out["rerouted_from"] = agent
+            out["reroute_why"] = began.get("reroute_why") or "not_given"  # only the Mac's own word, never a guessed one
     return took, (str(began.get("id")) if took != agent else None)
 
 
@@ -838,8 +842,12 @@ def _watch(row, args, state):
         word = "stopped"
     elif screen == "finished":
         word = "finished"
-    elif screen == "idle":
-        word = "idle"
+    elif screen in (
+        "idle",
+        "on_screen",
+        "hidden",
+    ):  # on_screen and hidden: a Claude app chat whose place a layout reading gave
+        word = screen
     else:
         word = "unknown"
     seen = (
@@ -932,7 +940,23 @@ def _session_ops(op, args, state):
                     )  # the same rule as everything else chat reads: no lines at all, never a part
                 out = {**_watch({k: v for k, v in out.items() if k != "state"}, args, state), "live": True}
         else:
-            out = mac.cancel(agent, window) if window else mac.cancel(agent)
+            asked, comment = args.get("jim_asked"), args.get("jira_comment")
+            jim = (
+                isinstance(asked, str)
+                and len(asked.strip()) >= 8
+                and bool(re.fullmatch(r"[0-9]{3,12}", str(comment or "")))
+            )
+            if (asked or comment) and not jim:
+                raise OrchestratorError("invalid_argument")  # both or neither: a restart is never inferred
+            out = (
+                mac.cancel(agent, window, jim_asked=True)
+                if jim
+                else mac.cancel(agent, window)
+                if window
+                else mac.cancel(agent)
+            )
+            if jim:
+                out = {**out, "jira_comment": str(comment)}
     if "error" in out:
         raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
     return out
