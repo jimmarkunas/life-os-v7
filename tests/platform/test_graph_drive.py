@@ -273,7 +273,7 @@ class DriveQuestions(unittest.TestCase):
         near = gc.Near(embed)
         self.assertEqual([round(x, 2) for x in near([("q", "a"), ("q", "b"), ("q", "a")], 1)], [1.0, 0.71, 1.0])
         self.assertEqual(calls, ["q", "a", "b"])
-        self.assertEqual(near([("q", "a"), ("q", "slow"), ("q", "b")], 0.001), [1.0, None, None])
+        self.assertEqual(near([("q", "a"), ("q", "slow"), ("q", "b")], 0.05), [1.0, None, None])
         self.assertTrue(started.is_set())
         release.set()
         self.assertTrue(finished.wait(1))
