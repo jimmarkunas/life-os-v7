@@ -444,15 +444,15 @@ def for_caller(wired, client_id, question, budget=None):
 def _failure_code(error):
     """Return only a fixed, harmless code. Never forward a provider exception message or row content."""
     if isinstance(error, gi.Unserved):
-        return "NO_LOAD" if error.args and error.args[0] == "NO_LOAD" else "GRAPH_UNSERVED"
+        return "NO_LOAD" if error.args and error.args[0] == "NO_LOAD" else "GRAPH_ERROR"
     if isinstance(error, gi.Failed):
-        return "GRAPH_FAILED"
+        return "GRAPH_ERROR"
     if isinstance(error, graph_aura.AuraHttpError):
         code = error.args[0] if error.args else ""
         return (
             code
             if code in {"AURA_UNREACHABLE", "AURA_REJECTED", "AURA_BAD_REPLY", "AURA_STATEMENT_REFUSED"}
-            else "AURA_ERROR"
+            else "GRAPH_ERROR"
         )
     return "GRAPH_ERROR"
 

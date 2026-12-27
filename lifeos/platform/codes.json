@@ -357,5 +357,7 @@
   "AURA_STATEMENT_REFUSED": ["platform", "blocked", false, "The Aura client was asked to send a statement that is not on its list, so nothing was sent.", "Fix the caller; the list changes only by a reviewed change."],
   "AURA_UNREACHABLE": ["platform", "retry", true, "The Aura instance did not answer.", "Run again; if the instance is paused, Jim resumes it in the console."],
   "AURA_REJECTED": ["platform", "blocked", false, "Aura refused the request or the address is not an Aura instance.", "Check the credential names; ask Jim."],
-  "AURA_BAD_REPLY": ["platform", "retry", true, "Aura answered in a shape the client does not accept.", "Run again."]
+  "AURA_BAD_REPLY": ["platform", "retry", true, "Aura answered in a shape the client does not accept.", "Run again."],
+  "DEADLINE_EXCEEDED": ["platform", "retry", false, "Connected search did not finish within the caller's remaining time budget; the base answer stays available.", "Ask again if the connected search is still needed."],
+  "GRAPH_ERROR": ["platform", "degraded", false, "Connected search could not complete; no connected data was returned.", "Check the graph load and fixed Aura status before retrying."]
 }
