@@ -6,6 +6,7 @@ a page is read again only when its edit time changed."""
 
 import contextlib
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -13,9 +14,10 @@ import textwrap
 import threading
 import time
 from array import array
+from datetime import datetime
 from operator import mul
 
-from lifeos.platform import canon_pages, drive_text, memory_honcho
+from lifeos.platform import canon_pages, drive_text, memory_honcho, source_lookup
 from lifeos.platform.graph import graph_connected
 from lifeos.platform.notion.notion_adapter import NotionError
 
@@ -31,7 +33,12 @@ PAGES = frozenset(
     """.split()
 )
 _ID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}")
-_OLD = re.compile(r"\b(?:history|historical|superseded|retired|old|deprecated|change ?log)\b", re.I)  # a heading only
+# A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays.
+_OLD = re.compile(
+    r"\b(?:history|historical|superseded|retired|deprecated|archived|obsolete|outdated|replaced|change ?log)\b"
+    r"|(?:^|[(\[:\u2013\u2014]|\s-\s)[\W\d]*(?:(?:the|our|all) )?(?:(?:old|previous|former)\b|archives?\W*$)",
+    re.I,
+)
 _NOT_TEXT = ("code", "child_page", "child_database")
 SIZE, BEST, CHECK_SECONDS = 600, 2, 60
 # Measured with nomic-embed-text, the best passage for each made-up question over this repository's public rule files:
@@ -60,9 +67,32 @@ class Passage:
         }
 
 
+def _current(lines):
+    """What a block shows. A nested block has lost its type: from a short line on that is a title and says old, with more
+    below it, the rest of the block is left out."""
+    for at, line in enumerate(lines[:-1]):
+        if len(line) <= 80 and not line.rstrip().endswith(".") and _OLD.search(line):
+            return lines[:at]
+    return lines
+
+
+def _open(lines, table):
+    """The lines, one for each row or paragraph, without the rows that hold a value in a private column. A table is judged
+    whole, with its header; inside another block it is a run of rows."""
+    out = []
+    for rows, run in itertools.groupby(lines, lambda x: table or " | " in x):
+        if rows:
+            text, _ = drive_text.table([(n, x.split(" | ")) for n, x in enumerate(run, 1)], "t")
+            found = (x.split("] ", 1)[1] for x in text.split("\n") if x)
+            out += [x for x in found if x != drive_text.LEFT_OUT]
+        else:
+            out += [x for line in run for x in line.split("\n")]
+    return out
+
+
 def passages(page_id, page):
-    """The page in pieces of at most SIZE characters with their heading, a table row by itself. A section whose own heading
-    says it is old is left out with all below it, and so is every private line, before anything is cut."""
+    """The page in pieces of at most SIZE characters with their heading, a table row by itself. A section or toggle whose
+    own title says it is old is left out with all below it, and so is every private line, before anything is cut."""
     out, heading, body, old = [], "", [], None
 
     def flush():
@@ -84,15 +114,16 @@ def passages(page_id, page):
         body.clear()
 
     for block in page["top"]:
-        kind, lines = block["type"], [x for line in block["lines"] for x in line.split("\n")]
+        kind, lines = block["type"], block["lines"]
         if kind in _NOT_TEXT or not lines:
             continue
         if str(kind).startswith("heading_"):
             flush()
-            level, heading, lines = int(kind[-1]), lines[0].strip(), lines[1:]
+            level, heading, lines = int(kind[-1]), " ".join(lines[0].split()), lines[1:]
             if old is None or level <= old:
                 old = level if _OLD.search(heading) else None
         if old is None:
+            lines = _open(lines if kind == "table" else _current(lines), kind == "table")
             body += [x for x in lines if not x.startswith(("[child_", "```"))]
     flush()
     edited = page["modified"].isoformat()
@@ -104,8 +135,8 @@ class CanonSearch:
         self._environ = environ
         self._embed = embed or graph_connected.Embedder(timeout=2)  # for a question, which cannot wait
         self._embed_page = embed or graph_connected.Embedder(timeout=20)
-        self._client = self._fetch = None
-        self._pages = {}  # id -> (when it was edited, its passages, the marked ids it names); replaced whole
+        self._client = None
+        self._pages = {}  # id -> (when edited, its passages, the marked ids it names, whether that is final)
         self._ids, self._missing = [], len(PAGES)
         self._busy, self._swap = threading.Lock(), threading.Lock()
         self._loaded, self._checked = False, None
@@ -130,7 +161,7 @@ class CanonSearch:
     def _find(self):
         """The ids behind the marks, from the Bootstrap page: what its index links, the pages beside and below it, and the
         rows of the requirements table. Only a page whose mark is on the list is read as a rule page."""
-        self._client, self._fetch, index, record = canon_pages._current_index(self._environ)
+        self._client, _, index, record = canon_pages._current_index(self._environ)
         self._ids, tables = marked(record["page_id"] + json.dumps(index)), set()
         for ident in self._ids:  # it grows while it is read
             try:
@@ -148,8 +179,13 @@ class CanonSearch:
                 continue
             self._ids += [i for i in near if i not in self._ids]
 
+    def _fetch(self, ident):
+        return source_lookup.notion_fetch(self._client)(ident)  # a reader of its own: it holds no earlier copy
+
     def _read(self, ident):
-        """Read one page if it was edited since; a page that is gone goes from here too. -> True when it changed."""
+        """Read one page if it was edited since; a page that is gone goes from here too. -> True when it changed. Notion
+        gives the minute of an edit, so what was read within two minutes of it is not final and is read again."""
+        now = time.time()
         try:
             page = self._client.get_page(ident)
         except NotionError as error:
@@ -159,16 +195,27 @@ class CanonSearch:
         gone = page is None or page.get("archived") or page.get("in_trash")
         edited = None if gone else page["last_edited_time"]
         held = self._pages.get(ident)
-        if (held and held[0]) == edited:
+        if (held[0] == edited and held[3]) if held else gone:
             return False
-        got = self._fetch(ident) if edited else None
-        new = {ident: (edited, passages(ident, got), marked(got["text"]))} if got else {}
-        kept = {(p.heading, p.text): p.vector for p in held[1]} if held else {}
-        for p in new[ident][1] if new else ():
-            p.vector = kept.get((p.heading, p.text))  # an edit measures only what it changed
+        new, same = {}, False
+        if not gone:
+            got = self._fetch(ident)
+            cut, final = (
+                passages(ident, got),
+                now - datetime.fromisoformat(edited.replace("Z", "+00:00")).timestamp() > 120,
+            )
+            kept = {(p.heading, p.text): p.vector for p in held[1]} if held else {}
+            same = (
+                bool(held)
+                and held[0] == edited
+                and [(p.heading, p.text) for p in cut] == [(p.heading, p.text) for p in held[1]]
+            )
+            for p in cut:
+                p.vector = kept.get((p.heading, p.text))  # an edit measures only what it changed
+            new = {ident: (edited, held[1] if same else cut, marked(got["text"]), final)}
         with self._swap:
             self._pages = {**{k: v for k, v in self._pages.items() if k != ident}, **new}
-        return True
+        return not same
 
     def _read_all(self):
         if len(self._ids) < len(PAGES):
@@ -179,6 +226,7 @@ class CanonSearch:
                 self._read(ident)
             except Exception:  # noqa: BLE001  one page that cannot be read does not hide the others
                 failed += 1
+        self._checked = time.monotonic()  # they answer from here on, by words until they are measured
         self._missing, self._loaded = max(failed, len(PAGES) - len(self._pages)), bool(self._pages)
 
     def _all(self):
@@ -227,17 +275,25 @@ class CanonSearch:
         except Exception:  # noqa: BLE001  silent: the words answer, marked uncertain
             asked = None
         try:
-            best = self._best(question, asked)
-            if any([self._read(i) for i in {p.page_id for p, _ in best}]):  # edited since it was read
+            for _ in range(3):
+                best = self._best(question, asked)
+                changed = [self._read(i) for i in {p.page_id for p, _ in best}]
+                # A refresh can replace a page meanwhile: only a passage that its page still has is given
+                if not any(changed) and all(p in self._pages.get(p.page_id, ((), ()))[1] for p, _ in best):
+                    break
                 with contextlib.suppress(Exception):
                     self._measure(1.5)
-                best = self._best(question, asked)
+            else:
+                raise LookupError("they change faster than they are read")
         except Exception:  # noqa: BLE001  whether they are still current is not known: they are not given
             note["canon"] = "could_not_be_read"
             return {"facts": []}
         if self._missing and not best:
             note["canon"] = "could_not_be_read"
-        if time.monotonic() - self._checked > CHECK_SECONDS or any(p.vector is None for p in self._all()):
+        unmeasured = any(p.vector is None for p in self._all())
+        if unmeasured and asked is not None and not best:
+            note["canon"] = "loading"  # the words found nothing; the meaning is not known yet
+        if time.monotonic() - self._checked > CHECK_SECONDS or unmeasured:
             self.start()
         pages = {p.page_id: {"page_id": p.page_id, "title": p.title, "last_edited_time": p.edited} for p, _ in best}
         return {
@@ -276,13 +332,23 @@ def settle(out, note):
 _SAYS = re.compile(r"^\W*(.{3,60}?)\s*(?::|=|\||\bis\b|\bare\b)\s+([^|]{1,60}?)[.\s]*$", re.I)
 
 
+_POINTS = set("this that these those it there here what which who he she they we you i".split())
+_LABELS = set(
+    "owner status note notes date due source next step last update updated type name result evidence link".split()
+)
+
+
 def _said(text):
-    """{the thing: its value} of every short "thing: value", "thing | value" or "thing is value" in a text."""
+    """{the thing: its value} of every short "thing: value", "thing | value" or "thing is value" in a text. One word, or
+    only words that label anything ("Owner", "Next step", "This rule"), does not name a thing."""
     found = {}
     for line in re.split(r"\n|(?<=[.;])\s", str(text)):
         hit = _SAYS.match(line)
         if hit:
             thing = " ".join(w for w in re.findall(r"\w+", hit[1].casefold()) if w not in ("the", "a", "an", "our"))
+            words = set(thing.split())
+            if len(words) < 2 or words & _POINTS or words <= _LABELS:
+                continue
             found[thing] = " ".join(re.findall(r"\w+", hit[2].casefold()))
     return found
 

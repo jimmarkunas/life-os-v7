@@ -4,10 +4,10 @@ import hashlib
 import threading
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from lifeos.platform import canon_pages
+from lifeos.platform import canon_pages, source_lookup
 from lifeos.platform.graph import graph_canon_search as canon, graph_index
 from lifeos.platform.notion.notion_adapter import NotionError
 
@@ -61,10 +61,11 @@ def meaning(text, _query=False):
 class RulePages(unittest.TestCase):
     def setUp(self):
         self.notion = Notion()
-        index = lambda _env: (self.notion, self.notion.fetch, {}, {"page_id": BOOT})
+        index = lambda _env: (self.notion, None, {}, {"page_id": BOOT})
         for patch in (
             mock.patch.object(canon, "PAGES", MARKS),
             mock.patch.object(canon_pages, "_current_index", index),
+            mock.patch.object(source_lookup, "notion_fetch", lambda notion: notion.fetch),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -145,6 +146,76 @@ class RulePages(unittest.TestCase):
         self.settle(search)
         self.assertTrue(self.said(search, "kite people")[0])
 
+    def test_it_answers_by_words_while_the_passages_are_measured(self):
+        go = threading.Event()
+        embed = lambda text, query=False: (query or go.wait(5)) and meaning(text)
+        search = canon.CanonSearch({}, embed)
+        search.start()
+        while not search._loaded:
+            time.sleep(0.01)
+        self.assertIn("uncertain", search.ask("how many people on windy days", {})["facts"][0])
+        self.assertEqual(self.said(search, "which shade?"), ([], {"canon": "loading"}))
+        go.set()
+        self.settle(search)
+        self.assertEqual(self.said(search, "which shade?"), (["Tail | blue"], {}))
+
+    def test_a_refresh_during_a_question_does_not_let_the_old_text_out(self):
+        search, read = self.search(), canon.CanonSearch._read
+        self.notion.times[RULES] = "2026-12-02T10:00:00Z"
+        self.notion.blocks[RULES] = [block("paragraph", "A kite needs three people.")]
+        with mock.patch.object(search, "_read", lambda ident: read(search, ident) and False):  # the refresh was first
+            self.assertNotIn("two people", " ".join(self.said(search, "how many people for a kite")[0]))
+
+    def test_what_is_picked_after_an_edit_is_checked_too(self):
+        search = self.search()
+        self.notion.blocks[TABLE_ROW] = [block("paragraph", "Nothing here now.")]
+        self.notion.times[TABLE_ROW] = "2026-12-02T10:00:00Z"
+        search._pages[RULES][1][0].vector = search._pages[TABLE_ROW][1][0].vector  # the second best for this question
+        with mock.patch.object(canon, "BEST", 1):
+            del self.notion.times[RULES]
+            self.assertEqual(self.said(search, "which shade?")[0], [])
+
+    def test_a_second_edit_in_the_same_minute_is_read(self):
+        now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        self.notion.times[RULES] = now.isoformat()
+        search = self.search()
+        self.notion.blocks[RULES] = [block("paragraph", "A kite needs three people.")]
+        self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
+        self.notion.times[RULES] = (now - timedelta(minutes=5)).isoformat()
+        self.said(search, "how many people for a kite")
+        self.notion.read.clear()
+        self.said(search, "how many people for a kite")
+        self.assertEqual(self.notion.read, [])
+
+    def cut(self, *blocks):
+        page = {"title": "Kites", "modified": datetime(2026, 12, 1, tzinfo=timezone.utc), "top": list(blocks)}
+        return "\n".join(f"{p.heading}\n{p.text}" for p in canon.passages(RULES, page))
+
+    def test_a_value_under_a_private_title_of_a_table_is_left_out(self):
+        for title in ("Password", "Door code"):
+            rows = (f"Shed | {title} | Color", "North | tulip\nfour | red", "South |  | blue")
+            for text in (self.cut(block("table", *rows)), self.cut(block("column_list", "Sheds", *rows, "The end"))):
+                self.assertNotRegex(text, "tulip|four")
+                self.assertIn("South |  | blue", text)
+
+    def test_every_title_that_says_old_leaves_its_section_out(self):
+        gone, stays = block("paragraph", "Tails are red."), block("paragraph", "Tails are blue.")
+        for title in (
+            "Archived rules",
+            "Previous rules",
+            "Replaced",
+            "1. Old rules",
+            "Tails (old)",
+            "Archive",
+            "Change log",
+        ):
+            self.assertNotIn("red", self.cut(block("heading_2", title), gone), title)
+            self.assertNotIn("red", self.cut(block("toggle", title, "Tails are red.")), title)
+            self.assertNotIn("red", self.cut(block("column_list", "Tails", title, "Tails are red.")), title)
+        for title in ("How old may a copy be", "Archive a page", "When an old kite returns"):
+            self.assertIn("blue", self.cut(block("heading_2", title), stays), title)
+            self.assertIn("blue", self.cut(block("toggle", title, "Tails are blue.")), title)
+
     def test_pieces_are_short_keep_their_heading_and_leave_out_old_and_private_lines(self):
         page = {
             "title": "Kites",
@@ -174,6 +245,8 @@ class RulePages(unittest.TestCase):
         self.assertEqual(canon.conflicts([page, fact("honcho", "The tail color is red.")])[0]["subject"], "tail color")
         for same in ("The tail color is blue.", "The tail is long.", "Kites have a blue tail color, or red"):
             self.assertEqual(canon.conflicts([page, fact("honcho", same)]), [])
+        for label in ("Owner", "Next step", "This rule"):
+            self.assertEqual(canon.conflicts([fact("notion", f"{label}: Ann"), fact("honcho", f"{label}: Bo")]), [])
 
     def test_without_a_login_there_is_no_search(self):
         self.assertIsNone(canon.wire({}))
