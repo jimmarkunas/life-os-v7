@@ -4,9 +4,10 @@ page is remembered by id, and every report run that is not live only reads."""
 import contextlib
 import functools
 import io
+import json
 import os
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest import mock
 
 from lifeos.jobs import backlog, exclusions as ex, explain, funnel, private_report as pr, review
@@ -15,6 +16,12 @@ from tests.lean import Db, Ledger, Rows, example, make, no_sleep, rows
 
 DRY, REFUSED = {"rows": 2, "page": "dry", "failed": 0, "why": {}}, {"error": "REVIEW_COMPANY_missing_or_short"}
 HEADER, ROWS = ["company", "link"], [["ExampleCo", "https://example.com/1"], ["OtherCo", "https://example.com/2"]]
+
+
+def known(value):  # the parts of a report that say something: no zero, no empty value; a long list as its length
+    if isinstance(value, list):
+        return [known(v) for v in value] if len(value) < 20 else len(value)
+    return {k: known(v) for k, v in value.items() if v} if isinstance(value, dict) else value
 
 
 class Reports(unittest.TestCase):
@@ -39,6 +46,42 @@ class Reports(unittest.TestCase):
         (page,) = self.notion.pages.values()
         kids = [self.notion.blocks[k]["type"] for k in self.notion.kids[page["id"]]]
         return page["properties"], self.notion.text(page["id"]), kids
+
+    def told(self, report, jobs, given=None, live=True):
+        """What one report counts, and the lines of the page it writes. Each job says how many `hours` ago it came."""
+        now, given = datetime(2026, 10, 31, 12, 0), given or {}
+        for job in jobs:
+            fit, hours = job.pop("fit", None), job.pop("hours", 1)
+            n = self.db.job(**{"first_seen": now - timedelta(hours=hours), "company": "Acme", "source": "dice", **job})
+            if fit is not None:
+                self.db.insert("v7_job_fit", **make("store_fit_row", job_id=n, **fit))
+        runs = {
+            "funnel": lambda: funnel.run(0, live, now=now),
+            "review": lambda: review.run(0, live, environ={"REVIEW_COMPANY": "Acme", **given}),
+            "backlog": lambda: backlog.run(0, live, connect=self.db.connect, client=self.notion, now=now),
+            "explain": lambda: explain.run(0, live, environ={"EXPLAIN_COMPANY": "Acme", **given}),
+        }
+        self.notion.fail = given.pop("fail", {})
+        with mock.patch.object(review, "Client", lambda env: self.notion), contextlib.redirect_stdout(io.StringIO()):
+            counts = runs[report]()
+        lines = [f"{self.notion.blocks[k]['type'][:2]}: {t}" for k, t in self.written()]
+        return [known(counts), lines]
+
+    def written(self):
+        """Every block under the pages made, with its text; a linked cell is shown in <>."""
+        for ident, block in self.notion.blocks.items():
+            body = block[block["type"]]
+            cells = body.get("cells") or [body.get("rich_text") or []]
+            shown = ["".join(p["text"]["content"] for p in cell)[:260] for cell in cells]
+            links = [any(p["text"].get("link") for p in cell) for cell in cells]
+            yield ident, " | ".join(f"<{t[:20]}>" if link else t for t, link in zip(shown, links, strict=True))
+
+    def test_each_report_says_where_every_job_stands_and_why(self):
+        def case(name, *given):
+            self.setUp()
+            self.assertEqual(json.loads(json.dumps(self.told(*given[:-1]))), given[-1])
+
+        rows(self, example("store_reports", "told"), case)
 
     def test_the_exclusion_run_and_review_only_select_and_the_report_text_goes_to_the_private_page(self):
         self.seed("exclusion_review", status="EXCLUDED_FIT", source="web:su-x")

@@ -289,12 +289,19 @@ class Db(JobsDB):
     def __init__(self, path=":memory:", dates=False):
         self.dates, self.jobs = dates, 0  # set first: the base class builds the schema through cursor()
         super().__init__(path)
+        self.raw.create_function("TIMESTAMPDIFF", 3, self._hours)
+
+    @staticmethod
+    def _hours(unit, then, now):
+        then, now = (datetime.fromisoformat(t) if t else None for t in (then, now))
+        return int((now - then).total_seconds() // 3600) if then and now else None
 
     def cursor(self):
         cur = super().cursor()
         run, fetchone, fetchall = cur.execute, cur.fetchone, cur.fetchall
         show = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE %s"
-        cur.execute = lambda sql, args=(): run(show if sql.lstrip().startswith("SHOW TABLES") else sql, args)
+        said = lambda sql: sql.replace("DIFF(HOUR,", "DIFF('HOUR',")  # noqa: E731
+        cur.execute = lambda sql, args=(): run(show if sql.lstrip().startswith("SHOW TABLES") else said(sql), args)
         if self.dates:
 
             def when(row):
