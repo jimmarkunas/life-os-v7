@@ -3,7 +3,7 @@ a second Ledger page for one vacancy only when identity is shown and nobody is p
 
 import json
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from unittest import mock
 
 from lifeos.jobs import audit, enrich, guard, publish, sponsors, store
@@ -11,7 +11,7 @@ from lifeos.jobs.fit import stage as fit_stage
 from lifeos.jobs.lanes import NEGATIVE, POSITIVE, UNRESOLVED
 from lifeos.sources.discovery import sponsor_register as reg
 from lifeos.sources.web import boards, lister
-from tests.lean import Db, Http, Ledger, example, props, rows
+from tests.lean import Db, Http, Ledger, clock, example, props, rows
 
 PAGE, NOW = example("resolve_web"), datetime(2026, 11, 12, 20, 0)
 PUB = {"status": "PUBLISHED", "lane": "US Remote"}
@@ -45,14 +45,15 @@ class UsRemote(unittest.TestCase):
         self.ledger.calls = 0  # publish reports the client's call count
 
     def test_an_irrelevant_profession_is_never_stored_and_never_published(self):
-        jobs = [{**job, "posted": date.today() - timedelta(days=2)} for job in PAGE["us_remote_jobs"]]
+        jobs = [{**job, "posted": NOW.date() - timedelta(days=2)} for job in PAGE["us_remote_jobs"]]
         detail = {"title": TITLE, "content": example("fit_examples", "posting"), "absolute_url": REQ + "7001"}
         env = {"FIT_PROFILE_JSON": json.dumps(example("fit_examples", "profile")), "V7_FIT_GATE": "true"}
         self.enterContext(mock.patch.object(enrich, "fetch", Http({"jobs/7001": detail}).fetch))
+        self.enterContext(clock(NOW, store))
         self.enterContext(mock.patch.object(enrich.tinyfish, "fetch_many", side_effect=AssertionError))  # no browser
         self.enterContext(mock.patch.object(publish, "Client", lambda environ: self.ledger))
         listing = lambda source: lister.Listing(lister.COMPLETE, jobs)  # noqa: E731
-        board, now = PAGE["us_remote_board"], datetime.now()
+        board, now = PAGE["us_remote_board"], NOW
         boards.backfill(40, True, now, lister_fn=listing, sources=[board], environ={"BOARDS_BACKFILL": "on"})
         boards.run(40, True, now, lister_fn=listing, sources=[board], environ={})
         enrich.run(50, True), fit_stage.run(100, True, env), publish.run(60, True, env)
