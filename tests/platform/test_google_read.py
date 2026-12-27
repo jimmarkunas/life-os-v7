@@ -141,7 +141,7 @@ class FakeGoogle:
             )
         if "spreadsheetml" in url:
             tabs = {"One": [["id", "note"], ["S-1", "see S-2"]], "Two": [["id", "note"], ["S-2", "two lines"]]}
-            tabs["Two"].append(["S-3", "password: made-up-1"])
+            tabs["Three"] = [["password: made-up-1"]]
             return self._raw(xlsx(tabs))
         if "/export?" in url:
             return self._raw(b"doc text")

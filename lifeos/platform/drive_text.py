@@ -6,6 +6,7 @@ import io
 import math
 import posixpath
 import re
+import time
 import unicodedata
 import zipfile
 from datetime import datetime, timedelta
@@ -17,6 +18,22 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 UNPACKED_MAX = 20_000_000  # bytes read from one workbook, all parts together: a small zip can unpack to gigabytes
 PARTS_MAX, CELLS_MAX, COLUMNS_MAX = 2_000, 200_000, 500
 LEFT_OUT = "[left out: this line looks like a password, a key or an ID number]"
+
+SECONDS_MAX, ROWS_MAX = 3.0, 5_000  # the work on one file
+
+
+class _TimeUp(Exception):
+    pass
+
+
+class Limit:
+    """What the work on one file may take. The work itself looks at it and stops; `unread` counts the rows it left."""
+
+    def __init__(self):
+        now = time.monotonic()
+        self.parse_by, self.check_by, self.due = (now + SECONDS_MAX * part for part in (0.5, 0.85, 1))
+        self.rows, self.unread = ROWS_MAX, 0
+
 
 # ---------------------------------------------------------------------------------------------------- private lines
 
@@ -81,6 +98,7 @@ _BESIDE = re.compile(
 _RESULT = re.compile(
     r"^\W*(?:pass(?:ed)?|fail(?:ed|s)?|open|done|ok|yes|no|to ?do|skip(?:ped)?|blocked|pending|n/?a)\W*$", re.I
 )
+_PASSWORD = re.compile(r"\b(?:pass ?words?|pass ?codes?|passwort|pins?|pwds?|log ?in codes?)\b", re.I)
 _WEAK_TITLE = re.compile(r"^\W*(?:pass|codes?|combo|log ?ins?|credentials?)\W*$", re.I)
 _WORD_LIST = re.compile(r"\b(?:seed|recovery|backup|secret) (?:phrases?|words?|codes?|keys?)\b", re.I)
 _DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"), "-")
@@ -107,28 +125,40 @@ def _iban(text):
     return False
 
 
-def private_line(line):
+def private_line(line, by=None):
     """True when a line holds what looks like a password, a key, or a government or card number. A very long line is looked
-    at in pieces that overlap, so no text can make the patterns slow."""
+    at in pieces that overlap, so no text can make the patterns slow. After the time `by` it raises _TimeUp."""
     line = _plain(line)
+
+    def pieces():
+        for at in range(0, max(1, len(line)), 500):
+            if by is not None and time.monotonic() >= by:
+                raise _TimeUp
+            yield line[at : at + 800]
+
     return any(
         _VALUE.search(piece)
         or _iban(piece)
         or exclude._card(_CLOSE.sub("-", " ".join((plain := _URL.sub(" ", piece)).split())))
         or _BARE.search(plain)
-        for piece in (line[at : at + 800] for at in range(0, max(1, len(line)), 500))
+        for piece in pieces()
     )
 
 
-def without_private(text):
+def without_private(text, limit=None):
     """-> (text, how many lines were left out). After a line that only names a secret, every short line goes too, up to the
     next sentence: a table in a document comes as one cell per line, so the value can be many lines below its title."""
     out, count, below, block = [], 0, False, False
-    for line in text.split("\n"):
+    lines = text.split("\n")
+    for line in lines:
         bare = _plain(line).strip()
         block = block or bool(_KEY_BLOCK.search(line))
         label = bool(bare) and len(bare) <= 60 and "-----" not in bare and bool(_LABEL.match(bare))
-        holds = bool(bare) and private_line(line)
+        try:
+            holds = bool(bare) and private_line(line, limit and limit.check_by)
+        except _TimeUp:
+            limit.unread += len(lines) - len(out)
+            break
         label = label and not holds  # "4471 is my PIN" holds its value and is no heading
         below = below and not (bare.endswith(".") and bare.count(" ") > 3)  # a long cell of a table does not end it
         hide = bool(bare) and (block or holds or (below and not label and len(bare) <= 60))
@@ -153,60 +183,103 @@ def safe(value):
 # ------------------------------------------------------------------------------------------------------------ tables
 
 
-def table(rows, tab):
-    """-> (text, lines left out): one line per row that names its tab, `[Tab, header] Id | Status`, `[Tab, row 7] A-1 | Done`.
-    A row with a private value goes, and so does one with anything in a column whose title names a secret."""
-    out, count, secret, header = [], 0, set(), False
-    tab = "[left out]" if private_line(tab) else re.sub(r"[\[\]\s]+", " ", tab).strip()
-    rows = [(number, [" ".join(str(c).split()) for c in cells]) for number, cells in rows]
-    seen = 0
+def _judge(rows, tab, limit):
+    """What the titles of one table say, cheaply, for all its rows: -> [(start of the line, cells, hidden by its column)].
+    When the time is up nothing of the table is shown: which of its columns are private is then not known."""
+    size = len(rows)
+    try:
+        return _titled(rows, tab, limit.check_by)
+    except _TimeUp:
+        limit.unread += size
+        return []
+
+
+def _titled(rows, tab, by):
+    def in_time(items):
+        for item in items:
+            if time.monotonic() >= by:
+                raise _TimeUp
+            yield item
+
+    out, private, secret, header, seen = [], set(), set(), False, 0
+    tab = "[left out]" if private_line(tab[:200]) else re.sub(r"[\[\]\s]+", " ", tab).strip()
+    rows = [(number, [" ".join(str(c).split()) for c in cells]) for number, cells in in_time(rows)]
+    plains = [[_plain(c) if c and len(c) <= 200 else c for c in cells] for _, cells in in_time(rows)]
+    # One rule, on any row: a short cell that says password, passcode, PIN or login code makes its whole column private
+    named = [{n for n, c in enumerate(plain) if _PASSWORD.search(c) and c.count(" ") < 6} for plain in in_time(plains)]
+    private.update(*named)
 
     def early(at, plain):
         """The columns that a row near the top names as secret, when the row can be the header."""
         found = set()
         for n, cell in enumerate(plain):
+            if len(cell) > 200 or not _EARLY_TITLE.match(cell):
+                continue
             others = [c for m, c in enumerate(plain) if m != n and c]
             bare = _BARE_TITLE.match(cell) or _WEAK_TITLE.match(cell)  # unsure: taken as a title
-            if not _EARLY_TITLE.match(cell) or not others or (not bare and any(re.search(r"\d", c) for c in others)):
+            if not others or (not bare and any(re.search(r"\d", c) for c in others)):
                 continue
-            below = [cells[n] for _, cells in rows[at + 1 :] if n < len(cells) and cells[n]]
+            below = (cells[n] for _, cells in rows[at + 1 :] if n < len(cells) and cells[n])
             result = _RESULT.match(cell) and any(map(_RESULT.match, below))
             if not result and (n or bare or any(map(_BESIDE.match, others))):
                 found.add(n)
         return found
 
-    for at, (number, cells) in enumerate(rows):
-        cells = list(cells)
-        while cells and not cells[-1]:
-            cells.pop()
-        if not cells:
-            continue
+    for at, (number, cells) in in_time(enumerate(rows)):
         filled = [c for c in cells if c]
-        first = not header and len(filled) > 1
-        plain = [_plain(c) for c in cells]
-        # In the header row a title may say more; anywhere else a cell may be the name of a task ("Reset the Wi-Fi password")
+        if not filled:
+            continue
+        first, plain = not header and len(filled) > 1, plains[at]
+        # In the header row a title may say more; anywhere else a cell may be the name of a task ("Order door codes")
         titles = early(at, plain) if header and seen < 5 else set()
         seen += 1
-        labels = titles | {
-            n for n, c in enumerate(plain) if (len(c) <= 60 and _LABEL.match(c)) or (first and _TITLE.search(c))
-        }
-        if (first or titles) and any(
-            re.fullmatch(r"\W*fail(?:ed|s)?\W*", c, re.I) for c in cells
-        ):  # results: Pass beside Fail
-            labels = {n for n in labels if not re.fullmatch(r"\W*pass\W*", _plain(cells[n]), re.I)}
-        hide = (
-            any(n < len(cells) and cells[n] and n not in labels for n in secret)
-            or (labels and any(c and n > min(labels) and n not in labels for n, c in enumerate(cells)))
-            or any(private_line(c) for c in cells)
-            or private_line(" ".join(filled))
+        short = [(n, c) for n, c in enumerate(plain) if c and len(c) <= 200]
+        labels = titles | {n for n, c in short if (len(c) <= 60 and _LABEL.match(c)) or (first and _TITLE.search(c))}
+        if (first or titles) and any(re.fullmatch(r"\W*fail(?:ed|s)?\W*", c, re.I) for _, c in short):
+            labels = {n for n in labels if not re.fullmatch(r"\W*pass\W*", plain[n], re.I)}  # results: Pass beside Fail
+        labels |= named[at]
+        hide = any(n < len(cells) and cells[n] and n not in labels for n in secret | private) or bool(
+            labels and any(c and n > min(labels) and n not in labels for n, c in enumerate(cells))
         )
-        # below the header only a bare name ("Password") is the title of a new table, and not when its value is beside it
+        # below the header only a bare name ("Passport") is the title of a new table, and not when its value is beside it
         lone = len(filled) == 1
         secret |= {n for n in labels if first or n in titles or (_BARE_TITLE.match(plain[n]) and (n or lone))}
         header = header or first
-        count += hide
-        out.append(f"[{tab}, {'header' if first else f'row {number}'}] " + (LEFT_OUT if hide else " | ".join(cells)))
-    return "\n".join(out), count
+        while not cells[-1]:
+            cells.pop()
+        out.append((f"[{tab}, {'header' if first else f'row {number}'}] ", cells, hide))
+    return out
+
+
+def _checked(tables, limit, wanted):
+    """-> (text, lines left out) of judged tables: every cell is looked at for a private value, the first rows of a table
+    and the rows that hold a `wanted` word or id first, until the limit is reached. A row not looked at is not shown."""
+    rows = [(at < 5, row) for table_rows in tables for at, row in enumerate(table_rows)]
+    said = [" ".join(cells).casefold() if wanted else "" for _, (_, cells, _) in rows]
+    order = sorted(range(len(rows)), key=lambda n: not (rows[n][0] or any(w in said[n] for w in wanted)))
+    lines, count = {}, 0
+    try:
+        for n in order[: limit.rows]:
+            start, cells, hide = rows[n][1]
+            hide = (
+                hide
+                or any(private_line(c, limit.check_by) for c in cells)
+                or private_line(" ".join(c for c in cells if c), limit.check_by)
+            )
+            count += hide
+            lines[n] = start + (LEFT_OUT if hide else " | ".join(cells))
+    except _TimeUp:
+        pass
+    limit.unread += len(rows) - len(lines)
+    limit.rows -= len(lines)
+    return "\n".join(lines[n] for n in sorted(lines)), count
+
+
+def table(rows, tab, limit=None, wanted=()):
+    """-> (text, lines left out): one line per row that names its tab, `[Tab, header] Id | Status`, `[Tab, row 7] A-1 | Done`.
+    A row with a private value goes, and so does one with anything in a column whose title names a secret."""
+    limit = limit or Limit()
+    return _checked([_judge(rows, tab, limit)], limit, wanted)
 
 
 def csv_rows(text, delimiter=","):
@@ -299,9 +372,10 @@ def _column(ref):
     return number - 1
 
 
-def workbook(data):
+def workbook(data, limit=None, wanted=()):
     """An .xlsx file -> (text, lines left out, tabs that were not read). Raises ValueError or zipfile.BadZipFile when it is
     not a workbook that can be read within the limits."""
+    limit = limit or Limit()
     parts = _Parts(data)
     names = set(parts.zip.namelist())
     book = ElementTree.fromstring(parts.read("xl/workbook.xml"))
@@ -317,7 +391,7 @@ def workbook(data):
     styles = _styles(parts) if "xl/styles.xml" in names else []
     since_1904 = any(_tag(n) == "workbookPr" and n.get("date1904") in ("1", "true") for n in book)
     base = datetime(1904, 1, 1) if since_1904 else datetime(1899, 12, 30)
-    texts, left_out, unread, cells_left = [], 0, [], CELLS_MAX
+    tables, unread, cells_left = [], [], CELLS_MAX
     for sheet in (n for n in book.iter() if _tag(n) == "sheet"):
         tab, rows = sheet.get("name") or "", []
         try:
@@ -337,15 +411,16 @@ def workbook(data):
                     (node.get("r") or len(rows) + 1, [cells.get(n, "") for n in range(max(cells, default=-1) + 1)])
                 )
                 node.clear()
+                if time.monotonic() >= limit.parse_by:
+                    limit.unread += max(0, len(re.findall(rb"<(?:\w+:)?row[\s>/]", page)) - len(rows))
+                    break
         except (ValueError, KeyError, IndexError, ElementTree.ParseError):  # the other tabs are still read
             unread.append("[left out]" if private_line(tab) else tab)
             continue
-        text, count = table(rows, tab)
-        left_out += count
-        texts += [text] if text else []
-    if unread and not texts:
+        tables.append(_judge(rows, tab, limit))
+    if unread and not any(tables):
         raise ValueError("too_large")
-    return "\n".join(texts), left_out, unread
+    return (*_checked(tables, limit, wanted), unread)
 
 
 # ---------------------------------------------------------------------------------------------- the part that answers
@@ -354,6 +429,12 @@ _ASKING = frozenset(
     "does did say said state stat tell show document doc file sheet spreadsheet driv exact phras row tab".split()
 )
 _ROW = re.compile(r"^\[(.+), (header|row \d+)\] ")
+
+
+def wanted(question, ident=None):
+    """What a row must hold to be read first: the question's words, or the id it names."""
+    named = re.findall(r"(?=\S*\d)[\w-]{3,}", question)
+    return tuple({w.casefold() for w in (*asked_words(question), *named, *([ident] if ident else ()))})
 
 
 def asked_words(question):
@@ -381,17 +462,23 @@ def _window(line, asked, most):
     if len(line) <= most:
         return line
     low = line.casefold()
-    starts = [0, *sorted(max(0, m.start() - 100) for w in asked for m in re.finditer(re.escape(w), low))]
+    starts = [0, *sorted(max(0, m.start() - 100) for w in asked for m in re.finditer(re.escape(w), low))][:500]
     best = max(starts, key=lambda s: sum(w in low[s : s + most - 50] for w in asked))
     return line[best : best + most]
 
 
-def passage(text, question, ident=None, most=600):
+def passage(text, question, ident=None, most=600, due=None):
     """The part of a file that answers a question, at most `most` characters: of a table the header row and the best rows, of
     a document the best lines. With `ident`, the row or line that holds that id comes first. "" when nothing matches."""
     lines = [line for line in text.split("\n") if line.strip() and LEFT_OUT not in line]
     asked = asked_words(question.replace(ident, " ") if ident else question)
-    held = [_held(line, asked) for line in lines]
+    late = lambda: due is not None and time.monotonic() >= due
+    held = []
+    for line in lines:
+        if late():
+            break
+        held.append(_held(line, asked))
+    lines = lines[: len(held)]
     seen = {w: sum(w in h for h in held) for w in asked}
     weight = lambda words: sum(math.log(1 + len(lines) / seen[w]) for w in words if seen[w])
     named = re.compile(rf"(?<![\w-]){re.escape(ident)}(?![\w-])") if ident else None
@@ -422,6 +509,8 @@ def passage(text, question, ident=None, most=600):
         return "\n".join(out)[:most]
     best, top = None, (False, 0)
     for n in range(len(lines)):
+        if late():
+            break
         if not held[n] and not (named and named.search(lines[n])):
             continue
         words, size = set(), 0

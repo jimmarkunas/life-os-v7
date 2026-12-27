@@ -765,7 +765,9 @@ def _asked(source, args, state, now):
                     if part and (find or drive_text.answers(f"{name} {part}", args["question"])):
                         doc = got
                         break
-                if not isinstance(got.get("text"), str) or got.get("tabs_not_read"):  # it may hold the answer unread
+                if (
+                    not isinstance(got.get("text"), str) or got.get("tabs_not_read") or got.get("rows_not_read")
+                ):  # it may hold the answer unread
                     note = args.get("_note")
                     if isinstance(note, dict) and name not in note.setdefault("unreadable", []):
                         note["unreadable"].append(name)
@@ -778,7 +780,8 @@ def _asked(source, args, state, now):
                 link, modified = doc.get("web_view_link"), doc.get("modified")
                 if not isinstance(doc.get("name"), str) or not isinstance(link, str) or not isinstance(modified, str):
                     return None
-                said = f"{link} (last changed {modified}{_hidden(hidden)})\n{part}"
+                late = f"; {doc['rows_not_read']} row(s) were not read" if doc.get("rows_not_read") else ""
+                said = f"{link} (last changed {modified}{_hidden(hidden)}{late})\n{part}"
                 facts = [{"subject": f"Drive file {name}", "value": said}]
             return {
                 "facts": facts,

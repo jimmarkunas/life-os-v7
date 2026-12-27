@@ -1,6 +1,7 @@
 """The tabs of a workbook as text, the private lines left out of it, and the part that answers. Made-up data only."""
 
 import io
+import time
 import unittest
 import zipfile
 from unittest import mock
@@ -143,6 +144,8 @@ class DriveText(unittest.TestCase):
             "Pass: 12 of 14",
             "Tests pass: 12/14.",
             "Pass: 12, fail: 2",
+            "Tests pass: 36",
+            "Secretary: Jo",
         ):
             self.assertEqual(D.without_private(line), (line, 0))
 
@@ -162,12 +165,12 @@ class DriveText(unittest.TestCase):
         self.assertNotIn("4111", text)
 
     def test_a_task_that_names_a_secret_hides_at_most_its_own_row(self):
-        tasks = ("Reset the Wi-Fi password", "Passport renewal", "Order door codes", "Add SSH keys", "Pass", "Password")
+        tasks = ("Passport renewal", "Order door codes", "Add SSH keys", "Pass")
         for task in tasks:
             for at in (1, 2, 7):
                 for column in (0, 1):
                     rows = [["Task", "Area", "State"]] + [[f"Paint kite {n}", "Shed", "open"] for n in range(30)]
-                    if task in ("Pass", "Password") and (column or at < 5):
+                    if task == "Pass" and (column or at < 5):
                         continue  # that may be the title of a table: when unsure, the column is private
                     rows[at][column] = task
                     self.assertLessEqual(D.workbook(xlsx({"A": rows}))[1], 1, (task, at, column))
@@ -196,13 +199,35 @@ class DriveText(unittest.TestCase):
         for title in ("Pass", "Code", "Password"):  # first column, and nothing beside it that says it is a header
             text = D.workbook(xlsx({"A": [["Made-up", "x"], [title, "Room 2"], ["plainword", "y"]]}))[0]
             self.assertNotIn("plainword", text)
-        for value in ("Pass", "Password reset", "Order door codes"):  # a value among results and tasks, not a title
+        for value in ("Pass", "Order door codes"):  # a value among results and tasks, not a title
             rows = [["Check", "Result"], ["Kites", value]] + [
                 [f"Kite {n}", "Pass" if n % 2 else "open"] for n in range(28)
             ]
             self.assertLessEqual(D.workbook(xlsx({"A": rows}))[1], 1, value)
         long = "The password that is used for the made-up portal"
         self.assertNotIn("plainword", D.workbook(xlsx({"A": [["Site", long], ["Mail", "plainword"]]}))[0])
+
+    def test_a_cell_that_says_password_makes_its_column_private_on_any_row(self):
+        for title in ("New password", "Set password", "Change PIN", "Passwort", "The login code of the shed"):
+            for at in (0, 3, 9):
+                rows = [["Kites", "plainword", "x"] for _ in range(12)]
+                rows[at] = ["Made-up", title, "plainword"]  # above it, below it, and beside it
+                self.assertNotIn("plainword", D.workbook(xlsx({"A": rows}))[0], (title, at))
+        for ordinary in ("Pinned", "How we share a new password with the whole team"):
+            self.assertEqual(D.workbook(xlsx({"A": [["Task", "State"], [ordinary, "open"], ["Cut", "x"]]}))[1], 0)
+
+    def test_the_work_stops_at_its_limit_and_reads_the_asked_rows_first(self):
+        rows = [["Id", "Note"]] + [[f"S-{n}", f"made-up filler {n}"] for n in range(400)]
+        rows[390][1] = "waiting for the blue paint"
+        limit = D.Limit()
+        limit.rows = 50
+        text = D.workbook(xlsx({"A": rows}), limit, D.wanted("Which row waits for blue paint?"))[0]
+        self.assertEqual((len(text.split("\n")), limit.unread, "[A, row 391] S-389" in text), (50, 351, True))
+        with mock.patch.object(D, "SECONDS_MAX", 0.2):
+            limit, began = D.Limit(), time.monotonic()
+            text = D.workbook(xlsx({"A": [["code; " * 5000, "x"] for _ in range(100)]}), limit)[0]
+            self.assertLess(time.monotonic() - began, 2)
+        self.assertEqual(limit.unread, 100 - len(text.split("\n")) + (not text))
 
     def test_the_part_that_answers_is_the_header_and_the_best_row_or_the_best_passage(self):
         rows = [["Id", "Owner", "State"]] + [[f"S-{n}", "Pat", f"made-up filler {n}"] for n in range(200)]

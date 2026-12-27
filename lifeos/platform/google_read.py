@@ -333,11 +333,13 @@ class Google:
         quoted = urllib.parse.quote(file_id)
         meta = self._get(account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink")
         mime, name = meta.get("mimeType", ""), drive_text.safe(meta.get("name"))
-        text, left_out, unread, note = self._drive_text(account, quoted, mime, FIND_BYTES if question else MAX_TEXT * 4)
+        size = FIND_BYTES if question else MAX_TEXT * 4
+        first = drive_text.wanted(question, find) if question else ()
+        text, left_out, unread, note, limit = self._drive_text(account, quoted, mime, size, first)
         whole = len(text or "")
         if question and text:
             top = text if drive_text.answers(str(name), question) else ""
-            text = drive_text.passage(text, question, find, MAX_TEXT) or ("" if find else top)
+            text = drive_text.passage(text, question, find, MAX_TEXT, limit and limit.due) or ("" if find else top)
             note = note or (None if text else "no_matching_text")
         elif text:
             text = _each_tab(text)
@@ -354,35 +356,36 @@ class Google:
                 "text_note": note,
                 **({"private_lines_left_out": left_out} if left_out else {}),
                 **({"tabs_not_read": unread} if unread else {}),
+                **({"rows_not_read": limit.unread} if limit and limit.unread else {}),
             }
         )
         return {**out, "truncated": len(text) < whole} if out.get("truncated") is False else out
 
-    def _drive_text(self, account, quoted, mime, limit):
-        """-> (text or None, private lines left out, tabs not read, why there is no text)."""
+    def _drive_text(self, account, quoted, mime, size, first=()):
+        """-> (text or None, private lines left out, tabs not read, why there is no text, the limit the work was under)."""
         export, media = f"{DRIVE}/{quoted}/export?mimeType=", f"{DRIVE}/{quoted}?alt=media"
         if mime in (GOOGLE_SHEET, drive_text.XLSX):
             url = export + urllib.parse.quote(drive_text.XLSX, safe="") if mime == GOOGLE_SHEET else media
             data = self._get(account, "drive", url, raw=True, limit=WORKBOOK_BYTES + 1, binary=True)
             if len(data) > WORKBOOK_BYTES:
-                return None, 0, [], "too_large"
+                return None, 0, [], "too_large", None
             try:
-                return (*drive_text.workbook(data), None)
+                limit = drive_text.Limit()
+                return (*drive_text.workbook(data, limit, first), None, limit)
             except (ValueError, KeyError, IndexError, NotImplementedError, RuntimeError, OSError) as error:
-                return None, 0, [], "too_large" if str(error) == "too_large" else "not_a_readable_workbook"
+                return None, 0, [], "too_large" if str(error) == "too_large" else "not_a_readable_workbook", None
             except (zipfile.BadZipFile, zlib.error, ParseError):
-                return None, 0, [], "not_a_readable_workbook"
+                return None, 0, [], "not_a_readable_workbook", None
         if mime != GOOGLE_DOC and not mime.startswith(TEXT_TYPES):
-            return None, 0, [], "not_a_text_file"
-        text = self._get(
-            account, "drive", export + "text/plain" if mime == GOOGLE_DOC else media, raw=True, limit=limit
-        )
-        if len(text.encode()) >= limit and "\n" in text:
+            return None, 0, [], "not_a_text_file", None
+        text = self._get(account, "drive", export + "text/plain" if mime == GOOGLE_DOC else media, raw=True, limit=size)
+        if len(text.encode()) >= size and "\n" in text:
             text = text[: text.rindex("\n")]  # the last line may be cut, and half a key no longer looks like one
+        limit = drive_text.Limit()
         if mime in ("text/csv", "text/tab-separated-values"):
             rows = drive_text.csv_rows(text, "," if mime == "text/csv" else "\t")
-            return (*drive_text.table(rows, "file"), [], None)
-        return (*drive_text.without_private(text), [], None)
+            return (*drive_text.table(rows, "file", limit, first), [], None, limit)
+        return (*drive_text.without_private(text, limit), [], None, limit)
 
     def calendar_list(self, account):
         check_account(account)

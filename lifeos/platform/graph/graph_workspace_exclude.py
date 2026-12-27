@@ -53,8 +53,9 @@ _SUBJECT = re.compile(
 SECRET_VALUE = (
     # "Pass: 12 of 14" is a test result, not a password
     r"\b(?!pass\s*[:=]\s*\d{1,3}\s*(?:(?:/|of|out of)\s*\d{1,3}(?![^\s,.;|)])|[,;|]?\s*fail(?:ed|s|ures?)?\b))"
+    r"(?!(?<=tests )pass\s*:\s*\d{1,3}(?![^\s,.;|)]))"
     r"(?:pwd|pw|pass|pin|passcode)\s*(?:is|[:=#])\s*\S|\bpin\D{0,24}\d{4,8}\b"  # a short label with its value
-    r"|\b\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
+    r"|\b(?!secretar(?:y|ies|iat)\b)\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
     r"|\b(?:(?:sk|pk|rk)[-_][A-Za-z0-9]|gh[opsu]_|github_pat_|xox[abprs]-|glpat-)[A-Za-z0-9_-]{8,}|(?-i:\b(?:AKIA|ASIA|AIza)[A-Za-z0-9_-]{12,})"
     r"|\b(?:acct|a/c|account|acc|routing|aba|rtn|sort code)\b\D{0,14}\d(?:[ -]?\d){5,}"  # an account number after its label
     r"|(?-i:\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?\b)"  # an international account number in groups
