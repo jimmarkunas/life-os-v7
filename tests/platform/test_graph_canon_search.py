@@ -4,7 +4,7 @@ import hashlib
 import threading
 import time
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from unittest import mock
 
 from lifeos.platform import canon_pages, source_lookup
@@ -176,16 +176,17 @@ class RulePages(unittest.TestCase):
             self.assertEqual(self.said(search, "which shade?")[0], [])
 
     def test_a_second_edit_in_the_same_minute_is_read(self):
-        now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
-        self.notion.times[RULES] = now.isoformat()
-        search = self.search()
-        self.notion.blocks[RULES] = [block("paragraph", "A kite needs three people.")]
-        self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
-        self.notion.times[RULES] = (now - timedelta(minutes=5)).isoformat()
-        self.said(search, "how many people for a kite")
-        self.notion.read.clear()
-        self.said(search, "how many people for a kite")
-        self.assertEqual(self.notion.read, [])
+        edited = datetime(2026, 12, 2, 10, tzinfo=timezone.utc)
+        self.notion.times[RULES] = edited.isoformat()
+        with mock.patch.object(canon.time, "time", return_value=edited.timestamp() + 20) as now:
+            search = self.search()
+            self.notion.blocks[RULES] = [block("paragraph", "A kite needs three people.")]
+            self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
+            now.return_value += 300
+            self.said(search, "how many people for a kite")
+            self.notion.read.clear()
+            self.said(search, "how many people for a kite")
+            self.assertEqual(self.notion.read, [])
 
     def cut(self, *blocks):
         page = {"title": "Kites", "modified": datetime(2026, 12, 1, tzinfo=timezone.utc), "top": list(blocks)}
