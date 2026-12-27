@@ -70,6 +70,17 @@ class CanonRouting(unittest.TestCase):
         self.assertEqual(result["skipped"].get("notion"), "loading")
         self.assertIn("still loading", result["notice"])
 
+    def test_partial_canon_no_match_is_not_reported_as_unknown(self):
+        class PartialSearch(Search):
+            def search(self, question):
+                self.calls.append(question)
+                return {"facts": [], "freshness": "fresh", "partial": True, "revision": {"source": "notion"}}
+
+        result = ask(PartialSearch([]))
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["skipped"].get("notion"), "could_not_be_read")
+        self.assertIn("inconclusive", result["notice"])
+
 
 if __name__ == "__main__":
     unittest.main()

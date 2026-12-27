@@ -235,6 +235,23 @@ class _Search(unittest.TestCase):
         self.assertEqual(canon._page_passages(page), [("Current", "Current evidence.")])
         self.assertEqual(canon._page_links(page), [])
 
+    def test_failed_discovery_is_preserved_as_partial(self):
+        page = {"id": PAGE_A, "title": "Requirement", "modified": NOW, "text": "current source"}
+        fetch = lambda page_id: page if page_id == PAGE_A else (_ for _ in ()).throw(OSError())
+        index = {"routes": [{"key": "platform_canon"}, {"key": "v8_decision"}], "role_pages": []}
+        resolve = lambda name, _env: {
+            "source": "notion",
+            "page_id": PAGE_A if name.endswith("platform_canon") else PAGE_B,
+        }
+        instance = canon.CanonSearch({}, fetch, embed=lambda *_a, **_k: None)
+        with (
+            patch.object(canon.canon_pages, "_current_index", return_value=(None, fetch, index, {})),
+            patch.object(canon.canon_pages, "resolve_page", side_effect=resolve),
+        ):
+            pages, partial = instance._discover(lambda: True)
+        self.assertEqual(set(pages), {PAGE_A})
+        self.assertTrue(partial)
+
     def test_loading_is_reported_instead_of_an_empty_answer(self):
         instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: None)
         instance._warm_done.clear()

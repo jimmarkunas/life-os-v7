@@ -1815,11 +1815,15 @@ def _ask_sources(args, state):
         out["status"] = "PARTIAL"
         out["skipped"]["notion"] = "loading"
         out["notice"] = "Canonical rule pages are still loading; this answer may be incomplete."
-    if note.get("canon_partial") and "notion" in out["used"]:
+    if note.get("canon_partial"):
         out["status"], out["skipped"]["notion"] = "PARTIAL", "could_not_be_read"
     out = graph_canon_search.canonical_memory_wins(out, note.get("canon_text", []))
     if note.get("canon_no_match") and not out["facts"]:
-        out["status"] = "UNKNOWN"
+        if note.get("canon_partial"):
+            out["status"] = "PARTIAL"
+            out["notice"] = "Some canonical pages could not be read; this no-match is inconclusive."
+        else:
+            out["status"] = "UNKNOWN"
     if note.get("memory_links"):  # the answer says which part is missing
         out["skipped"]["memory_links"] = note["memory_links"]
         out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]

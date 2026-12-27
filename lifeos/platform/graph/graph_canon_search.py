@@ -266,6 +266,7 @@ class CanonSearch:
         self._grant_ready = threading.Event()
         self._warm_authorizer = None
         self._semantic_available = None
+        self._warm_partial = False
         self._last_warm = float("-inf")
         self._warm_requested = False
 
@@ -283,6 +284,7 @@ class CanonSearch:
         _, fetch, index, _ = canon_pages._current_index(self.environ)
         check()
         roots = set()
+        incomplete = False
         for route in index.get("routes", []):
             if not isinstance(route, dict) or not _ROUTE.search(str(route.get("key", ""))):
                 continue
@@ -293,6 +295,7 @@ class CanonSearch:
                 resolved = canon_pages.resolve_page("route:" + str(route.get("key", "")), self.environ)
                 check()
             except canon_pages.CanonReadError:
+                incomplete = True
                 continue
             if resolved.get("source") == "notion":
                 roots.add(resolved["page_id"])
@@ -305,6 +308,7 @@ class CanonSearch:
                     resolved = canon_pages.resolve_page("role:" + str(role.get("role", "")), self.environ)
                     check()
                 except canon_pages.CanonReadError:
+                    incomplete = True
                     continue
                 if resolved.get("source") == "notion":
                     roots.add(resolved["page_id"])
@@ -323,6 +327,7 @@ class CanonSearch:
                 got = fetch(page_id)
                 check()
             except Exception:  # noqa: BLE001  one unreadable page cannot empty other sources
+                incomplete = True
                 continue
             title, text = str(got.get("title") or ""), str(got.get("text") or "")
             if page_id not in approved_roots and not _CANON_LINK_TITLE.search(title):
@@ -333,10 +338,12 @@ class CanonSearch:
                 continue
             pages[page_id] = got
             if depth >= _MAX_DEPTH:
+                incomplete = incomplete or bool(_page_links(got))
                 continue
             for page_ref in _page_links(got):
                 todo.append((page_ref, depth + 1))
-        return pages
+        incomplete = incomplete or bool(todo)
+        return pages, incomplete
 
     def warm(self, permitted=None):
         """Refresh the process-local corpus; safe to call at startup or after a question."""
@@ -345,7 +352,7 @@ class CanonSearch:
         try:
             if time.monotonic() - self._last_warm < 30:
                 return
-            pages = self._discover(permitted)
+            pages, incomplete = self._discover(permitted)
             passages = []
             with self._lock:
                 old_vectors = {
@@ -380,6 +387,7 @@ class CanonSearch:
                     passages.append(row)
             with self._lock:
                 self._pages, self._passages = pages, passages
+                self._warm_partial = incomplete
                 self._semantic_available = semantic_available
                 self._last_warm = time.monotonic()
         finally:
@@ -424,6 +432,7 @@ class CanonSearch:
                 self._warm_authorizer = permitted
                 self._grant_ready.set()
             passages = list(self._passages)
+            partial = self._warm_partial
         if not passages:
             with self._lock:
                 self._warm_requested = True
@@ -433,6 +442,7 @@ class CanonSearch:
             self._warm_done.wait(timeout=3.0)
             with self._lock:
                 passages = list(self._passages)
+                partial = self._warm_partial
             if not passages:
                 if not self._warm_done.is_set():
                     return {"facts": [], "freshness": "loading", "loading": True}
@@ -466,6 +476,7 @@ class CanonSearch:
             return {
                 "facts": [],
                 "freshness": "fresh",
+                "partial": partial,
                 "revision": {
                     "source": "notion",
                     "pages": [{"page": p["title"], "last_edited_time": p["revision"]} for p in passages[:1]],
@@ -551,7 +562,12 @@ class CanonSearch:
         with self._lock:
             self._warm_requested = True
         failed = any(page is None for page in refreshed)
-        return {"facts": facts, "freshness": "fresh", "revision": revision, "partial": bool(pending or failed)}
+        return {
+            "facts": facts,
+            "freshness": "fresh",
+            "revision": revision,
+            "partial": bool(partial or pending or failed),
+        }
 
 
 def wire(environ, fetch):
