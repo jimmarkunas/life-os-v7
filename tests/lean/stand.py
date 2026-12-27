@@ -22,6 +22,16 @@ def _key(ident):
     return str(ident).replace("-", "")
 
 
+def _answered(properties):
+    """Properties as Notion gives them back after a write: each with its type, each text with its plain text."""
+    out = copy.deepcopy(properties or {})
+    for prop in out.values():
+        prop.setdefault("type", next(iter(prop), None))
+        for part in prop[prop["type"]] if prop["type"] in ("title", "rich_text") else ():
+            part.setdefault("plain_text", part.get("text", {}).get("content", ""))
+    return out
+
+
 class Notion:
     """In-memory Notion over its REST paths: pages with properties (rows of data sources too), block trees, search.
 
@@ -122,7 +132,7 @@ class Notion:
                 return copy.deepcopy(self._create(body))
             page = self._page(ident)
             if method == "PATCH":
-                page["properties"].update(copy.deepcopy((body or {}).get("properties") or {}))
+                page["properties"].update(_answered((body or {}).get("properties")))
                 for flag in ("archived", "in_trash"):
                     if flag in (body or {}):
                         page[flag] = body[flag]
@@ -224,9 +234,7 @@ class Notion:
     def _create(self, body):
         parent = body.get("parent") or {}
         source = parent.get("data_source_id") or parent.get("database_id")
-        page_id = self.page(
-            source=source, parent=parent.get("page_id"), properties=copy.deepcopy(body.get("properties") or {})
-        )
+        page_id = self.page(source=source, parent=parent.get("page_id"), properties=_answered(body.get("properties")))
         for child in body.get("children") or []:
             self._append(_key(page_id), child)
         return self.pages[_key(page_id)]

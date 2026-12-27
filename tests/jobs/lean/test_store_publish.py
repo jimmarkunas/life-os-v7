@@ -4,14 +4,19 @@ the read-back fails a page not as sent, Fit sync stops after three Notion errors
 import contextlib
 import io
 import unittest
-from datetime import date, timedelta
+import uuid
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 from lifeos.jobs import fit_sync, lanes, publish, readback, store, tick
+from lifeos.jobs.identity import aggregator_twin, url_key
 from lifeos.jobs.lanes import EXCLUDE, POLICIES, POSITIVE, Facts, qualify
 from lifeos.jobs.tick import Step
-from tests.lean import Db, Ledger, example, make, no_sleep, props, rows
+from lifeos.platform import ledger_claim
+from tests.lean import Db, Ledger, clock, example, make, no_sleep, props, rows
 
+UNTOLD = ("calls", "target")
+NOON = "2026-12-02 13:00:00"
 TODAY, SW, GATE = date(2026, 10, 1), {"Skilled Worker": POSITIVE}, {"V7_FIT_GATE": "true"}
 UK = {"fit": 80, "market": "UK", "work_mode": "onsite", "geography": POSITIVE}
 
@@ -26,6 +31,45 @@ class Reaching(unittest.TestCase):
         """A job with a stored Fit score. -> its id."""
         self.db.insert("v7_job_fit", **make("store_fit_row", job_id=(job := self.db.job(final_apply_url=url, **cols))))
         return job
+
+    def shown(self, page):
+        """A Ledger page as the owner reads it: {property: plain value}."""
+        many = lambda prop: [v["name"] for v in prop["multi_select"]] if "multi_select" in prop else None  # noqa: E731
+        said = {n: many(p) or self.notion.value(page["id"], n) for n, p in page["properties"].items()}
+        return {**said, "Stable Job Key": (said.get("Stable Job Key") or "").lstrip("0")}
+
+    def published(self, jobs, held, gate="true"):
+        """One live publish run over `jobs` with `held` Ledger pages. -> [each job's status, reason and page], what
+        each new page says other than the usual page, the counts that are not nought."""
+        self.enterContext(clock(NOON, store, ledger_claim))
+        for job in jobs:
+            fit, text = job.pop("fit", {}), job.pop("text", {})
+            n = self.db.job(**{**example("store_cases", "ready"), "id": len(self.db.rows("v7_jobs")) + 1, **job})
+            self.db.insert("v7_job_descriptions", **make("store_description_row", job_id=n, **text))
+            if fit is not None:
+                self.db.insert("v7_job_fit", **make("store_fit_row", job_id=n, **fit))
+        for n, page in enumerate(held, 1):
+            code = page.pop("fail", None)
+            self.notion.fail.update(code or {})
+            values = {k: tuple(v) if isinstance(v, list) else v for k, v in page.items()}
+            if values:
+                self.notion.page(f"held{n}", source="ledger", **props("Held", title_name="Job", **values))
+        counts, usual = publish.run(60, True, {"V7_FIT_GATE": gate}), example("store_cases", "page")
+        states = [
+            [r["status"], r["unresolved_reason"], (r["notion_page_id"] or "").lstrip("0")]
+            for r in self.db.rows("v7_jobs")
+        ]
+        pages = [self.shown(p) for p in self.notion.pages.values() if not p["id"].startswith("held")]
+        diff = [{k: p.get(k) for k in {**usual, **p} if p.get(k) != usual.get(k)} for p in pages]
+        some = lambda c: {k: some(v) if isinstance(v, dict) else v for k, v in c.items() if v and k not in UNTOLD}  # noqa: E731
+        return [states, diff, some(counts)]
+
+    def test_each_ready_job_becomes_one_ledger_page_with_what_is_known_or_is_held_back_with_its_reason(self):
+        def case(name, *given):
+            self.setUp()
+            self.assertEqual(self.published(*given[:-1]), given[-1])
+
+        rows(self, example("store_cases", "published"), case)
 
     def test_the_skilled_worker_policy(self):
         self.assertTrue((policy := POLICIES["Skilled Worker"]).enabled)
@@ -88,15 +132,52 @@ class Reaching(unittest.TestCase):
         changed = [entry for entry in self.notion.writes() if not entry[1].endswith("/query")]
         self.assertEqual((state(), changed), ({1: "DUPLICATE", 2: "READY"}, []))
 
-    def test_a_wrong_url_or_a_missing_body_marker_fails_the_page(self):
-        for n, url, marker in ((1, "https://wrong.example/x", True), (2, "https://boards.example.com/a/1", False)):
-            key = f"{self.job(status='PUBLISHED', notion_page_id=f'p{n}'):064d}"
-            sent = {"Stable Job Key": key, "Apply URL": ("url", url), "LIFE OS Fit": 80}
-            self.notion.page(f"p{n}", source="ledger", **props("Product Manager", title_name="Job", **sent))
-            self.notion.block(f"p{n}", "paragraph", f"v7-jd:1 | key={key}" if marker else "something else")
-            self.notion.block(f"p{n}", "paragraph", "Summary")
-        self.assertEqual(readback.run(self.notion, True)["why"], {"url_mismatch": 1, "no_description": 1})
-        self.assertEqual([r["verified_at"] for r in self.db.rows("v7_jobs")], [None, None])
+    def read_back(self, page, blocks, fit=80):
+        """One published job whose Ledger page differs by `page` and holds `blocks`. -> why it fails, verified or not."""
+        key, flags = f"{self.job(status='PUBLISHED', notion_page_id='p-1'):064d}", page.pop("flags", {})
+        self.db.raw.execute("UPDATE v7_job_fit SET score=?", (fit,))
+        sent = {"Stable Job Key": key, "Apply URL": "https://boards.example.com/a/1", "LIFE OS Fit": 80, **page}
+        sent["Apply URL"], title = ("url", sent["Apply URL"]), sent.pop("title", "Product Manager")
+        for twin in range(1 + sent.pop("twins", 0)):
+            self.notion.page(f"p{twin + 1}", source="ledger", **props(title, title_name="Job", **sent))
+        self.notion.pages["p1"].update(flags)
+        for kind, text in blocks:
+            self.notion.block("p1", kind, text.replace("KEY", key))
+        counts = readback.run(self.notion, True)
+        return [counts["why"], counts["verified"], self.db.rows("v7_jobs")[0]["verified_at"] is not None]
+
+    def test_a_page_is_finished_only_when_the_ledger_holds_it_as_sent(self):
+        def case(name, *given):
+            self.setUp()
+            self.assertEqual(self.read_back(*given[:-1]), given[-1])
+
+        rows(self, example("store_cases", "read_back"), case)
+
+    def synced(self, job, fit, gate=True):
+        """One Fit sync of a published job. -> what its page then says."""
+        n = self.db.job(status="PUBLISHED", notion_page_id="p1", **job)
+        self.db.insert("v7_job_fit", **make("store_fit_row", job_id=n, **fit))
+        self.notion.page("p1", source="ledger")
+        fit_sync.run(self.notion, True, gate)
+        return {k: v for k, v in self.shown(self.notion.pages["p1"]).items() if v}
+
+    def order(self, limit, hour, *jobs):
+        """The jobs (id, admission, fit, days since posted, days since found, source) one run publishes, in order."""
+        found = lambda d: datetime(2026, 12, 2) - timedelta(days=d)  # noqa: E731
+        when = lambda j: [*j[:3], None if j[3] is None else found(j[3]).date(), found(j[4]), *j[5:]]  # noqa: E731
+        return publish.order([when(job) for job in jobs], limit, hour)
+
+    def same(self, one, other, place=None, other_place=None):
+        """Whether two links are one vacancy; and whether the first, on a job site, is a copy of the second."""
+        one, other = ((link or "").replace("POSTING-ID", str(uuid.UUID(int=7))) for link in (one, other))
+        return [url_key(one) == url_key(other), aggregator_twin(one, place, other, other_place, publish.AGGREGATOR)]
+
+    def test_each_rule_about_a_job_gives_its_answer_at_every_limit(self):
+        def case(name, rule, given, want):
+            self.setUp()
+            self.assertEqual(getattr(self, rule)(*given), want)
+
+        rows(self, example("store_cases", "rules"), case)
 
     def test_a_refused_fit_sync_write_fails_unless_the_page_is_in_the_trash_and_errors_stop_after_three(self):
         def case(name, pages, page, code, failed, gone, state, writes, marked):
