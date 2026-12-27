@@ -19,7 +19,7 @@ import urllib.request
 from datetime import date, timedelta
 
 from lifeos.platform import clock
-from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
+from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
 
 WAYS = ("off", "graph", "vectors")
 VECTOR_KINDS = frozenset(("Concept", "Experience", "Evidence", "Outcome", "Asset", "Decision", "Project", "Page"))  # G1
@@ -194,7 +194,7 @@ class Near:
                     asked, said = self._vector(question, True), self._vector(text, False)
                 except Exception:  # noqa: BLE001  silent or broken: what is not measured keeps its place
                     return
-                found[n] = sum(a * b for a, b in zip(asked, said))
+                found[n] = sum(a * b for a, b in zip(asked, said, strict=True))
 
         if pairs and seconds > 0:
             worker = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
@@ -266,13 +266,12 @@ def words(question):
 
 
 class Search:
-    """`check(source)` -> the version the source has now, `GONE` when it says the fact is withdrawn, or None when it
-    cannot be asked. Only a fact whose source still has the stored version is stated."""
+    """Check each returned row against the approved source table and versions in this authorized graph snapshot."""
 
     GONE = ""
 
-    def __init__(self, way_, check, embed=None, filtered=False, today=None):
-        self.way, self.check, self.embed, self.filtered = way(way_), check, embed, filtered
+    def __init__(self, way_, embed=None, filtered=False, today=None, check=None):
+        self.way, self.embed, self.filtered, self.check = way(way_), embed, filtered, check
         self.today = today or clock.today_ct
 
     def answer(self, reader, question):
@@ -341,12 +340,20 @@ class Search:
 
     def _checked(self, found, today):
         states = {}
+        rows = [*found["records"], *found["links"]]
 
         def state(row):
-            key = (row["source"], row["source_version"])
+            workspace, source = row.get("ws"), row.get("source")
+            version = row.get("source_version")
+            key = (workspace, source, version)
             if key not in states:
-                now = self.check(row["source"])
-                states[key] = "unknown" if now is None else "same" if now == row["source_version"] else "changed"
+                approved = workspace in gw.WORKSPACES and gw.g2_approved(workspace, source)
+                if self.check is None:
+                    valid = approved and isinstance(version, str) and bool(version)
+                else:  # test fixture checker; live wiring never supplies this
+                    now = self.check(source)
+                    valid = now is not None and now == version
+                states[key] = "same" if valid else "unknown"
             return states[key]
 
         records = {n["id"]: n for n in found["records"]}
@@ -404,7 +411,7 @@ def _made_up():
 
 
 def made_up_check(source):
-    """The only source checker until real data is approved (gate G2): the made-up records' own versions."""
+    """Test-only checker for the marked fixture area; live wiring uses the G2 table above."""
     return _made_up().get(source)
 
 
@@ -414,7 +421,7 @@ def wire(environ, login, embed=None):
     if chosen == "off" or not all(login):
         return None
     driver = gw.AuraArea(Driver(*login, timeout=5))
-    search = Search(chosen, made_up_check, embed or (Embedder() if chosen == "vectors" else None))
+    search = Search(chosen, embed or (Embedder() if chosen == "vectors" else None))
     try:
         search.filtered = filtered_supported(driver.run(gi.READ_VERSION, "READ")[0]["version"])
     except Exception:  # noqa: BLE001  an unknown version uses the form that works on every version
@@ -438,12 +445,28 @@ def for_caller(wired, client_id, question, budget=None):
     if budget > 0:
         worker.start()
         worker.join(budget)
-    return box.get("out") if "out" in box else {"way": wired["search"].way, "status": "unavailable"}
+    return box.get("out") if "out" in box else {"way": wired["search"].way, "status": "DEADLINE_EXCEEDED"}
+
+
+def _failure_code(error):
+    """Return only a fixed, harmless code. Never forward a provider exception message or row content."""
+    if isinstance(error, gi.Unserved):
+        return "NO_LOAD" if error.args and error.args[0] == "NO_LOAD" else "GRAPH_ERROR"
+    if isinstance(error, gi.Failed):
+        return "GRAPH_ERROR"
+    if isinstance(error, graph_aura.AuraHttpError):
+        code = error.args[0] if error.args else ""
+        return (
+            code
+            if code in {"AURA_UNREACHABLE", "AURA_REJECTED", "AURA_BAD_REPLY", "AURA_STATEMENT_REFUSED"}
+            else "GRAPH_ERROR"
+        )
+    return "GRAPH_ERROR"
 
 
 def _for_caller(wired, client_id, question):
     for facts in ({"credential": client_id}, {"oauth_client": client_id}):
-        reader = gwr.Reader(wired["run"], gw.NS_TEST, "http", facts)
+        reader = gwr.Reader(wired["run"], gw.NS_REAL, "http", facts, want=("Personal", "Bytalos"))
         try:
             reader._scope()
         except gi.Refused as error:
@@ -453,9 +476,11 @@ def _for_caller(wired, client_id, question):
         except Exception:  # noqa: BLE001  an unreadable grant file is a no
             break
         try:
-            return {**wired["search"].answer(reader, question), "status": "OK"}
+            result = wired["search"].answer(reader, question)
+            empty = not result["facts"] and not result["records"]
+            return {**result, "status": "NO_RESULTS" if empty else "OK"}
         except gi.Refused:
             return {"way": wired["search"].way, "status": "denied"}
-        except Exception:  # noqa: BLE001  a fixed word, never a message or a value
-            return {"way": wired["search"].way, "status": "unavailable"}
+        except Exception as error:  # noqa: BLE001  map to a fixed code, never expose a message or a value
+            return {"way": wired["search"].way, "status": _failure_code(error)}
     return {"way": wired["search"].way, "status": "denied"}

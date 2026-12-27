@@ -321,6 +321,7 @@ class Google:
                     "web_view_link": f.get("webViewLink"),
                 }
                 for f in data.get("files", [])[:MAX_HITS]
+                if not drive_text.barred(f.get("name"))
             ],
         }
 
@@ -333,6 +334,8 @@ class Google:
         quoted = urllib.parse.quote(file_id)
         meta = self._get(account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink")
         mime, name = meta.get("mimeType", ""), drive_text.safe(meta.get("name"))
+        if drive_text.barred(meta.get("name")):  # never opened, quoted or named
+            raise GoogleError("not_found")
         size = FIND_BYTES if question else MAX_TEXT * 4
         first = drive_text.wanted(question, find) if question else ()
         text, left_out, unread, note, limit = self._drive_text(account, quoted, mime, size, first)

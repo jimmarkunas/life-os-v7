@@ -3,6 +3,7 @@
 # everything in two parallel shards. It finds a Python 3.12 environment by itself, prints the failing test names and a summary line, and exits non-zero on any failure.
 #   sh tools/test.sh            the CI selection for the commits on this branch (needs the changes committed: CI also sees commits only)
 #   sh tools/test.sh --all      everything, like a merge to main (parallel shards, one per core up to 8)
+#   sh tools/test.sh --small-set run the explicitly named tests/small_set.txt selection
 #   sh tools/test.sh --quick    the contracts, the repo-wide scanners and the tests that name or mirror each changed file, in parallel (what preflight runs); --quick --list prints them
 #   sh tools/test.sh --lint     (scripts/test-local runs it first) auto-format, then the blocking commands of the `lint` job in pr-tests.yml, with CI's own messages
 #   sh tools/test.sh --list     only print which Python and which tests it would use
@@ -16,6 +17,7 @@ mode=select
 for arg in "$@"; do
   case "$arg" in
     --all) mode=all ;;
+    --small-set) mode=small ;;
     --quick) mode=quick ;;   # LIFE-763: the contracts, the repo-wide scanners and the tests that name or mirror each changed file, in parallel processes; never the whole suite (CI runs that)
     --list) list=1 ;;
     --lint) lint=1 ;;
@@ -76,6 +78,23 @@ if [ "$mode" = quick ]; then
   [ "${list:-}" = 1 ] && { echo "test.sh: python $version at $PY; quick selection:"; exec "$PY" -m tests.quickselect select --base "$qbase"; }
   echo "test.sh: python $version at $PY; running the quick gate (contracts, repo-wide scanners, tests that name or mirror the changed files)"
   exec "$PY" -m tests.quickselect run --base "$qbase" --jobs "$cores"
+fi
+if [ "$mode" = small ]; then
+  [ -f "$ROOT/tests/small_set.txt" ] || { echo "test.sh: tests/small_set.txt is missing" >&2; exit 3; }
+  expected="$(wc -l < "$ROOT/tests/small_set.txt" | tr -d ' ')"
+  echo "test.sh: python $version at $PY; running $expected tests from tests/small_set.txt"
+  start="$(date +%s)"
+  out="$(mktemp "${TMPDIR:-/tmp}/lifeos-small-test.XXXXXX")" || { echo "test.sh: mktemp failed; set TMPDIR to a folder you can write to" >&2; exit 3; }
+  trap 'rm -f "$out"' EXIT
+  export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" PATH="$(dirname "$PY"):$PATH"
+  # shellcheck disable=SC2046
+  "$PY" -m unittest $(cat "$ROOT/tests/small_set.txt") > "$out" 2>&1; status=$?
+  tail -n 30 "$out"
+  ran="$(grep -oE '^Ran [0-9]+ tests?' "$out" | tail -n 1 | grep -oE '[0-9]+' || true)"
+  elapsed="$(( $(date +%s) - start ))"
+  echo "Local tests: ${ran:-0} tests, ${elapsed} s, exit ${status}"
+  [ "$status" -eq 0 ] && [ "${ran:-0}" = "$expected" ]
+  exit $?
 fi
 # A full path for mktemp: macOS plain `mktemp` ignores TMPDIR, and a sandbox refuses its default folder. No file, no run: with an empty $selected the cleanup would delete every dot file here.
 selected="$(mktemp "${TMPDIR:-/tmp}/lifeos-test.XXXXXX")" && [ -n "$selected" ] || { echo "test.sh: mktemp failed; set TMPDIR to a folder you can write to" >&2; exit 3; }

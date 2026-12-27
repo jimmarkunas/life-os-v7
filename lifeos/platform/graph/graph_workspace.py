@@ -34,7 +34,12 @@ _FIELDS = {
     "Concept": {
         "type!": ("idea", "theme", "problem", "solution", "risk", "assumption", "requirement"),
     },
-    "Commitment": {"status!": ("open", "closed", UNKNOWN), "due": _DAY},
+    "Commitment": {
+        "status!": ("open", "closed", UNKNOWN),
+        "due": _DAY,
+        "owed": ("by_jim", "to_jim", UNKNOWN),  # who owes whom
+        "due_basis": ("source", "guess"),  # a date nobody wrote down is a guess
+    },
     "Decision": {"decided": _DAY},
 }
 _KEY = {"Agent": gi._PATTERN["slug"], "Tool": gi._PATTERN["slug"], "Host": gi._PATTERN["slug"]}

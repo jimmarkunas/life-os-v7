@@ -14,7 +14,12 @@ MEETINGS = [
     {"id": OTHER, "start": "2026-10-02T15:00:00Z", "title": "Hiring sync", "attendees": []},
 ]
 TRANSCRIPT = json.dumps(
-    {"transcript": [{"text": "word " * 4000, "detected_speaker_name": "Ann"}, {"text": "last", "source": "microphone"}]}
+    {
+        "transcript": [
+            {"text": "word " * (G.PAGE // 5 + 10), "detected_speaker_name": "Ann"},
+            {"text": "last", "source": "microphone"},
+        ]
+    }
 )
 
 
