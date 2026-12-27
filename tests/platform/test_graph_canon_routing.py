@@ -1,9 +1,14 @@
 """What an answer says when the rule pages and memory are both asked. Every text is made up."""
 
+import io
+import json
+import threading
+import time
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
-from lifeos.platform.graph import graph_index as gi, graph_tools as gt
+from lifeos.platform.graph import graph_connected as gc, graph_index as gi, graph_tools as gt
 from tests.platform.mcp_access_fixture import build
 
 NOW = datetime(2026, 12, 26, tzinfo=timezone.utc)
@@ -58,6 +63,51 @@ class RulePagesInAnAnswer(unittest.TestCase):
         out = ask(Pages())
         self.assertEqual((out["status"], out["facts"]), ("UNKNOWN", []))
         self.assertNotIn("notion", out["skipped"])
+
+    def test_four_at_once_keep_what_arrived_and_name_what_is_late(self):
+        """Live, Dec 26 2026: a slow first read and one late source gave "ask_sources: timeout" with no facts."""
+
+        def slow(*_a, **_k):
+            time.sleep(3)
+            return {}, {}
+
+        def ask_one(out, n):
+            state = {"client": object(), "store": mock.Mock(gate=False), "now": lambda: NOW, "access": build()}
+            state.update(canon_search=Pages("Two people launch."), honcho=lambda _q: time.sleep(3))
+            out[n] = gt.run("ask_sources", {"question": "sample request alpha", "_client": "mac-claude-code"}, state)
+
+        out, started = {}, time.monotonic()
+        with (
+            mock.patch.object(gt, "READ_BUDGET", 2.0),
+            mock.patch.multiple(gt, ANSWER_SECONDS=1.6, FIND_SECONDS=0.5, TAIL_SECONDS=0.2, MEMORY_READ=0.1),
+            mock.patch.object(gt.graph_index, "serve", slow),
+        ):
+            threads = [threading.Thread(target=ask_one, args=(out, n)) for n in range(4)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+        self.assertLess(time.monotonic() - started, 2.0)
+        for answer in out.values():
+            self.assertEqual([f["value"] for f in answer["facts"]], ["Two people launch."])
+            self.assertEqual((answer["status"], answer["skipped"]["graph"]), ("PARTIAL", "timeout"))
+            self.assertEqual(answer["skipped"]["honcho"], "timeout")
+
+    def test_the_question_is_embedded_once(self):
+        asked = []
+
+        def opener(request, timeout):
+            asked.append(json.loads(request.data)["input"])
+            return io.BytesIO(json.dumps({"data": [{"embedding": [1.0] * gc.DIMENSIONS}]}).encode())
+
+        embed = gc.Embedder(opener)
+
+        class Measured(Pages):
+            def ask(self, question, note):
+                embed(question, True)
+                return super().ask(question, note)
+
+        ask(Measured("Two people launch."), ["Tail color: red"], state={"near": gc.Near(embed)})
+        self.assertEqual(sum(t == "search_query: sample request alpha" for t in asked), 1)
+        self.assertEqual(sum(t.startswith("search_document: ") for t in asked), 1)
 
 
 if __name__ == "__main__":
