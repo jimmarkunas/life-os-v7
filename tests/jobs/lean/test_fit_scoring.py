@@ -47,7 +47,11 @@ class Judge(unittest.TestCase):
             want = {"title": title, "description": f"{'s' * summary}\n{'r' * required}", "profile": {}}
             self.assertEqual(got, want if sent else None)
 
-        table = [("300 characters, half of them role evidence", True), ("299", False, 149), ("less than half", False, 151, 149)]
+        table = [
+            ("300 characters, half of them role evidence", True),
+            ("299", False, 149),
+            ("less than half", False, 151, 149),
+        ]
         table += [("no heading", False, 150, 150, "Delivery Lead", "", "Reqs"), ("no title", False, 150, 150, "")]
         for clause in ("Pay is a salary of note", "Travel to Chicago often", "Email us at the desk"):
             table += [(f"left out: {clause}", True, 150, 150, "Delivery Lead", clause)]
@@ -63,11 +67,26 @@ class Judge(unittest.TestCase):
             self.assertEqual(got and (got.score, got.decision), want)
 
         table = [("an extra key", {"note": "x"}, None), ("a score in words", {"score": "80"}, None)]
-        table += [(f"score {n}", {"score": n}, want) for n, want in
-                  ((-1, None), (0, (0, "No-Go")), (71, (71, "No-Go")), (72, (72, "Go")), (100, (100, "Go")), (101, None))]
+        table += [
+            (f"score {n}", {"score": n}, want)
+            for n, want in (
+                (-1, None),
+                (0, (0, "No-Go")),
+                (71, (71, "No-Go")),
+                (72, (72, "Go")),
+                (100, (100, "Go")),
+                (101, None),
+            )
+        ]
         table += [("no text", {"rationale": 5}, None), ("another confidence", {"confidence": "sure"}, None)]
-        table += [("analyst", {}, (55, "No-Go"), "Data Analyst"), ("associate director", {}, (80, "Go"), "Associate Director")]
-        table += [("hard family", {}, (40, "No-Go"), "Ox Lead", True), ("gated", {}, (80, "No-Go"), "Lead", False, "acme")]
+        table += [
+            ("analyst", {}, (55, "No-Go"), "Data Analyst"),
+            ("associate director", {}, (80, "Go"), "Associate Director"),
+        ]
+        table += [
+            ("hard family", {}, (40, "No-Go"), "Ox Lead", True),
+            ("gated", {}, (80, "No-Go"), "Lead", False, "acme"),
+        ]
         rows(self, table, check)  # fmt: skip
 
 
@@ -122,7 +141,10 @@ class Profiles(unittest.TestCase):
 
         def band(cos, cls):  # a term of three letters is no phrase to match
             rows_ = [{"class": "direct", "terms": ["abc"], "label": "abcd"}]
-            matcher = semantic.Matcher(mock.Mock(capabilities=rows_, functions=[]), lambda texts: [[cos] if t == "line" else [1.0] for t in texts])
+            matcher = semantic.Matcher(
+                mock.Mock(capabilities=rows_, functions=[]),
+                lambda texts: [[cos] if t == "line" else [1.0] for t in texts],
+            )
             self.assertEqual((matcher.phrases, matcher.best_many(["line"])[0][2]), (["abcd"], cls))
 
         rows(self, [(0.75, "direct"), (0.7, "adjacent"), (0.5, "adjacent"), (0.4, "unsupported")], band)  # fmt: skip

@@ -37,6 +37,28 @@ class Reaching(unittest.TestCase):
 
         rows(self, map(tuple, example("store_cases", "skilled_worker")), case)
 
+    def test_each_stored_job_is_admitted_reviewed_or_excluded_in_its_lane_at_every_limit(self):
+        def case(name, lane, over, want):
+            job = {
+                "fit": 80,
+                "title": "Program Manager",
+                "location": "Remote - US",
+                "text": "",
+                "pay": None,
+                "days": 2,
+                **over,
+            }
+            days, exclusion, text = job.pop("days"), job.pop("exclusion", None), job.pop("text")
+            first = [job.pop(k) for k in ("fit", "title", "location")]
+            first += [text and text.replace("*", "x " * 3000), job.pop("pay")]  # * is 6,000 characters of other text
+            posted = None if days is None else TODAY - timedelta(days=days)
+            decision, shown, eligible = lanes.decide_all(
+                lane, lanes.facts_for(*first, posted, None, **job), TODAY, exclusion
+            )
+            self.assertEqual([decision.status, decision.reason, shown, eligible], want)
+
+        rows(self, map(tuple, example("store_cases", "lanes")), case)  # fmt: skip
+
     def test_a_hard_exclusion_beats_the_keep_list_and_a_contradicted_remote_place_is_excluded_with_its_words(self):
         today, place = date(2026, 10, 4), ("Product Designer (Platform)", "London · office · United Kingdom", "x")
         facts = lanes.facts_for(80, *place, None, None, today, route="Scale-up:POSITIVE", first_party=True, kept=True)
