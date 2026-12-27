@@ -19,6 +19,11 @@ class Score(unittest.TestCase):
             fact("notion", "Blue\ntail"),
         ]
         self.assertEqual((check.place(facts, "blue.tail"), check.place(facts, "green")), (5, None))
+        ticket = {"source": "jira", "subject": "Jira LIFE-9", "ref": "LIFE-9", "title": None, "heading": None}
+        shown = [{**ticket, "value": "Done, last changed 2026-01-02\nthe backup ran"}]
+        self.assertEqual(
+            (check.place(shown, "backup"), check.place(shown, "LIFE-9|Done|2026")), (1, None)
+        )  # words only
         rows = [{"set": "old", "place": p} for p in (3, 5, None)]
         self.assertEqual(check.score(rows), {"old": {"questions": 3, "at_3": 1, "at_10": 2}})
 

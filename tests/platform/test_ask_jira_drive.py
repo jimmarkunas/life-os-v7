@@ -60,6 +60,8 @@ class AskJiraAndDrive(unittest.TestCase):
         urls = []
 
         class Reply:
+            sent = False
+
             def __enter__(self):
                 return self
 
@@ -67,6 +69,9 @@ class AskJiraAndDrive(unittest.TestCase):
                 return False
 
             def read(self, n):
+                if self.sent:
+                    return b""
+                self.sent = True
                 return b'{"issues": [{"key": "ABC-1", "fields": {"summary": "x"}}, {"key": "LOS8-5", "fields": {"summary": "y", "description": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "hello"}]}]}}}]}'
 
         def opener(request, timeout):
@@ -146,18 +151,20 @@ class AskJiraAndDrive(unittest.TestCase):
 LIMITS = {}
 
 
-def _issue(key, summary):
-    return {"key": key, "fields": {"summary": summary, "description": {"type": "doc", "content": []}}}
+def _issue(key, summary, text=""):
+    body = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}
+    return {"key": key, "fields": {"summary": summary, "description": body}}
 
 
-def _search(by_field, seen):
-    """A Jira that answers the title search and the text search differently, and records what was asked."""
+def _search(by_field, seen, wait=0):
+    """A Jira that answers the title search, the text search and the whole-text read differently, and records what was asked."""
     import json as _json
+    import time as _time
     import urllib.parse as _up
 
     class Reply:
         def __init__(self, body):
-            self.body = body
+            self.body, self.sent = body, False
 
         def __enter__(self):
             return self
@@ -166,19 +173,31 @@ def _search(by_field, seen):
             return False
 
         def read(self, n):
+            if self.sent:
+                return b""
+            self.sent = True
             return self.body
 
     def opener(request, timeout):
-        jql = _up.parse_qs(_up.urlparse(request.full_url).query)["jql"][0]
-        field = "summary" if 'summary ~ "' in jql else "text"
-        seen.append((field, jql))
-        LIMITS[field] = _up.parse_qs(_up.urlparse(request.full_url).query)["maxResults"][0]
+        query = _up.parse_qs(_up.urlparse(request.full_url).query)
+        jql = query["jql"][0]
+        field = "full" if jql.startswith("key in") else "summary" if 'summary ~ "' in jql else "text"
+        seen.append((field, jql, query["fields"][0]))
+        LIMITS[field] = query["maxResults"][0]
+        if wait and field != "full":
+            _time.sleep(wait)
         answer = by_field[field]
         if isinstance(answer, Exception):
             raise answer
-        return Reply(_json.dumps({"issues": answer}).encode())
+        if callable(answer):
+            answer = answer(jql)
+        return Reply(answer if isinstance(answer, bytes) else _json.dumps({"issues": answer}).encode())
 
     return jira_ticket.text_searcher("https://jira.example", "a@example.com", "t", opener)
+
+
+def _full(rows):
+    return lambda jql: [r for r in rows if r["key"] in jql]
 
 
 class JiraAsksForTicketsThatFit(unittest.TestCase):
@@ -186,39 +205,59 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
 
     def test_it_asks_for_tickets_holding_most_words_together_and_drops_words_that_say_little(self):
         seen = []
-        _search({"summary": [], "text": []}, seen)(self.WORDS, 8)
-        self.assertEqual(sorted(f for f, _ in seen), ["summary", "text"])
-        for field, jql in seen:
+        _search({"summary": [], "text": [], "full": []}, seen)(self.WORDS, 8)
+        self.assertEqual(sorted(f for f, _, _ in seen), ["summary", "text"])
+        for _, jql, _ in seen:
             self.assertNotIn(" left", jql)  # a word that says little is not asked
             clauses = [c.split("~")[1].strip().strip('"') for c in jql.split("AND (", 1)[1].rstrip(")").split(" OR ")]
             self.assertTrue(all(len(c.split()) >= 3 for c in clauses), clauses)  # never one word alone
-        text = next(j for f, j in seen if f == "text")
+        text = next(j for f, j, _ in seen if f == "text")
         self.assertTrue(all(len(c.split('"')[1].split()) == 4 for c in text.split(" OR ")))  # 5 words: all but one
 
-    def test_a_ticket_whose_title_holds_the_words_comes_before_one_that_only_mentions_them(self):
+    def test_25_candidates_come_by_title_only_and_the_whole_text_is_read_for_the_best_few_in_one_request(self):
+        titled = _issue("LOS8-7", "Weekly Mac backup", "the weekly Mac backup ran")
+        many = [_issue(f"LOS8-{n}", "Other", "x") for n in range(100, 125)]
         seen = []
-        got = _search(
-            {
-                "summary": [_issue("LOS8-7", "Weekly Mac backup")],
-                "text": [_issue("LOS8-9", "Other"), _issue("LOS8-7", "Weekly Mac backup")],
-            },
-            seen,
-        )(self.WORDS, 8)
-        self.assertEqual([r["key"] for r in got], ["LOS8-7", "LOS8-9"])
-
-    def test_the_text_request_brings_25_for_the_check_to_rank_and_all_of_them_come_back(self):
-        many = [_issue(f"LOS8-{n}", "Other") for n in range(100, 125)]
-        got = _search({"summary": [_issue("LOS8-7", "Weekly Mac backup")], "text": many}, [])(self.WORDS, 8)
+        got = _search({"summary": [titled], "text": many, "full": _full([titled, *many])}, seen)(self.WORDS, 8)
         self.assertEqual((LIMITS["summary"], LIMITS["text"]), ("8", "25"))
-        self.assertEqual(len(got), 26)
+        first = [f for k, _, f in seen if k != "full"]
+        self.assertTrue(all("description" not in f and "comment" not in f for f in first))  # no bodies in round one
+        full = [(j, f) for k, j, f in seen if k == "full"]
+        self.assertEqual(len(full), 1)  # one second request
+        self.assertIn("description", full[0][1])
+        self.assertEqual(LIMITS["full"], "5")  # the best five, not 26
+        self.assertEqual(got[0]["key"], "LOS8-7")  # the title that holds the words comes first
+        self.assertEqual(
+            got[0]["text"].strip(), "the weekly Mac backup ran"
+        )  # and only a ticket with its whole text is shown
+        self.assertEqual(len(got), 5)
 
-    def test_a_late_or_failed_request_never_costs_the_other_its_rows(self):
-        both = {"summary": OSError("down"), "text": [_issue("LOS8-9", "Other")]}
+    def test_a_late_or_failed_first_request_never_costs_the_other_its_rows(self):
+        one = _issue("LOS8-7", "Weekly Mac backup", "a")
+        other = _issue("LOS8-9", "Other", "b")
+        both = {"summary": OSError("down"), "text": [other], "full": _full([other])}
         self.assertEqual([r["key"] for r in _search(both, [])(self.WORDS, 8)], ["LOS8-9"])
-        both = {"summary": [_issue("LOS8-7", "Weekly Mac backup")], "text": OSError("down")}
+        both = {"summary": [one], "text": OSError("down"), "full": _full([one])}
         self.assertEqual([r["key"] for r in _search(both, [])(self.WORDS, 8)], ["LOS8-7"])
         with self.assertRaises(jira_ticket.TicketError):
             _search({"summary": OSError("a"), "text": OSError("b")}, [])(self.WORDS, 8)
+
+    def test_an_answer_over_the_read_limit_is_a_failed_read_and_never_shows_a_ticket(self):
+        one = _issue("LOS8-7", "Weekly Mac backup", "a")
+        huge = b'{"issues": [' + b" " * (jira_ticket.TEXT_READ + 1) + b"]}"
+        with self.assertRaises(jira_ticket.TicketError):
+            _search({"summary": [one], "text": [], "full": huge}, [])(self.WORDS, 8)
+        self.assertLessEqual(jira_ticket.TEXT_READ, 3_000_000)
+
+    def test_everything_Jira_does_for_a_question_ends_by_the_one_deadline(self):
+        import time
+
+        one = _issue("LOS8-7", "Weekly Mac backup", "a")
+        began = time.monotonic()
+        with mock.patch.object(jira_ticket, "TEXT_DEADLINE", 0.3):
+            with self.assertRaises(jira_ticket.TicketError):
+                _search({"summary": [one], "text": [one], "full": _full([one])}, [], wait=1.0)(self.WORDS, 8)
+        self.assertLess(time.monotonic() - began, 0.8)  # not 1 s of waiting, not a second round after it
 
 
 if __name__ == "__main__":

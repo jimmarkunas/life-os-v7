@@ -40,9 +40,10 @@ CALLER = "mac-claude-code"  # its live grants decide what is read
 
 
 def place(facts, pattern):
-    """Where the first passage that holds the answer stands, from 1; None when none does."""
+    """Where the first passage that holds the answer stands, from 1; None when none does. A Notion page counts by its
+    title, heading and words; a Jira ticket only by the passage it shows, never by its key or its header."""
     held = [
-        f"{f.get('title')} {f.get('heading')} {f.get('subject')} {f.get('ref')} {f['value']}"
+        f["value"].split("\n", 1)[-1] if f["source"] == "jira" else f"{f.get('title')} {f.get('heading')} {f['value']}"
         for f in facts
         if f["source"] in ("notion", "jira")
     ]
