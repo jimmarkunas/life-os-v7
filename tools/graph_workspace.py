@@ -260,21 +260,23 @@ PRESENT = {
 }
 
 
-def approved(records, status, own):
-    """Every item of the approved list with its state and record count."""
+def approved(records, status, own, links=()):
+    """Every item of the approved list with its state, record count and link count. A source that brings links and no
+    records is read, not empty: its links are real rows."""
     out = {}
     for ws, items in gw.G2_LIST.items():
         out[ws] = {}
         for item, labels in items.items():
             count = sum(1 for r in records if r["ws"] == ws and r["source"] in labels)
+            joined = sum(1 for e in links if e.get("ws") == ws and e.get("source") in labels)
             state = own.get((ws, item))
             if state is None and ws == "Personal":
                 name = PRESENT.get(item, "")
                 state = status.get(name) or (status.get("people table") if name.startswith("people: ") else None)
             state = state or "unavailable:SOURCE_INCOMPLETE"
             if state in (READ, EMPTY):
-                state = READ if count else EMPTY
-            out[ws][item] = {"state": state, "records": count}
+                state = READ if count or joined else EMPTY
+            out[ws][item] = {"state": state, "records": count, "links": joined}
     return out
 
 
@@ -432,7 +434,7 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
                 "ns": gw.NS_REAL,
                 "approval": gw.G2_APPROVAL,
                 "sources": status,
-                "approved_sources": approved(records, status, own),
+                "approved_sources": approved(records, status, own, links),
                 "on_the_list_without_a_reader": waiting,
                 **gws.counts(records, links, rejected, merged),
             }
@@ -446,7 +448,12 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     area, served = _back_up(args, out, area, served)
     have_nodes, have_links, _ = area.read_area(gw.NS_REAL)
     stop = load_stop(
-        have_nodes, have_links, records, links, approved(records, status, own), getattr(args, "allow_drop", False)
+        have_nodes,
+        have_links,
+        records,
+        links,
+        approved(records, status, own, links),
+        getattr(args, "allow_drop", False),
     )
     if stop:
         _refused(stop)  # the load would hide records or links of a source it cannot read whole now

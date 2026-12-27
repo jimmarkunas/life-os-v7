@@ -588,6 +588,14 @@ class RealArea(unittest.TestCase):
         hidden = {k: {**v, "suppressed": True} for k, v in area.items()}
         self.assertIsNone(tool.load_stop(hidden, {}, [], [], state("unavailable:SOURCE_INCOMPLETE")))  # nothing to hide
 
+    def test_a_source_that_brings_only_links_is_read_and_its_links_do_not_stop_the_next_load(self):
+        link = {"ws": "Personal", "source": "notion:career-evidence", "suppressed": False}
+        items = tool.approved([], {"career evidence": tool.READ}, {}, [link])
+        self.assertEqual(items["Personal"]["career evidence"], {"state": tool.READ, "records": 0, "links": 1})
+        self.assertIsNone(tool.load_stop({}, {"a": link}, [], [link], items))
+        empty = tool.approved([], {"career evidence": tool.READ}, {}, [])
+        self.assertEqual(tool.load_stop({}, {"a": link}, [], [], empty), "SOURCE_INCOMPLETE")  # gone empty: stop
+
     def test_the_old_rows_of_a_stale_people_source_stay_out(self):
         def read(states):
             reader = {"people table": (lambda: (*people_output(), states), "contacts:people2", "Personal")}
