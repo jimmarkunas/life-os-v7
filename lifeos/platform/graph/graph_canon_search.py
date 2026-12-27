@@ -4,6 +4,7 @@ The pages are everything below a few approved root pages, by mark, so a new page
 from a title. What is cut from them is kept in one file in the service's own state folder and is never in a log. A thread
 of the service reads what changed and measures it, never while a question waits; a question only reads the file."""
 
+import concurrent.futures
 import contextlib
 import hashlib
 import heapq
@@ -173,6 +174,7 @@ class CanonSearch:
         self._embed_page = embed or graph_connected.Embedder(timeout=30)
         self._vectors = {}  # passage id -> (page id, the vector, its short form), both as _known gives them
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
+        self._changing = threading.Lock()  # what is held here and what the file holds change together
         self._listed, self.failed, self.whole = None, 0, False
         os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
         with self._open() as db:
@@ -218,7 +220,14 @@ class CanonSearch:
         with self._busy:
             full = self._listed is None or time.monotonic() - self._listed > LIST_SECONDS
             listed = self._list(full)
-            self._read_changed(listed if full else None)
+            with concurrent.futures.ThreadPoolExecutor(
+                1
+            ) as beside:  # reading waits for Notion, measuring for the model
+                reading = beside.submit(self._read_changed, listed if full else None)
+                while not reading.done():
+                    self._measure()
+                    concurrent.futures.wait([reading], 1)
+                reading.result()
             self._measure()
             if full and not self.failed:
                 with self._open() as db:
@@ -344,7 +353,7 @@ class CanonSearch:
 
     def _keep(self, ident, got, cut, final):
         """Put a page's passages in the place of what was held of it; an edit measures only what it changed."""
-        with self._open() as db:
+        with self._changing, self._open() as db:
             old = db.execute(
                 "SELECT p.id, w.heading, w.text, p.vector FROM passage p JOIN words w ON w.rowid = p.id WHERE p.page = ?",
                 (ident,),
@@ -368,8 +377,8 @@ class CanonSearch:
                     )
                     if vector:
                         new[at] = _held(ident, vector)
-        gone = {row[0] for row in old}
-        self._vectors = {**{k: v for k, v in self._vectors.items() if k not in gone}, **new}
+            gone = {row[0] for row in old}
+            self._vectors = {**{k: v for k, v in self._vectors.items() if k not in gone}, **new}
 
     def _measure(self):
         with self._open() as db:
@@ -387,10 +396,12 @@ class CanonSearch:
                     "SELECT p.page, w.title, w.heading, w.text FROM passage p JOIN words w ON w.rowid = p.id WHERE p.id = ?",
                     (ident,),
                 ).fetchone()
+            if row is None:  # its page was read again meanwhile
+                continue
             vector = small(self._embed_page("\n".join(x for x in row[1:] if x), False))
-            with self._open() as db:
-                db.execute("UPDATE passage SET vector = ? WHERE id = ?", (vector, ident))
-            self._vectors[ident] = _held(row[0], vector)
+            with self._changing, self._open() as db:
+                if db.execute("UPDATE passage SET vector = ? WHERE id = ?", (vector, ident)).rowcount:
+                    self._vectors[ident] = _held(row[0], vector)
 
     def counts(self):
         with self._open() as db:
