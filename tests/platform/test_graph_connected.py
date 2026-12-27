@@ -143,8 +143,10 @@ class Connected(unittest.TestCase):
             "name": "Synthetic Analyst",
             "suppressed": False,
         }
+
         def check(source):
             return "1" if source.startswith("fixture:synthetic-") else None
+
         unrelated = self.search("graph", check)._checked(
             {"records": [person], "links": [], "starts": [person_id]}, TODAY, "show project milestones"
         )

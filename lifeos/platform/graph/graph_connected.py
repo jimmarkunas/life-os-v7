@@ -422,11 +422,7 @@ class Search:
             and (e["true_until"] == gw.UNKNOWN or date.fromisoformat(e["true_until"][:10]) >= today)
         ]
         shown_links = links[:MAX_FACTS]
-        person_ids = {
-            i
-            for i, row in current.items()
-            if person(i) and named_in_question(row)
-        }
+        person_ids = {i for i, row in current.items() if person(i) and named_in_question(row)}
         person_ids.update(
             endpoint
             for edge in shown_links
