@@ -137,7 +137,11 @@ class Renewal(unittest.TestCase):
         self.assertEqual(w.go(), (1, w.old))
 
     def test_mcp_readiness_retries_until_the_restarted_service_answers_401(self):
-        clock, calls = [0], []
+        clock, calls, probe_timeouts = [0], [], []
+
+        def run(*args, **kwargs):
+            probe_timeouts.append(kwargs["timeout"])
+            return SimpleNamespace(returncode=0)
 
         def opener(request, timeout=None):
             calls.append(timeout)
@@ -146,13 +150,14 @@ class Renewal(unittest.TestCase):
             raise urllib.error.HTTPError(request.full_url, 401, "ready", {}, None)
 
         ready = rt.mcp_ok(
-            run=lambda *args, **kwargs: SimpleNamespace(returncode=0),
+            run=run,
             opener=opener,
             sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
             monotonic=lambda: clock[0],
         )
         self.assertTrue(ready)
         self.assertEqual(len(calls), 3)
+        self.assertTrue(all(timeout <= 5 for timeout in (*probe_timeouts, *calls)))
 
     def test_a_missing_or_garbled_token_alerts_without_touching_anything(self):
         w = World(NOW + 12 * DAY)
