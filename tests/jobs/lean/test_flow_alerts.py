@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from lifeos.jobs import alerts as jobs_alerts, alertstate, daily, store
@@ -28,6 +29,61 @@ def ref(message):
 class Alerts(unittest.TestCase):
     def setUp(self):
         self.db, self.pushed = Db().serve(self, store), []
+
+    def raised(self, counts):
+        """The alerts these counts raise; the daily counts are given by how many days ago they are."""
+        past = {name: {day(int(back)): n for back, n in days.items()} for name, days in counts.pop("daily", {}).items()}
+        due = {"timer_token": {**TOKEN["timer_token"], "expires": day(-counts.pop("expires", 99))}}
+        found = jobs_alerts.detect({**QUIET, **counts, "daily": past}, NOW, due)
+        return [f"{a.key} {a.severity}: {a.detail or a.title}" for a in found]
+
+    def stored(self, jobs, sources=()):
+        """What the stage counts, and what the diagnostic says is stuck, for jobs given with hours since each date."""
+        for over in jobs:
+            for name in ("first_seen", "updated_at"):
+                over[name] = NOW - dt.timedelta(hours=over.get(name, 1))
+            self.db.job(**over)
+        for name, failures, status, reason in sources:
+            row = {"source_id": name, "kind": "ats", "due_at": NOW, "failures": failures}
+            self.db.insert("v7_sources", **row, last_status=status, last_reason=reason)
+        self.db.dates = True
+        jobs_alerts.snapshot_hold(self.db, NOW)
+        got = jobs_alerts.gather(self.db, NOW)
+        frozen = SimpleNamespace(**vars(dt) | {"datetime": SimpleNamespace(now=lambda zone: NOW.replace(tzinfo=zone))})
+        with mock.patch.object(alertstate, "dt", frozen):
+            state = alertstate.run(0, False)
+        recent = {name: [row["last24h"], row["per_day"]] for name, row in state["sources"].items()}
+        return [{k: v for k, v in got.items() if v}, state["stuck"], recent]
+
+    def body(self, *texts):
+        """The counts the diagnostic gives for a page body, one block per list of texts."""
+        blocks = [
+            {"type": "p", "p": {"rich_text": [{"text": {"content": t * n}} for t, n in items]}} for items in texts
+        ]
+        got = alertstate.body_shape(blocks)
+        third = got.pop("child2") or {}
+        return [{k: v for k, v in part.items() if v} for part in (got, third)]
+
+    def traced(self, *jobs):
+        """What one message's trace says of each of its jobs: [source, the job's own values or null when gone]."""
+        self.db.raw.create_function("SHA2", 2, lambda value, bits: ref(str(value)))
+        for n, (source, over) in enumerate(jobs, 1):
+            job = None if over is None else self.db.job(**over)
+            link = {"job_id": job or 99, "source": source, "source_url_hash": str(n), "gmail_message_id": "m"}
+            self.db.insert("v7_job_sources", **link, seen_at=NOW)
+        got = alertstate.trace(ref("m"), NOW)["message_trace"]
+        return [[list(v.values())[1:] for v in got["vacancies"]], got["terminal"], got["blockers"]]
+
+    def counted(self, stage, counts):
+        """What one stage's counts add to today's evidence."""
+        return daily.deltas(stage, counts)
+
+    def test_each_limit_raises_its_alert_and_each_job_is_counted_for_what_it_is(self):
+        def case(name, act, given, want):
+            self.setUp()
+            self.assertEqual(json.loads(json.dumps(getattr(self, act)(*given))), want)
+
+        rows(self, example("alerts", "limits"), case)
 
     def test_each_condition_raises_its_own_alert_with_a_stable_key_and_severity(self):
         failing = {"board_reads": {day(0): 200}, "board_failed": {day(0): 80}, "search_calls": {day(0): 30}}
