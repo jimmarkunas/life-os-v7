@@ -14,7 +14,7 @@ _LINK = re.compile(
     r"([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})",
     re.I,
 )
-_HEADING = re.compile(r"^#{1,6}\s+(.+)$")
+_HEADING = re.compile(r"^(#{1,6})\s+(.+)$")
 _STOP = frozenset(
     "about after again all also and are did does for from had has have how its jim our tell than that the their them "
     "there these they this was were what when where which who whom why with you your".split()
@@ -23,7 +23,7 @@ _ROUTE = re.compile(
     r"canon|rule|decision|requirement|v8|people|correct|policy|develop|build|knowledge|scope|access", re.I
 )
 _OUTSIDE_WORKSPACE = re.compile(r"(?<![a-z0-9])(?:bytalos|tgp)(?![a-z0-9])", re.I)
-_WORKSPACE_LABEL = re.compile(r"(?im)^\s*(?:workspace|area)\s*[:|]\s*(?:bytalos|tgp)\s*(?:$|[|])")
+_WORKSPACE_LABEL = re.compile(r"(?im)^\s*(?:workspace|area)\s*[:|]\s*(?:bytalos|tgp)\b")
 _HISTORICAL = re.compile(r"\b(?:history|historical|archive|past|previous|superseded|retired|archived)\b", re.I)
 _HISTORY_STATE = re.compile(
     r"(?im)^\s*(?:status|state|lifecycle)\s*[:|]\s*(?:historical|superseded|retired|archived)\b"
@@ -92,12 +92,14 @@ def _page_links(page):
     if not isinstance(top, list):
         text = str(page.get("text") or "")
         return [match.group(1) for match in _CHILD.finditer(text)] + [match.group(1) for match in _LINK.finditer(text)]
-    section, refs = "", []
+    section, section_stack, refs = "", [], []
     for block in top:
         kind = str(block.get("type") or "")
         body = "\n".join(block.get("lines") or [])
         if kind in ("heading_1", "heading_2", "heading_3"):
-            section = body
+            level = int(kind[-1])
+            section_stack = section_stack[: level - 1] + [body]
+            section = " / ".join(section_stack)
         if _HISTORICAL.search(section) or _historical_passage(section, body):
             continue
         refs.extend(match.group(1) for match in _CHILD.finditer(body))
@@ -107,7 +109,7 @@ def _page_links(page):
 
 def _split(text):
     """Keep headings and table rows as self-contained evidence passages."""
-    out, section, buf = [], "", []
+    out, section, section_stack, buf = [], "", [], []
 
     def flush():
         body = "\n".join(buf).strip()
@@ -119,7 +121,9 @@ def _split(text):
         heading = _HEADING.match(line.strip())
         if heading:
             flush()
-            section = heading.group(1).strip()
+            level = len(heading.group(1))
+            section_stack = section_stack[: level - 1] + [heading.group(2).strip()]
+            section = " / ".join(section_stack)
             continue
         if line.lstrip().startswith("|"):
             flush()
@@ -141,7 +145,7 @@ def _page_passages(page):
     blocks = page.get("top")
     if not isinstance(blocks, list):
         return _split(page.get("text") or "")
-    out, section, buf = [], "", []
+    out, section, section_stack, buf = [], "", [], []
 
     def flush():
         body = "\n".join(buf).strip()
@@ -154,7 +158,9 @@ def _page_passages(page):
         body = "\n".join(block.get("lines") or []).strip()
         if kind in ("heading_1", "heading_2", "heading_3"):
             flush()
-            section = body
+            level = int(kind[-1])
+            section_stack = section_stack[: level - 1] + [body]
+            section = " / ".join(section_stack)
         elif kind == "table_row":
             flush()
             if body and not _historical_passage(section, body):

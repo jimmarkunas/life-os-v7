@@ -223,16 +223,18 @@ class _Search(unittest.TestCase):
 
     def test_history_sections_and_children_are_not_indexed(self):
         page = {
-            "text": "# Current\nCurrent evidence.\n# Previous version\nOld evidence.",
+            "text": "# Current\nCurrent evidence.\n# Previous version\n## 2025\nOld evidence.",
             "top": [
                 {"type": "heading_1", "lines": ["Current"]},
                 {"type": "paragraph", "lines": ["Current evidence."]},
                 {"type": "heading_1", "lines": ["Previous version"]},
+                {"type": "heading_2", "lines": ["2025"]},
                 {"type": "paragraph", "lines": ["Old evidence."]},
                 {"type": "child_page", "lines": [f"[child_page {PAGE_B} Requirement]"]},
             ],
         }
         self.assertEqual(canon._page_passages(page), [("Current", "Current evidence.")])
+        self.assertEqual(canon._split(page["text"]), [("Current", "Current evidence.")])
         self.assertEqual(canon._page_links(page), [])
 
     def test_failed_discovery_is_preserved_as_partial(self):
