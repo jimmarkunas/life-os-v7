@@ -169,6 +169,7 @@ class FidelityReader:
             threading.RLock()
         )  # guards the one consent state and what is held; never held during a provider call
         self._revoked = set()  # accounts revoked for the life of this reader: no later list grants them again
+        self._consented = set()  # last consented set: omission revokes even when no read for that account is active
         self._reading = None  # (consent list, accounts) of the read under way, set under the read lock only
         self._item = None  # the one Item this reader may ever read, pinned at its first answer
         self._held = {}  # account_id -> {"alias", "transactions": {id: row}}; memory only
@@ -199,10 +200,15 @@ class FidelityReader:
         """The one consent state takes in a list: a revocation, or any id an invalid list names, is revoked for good.
         What is held for every account this list does not consent to now is dropped at once. -> allowed ids, or None."""
         allowed, named, revoked = self._evaluate(consents)
+        previously_consented = self._consented
         reading = set(self._reading[1]) if self._reading is not None else set()
         withdrawn = reading - set(allowed or [])
+        if allowed is not None:
+            withdrawn |= previously_consented - set(allowed)
         self._revoked |= revoked | (named if allowed is None else set()) | withdrawn
         consented = [account for account in allowed or [] if account not in self._revoked]
+        if allowed is not None:
+            self._consented = set(consented)
         for account in [a for a in self._held if a not in consented]:
             del self._held[account]
         return None if allowed is None else consented
@@ -253,7 +259,6 @@ class FidelityReader:
 
     def _call(self, path, secrets, accounts, started, now, **extra):
         """-> (body, received). Consent is checked again right before and right after every provider call."""
-        self._still_granted()
         body = {
             "client_id": secrets["PLAID_CLIENT_ID"],
             "secret": secrets["PLAID_PRODUCTION_SECRET"],
@@ -261,6 +266,7 @@ class FidelityReader:
             **{k: v for k, v in extra.items() if k != "options"},
             "options": {"account_ids": list(accounts), **extra.get("options", {})},
         }
+        self._still_granted()
         try:
             answer = self._transport(path, body)
         except ReadFailed:
@@ -306,6 +312,7 @@ class FidelityReader:
             if not allowed:
                 return _refused("no_consented_account")
             self._reading = (consents, tuple(allowed))
+            result = None
             try:
                 current = _when(now)
                 begun = _when(started or now)
@@ -313,14 +320,17 @@ class FidelityReader:
                 result = self._read(allowed, consents, secrets, begun, current)
                 self._still_granted()  # consent changed during the read: nothing from it is used
             except ReadFailed as failed:
-                return _refused(str(ReadFailed(str(failed))))
+                result = _refused(str(ReadFailed(str(failed))))
             except (AttributeError, KeyError, TypeError, ValueError, InvalidOperation):
-                return _refused("response_invalid")
+                result = _refused("response_invalid")
             finally:
-                self._reading = None
-                self._apply(
-                    consents
-                )  # every way out, a withdrawal included, drops what is held for an account no longer consented
+                with self._state:
+                    allowed_now = self._apply_locked(consents)
+                    still_granted = allowed_now is not None and set(allowed) <= set(allowed_now)
+                    self._reading = None
+                    self._apply_locked(consents)
+                if result is not None and result.get("status") != "unavailable" and not still_granted:
+                    result = _refused("consent_changed")
             return result
 
     def _read(self, allowed, consents, secrets, started, now):

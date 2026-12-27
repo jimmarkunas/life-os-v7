@@ -304,6 +304,62 @@ class ReviewFixes(unittest.TestCase):
 class SecondRound(unittest.TestCase):
     """APP-CC1, LOS8-31 comment 19694: two reads on one reader, an invalid list, and an undated price."""
 
+    def test_newer_consent_list_withdraws_account_from_waiting_read(self):
+        fake = Fake()
+        r = reader(fake)
+        r.read(consent(A, B), now=NOW)
+        fake.calls.clear()
+        r._read_lock.acquire()
+        applied = threading.Event()
+        original_apply = r._apply
+
+        def observe_apply(consents):
+            result = original_apply(consents)
+            if threading.current_thread().name == "stale-read":
+                applied.set()
+            return result
+
+        r._apply = observe_apply
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(read=r.read(consent(A), now=NOW)), name="stale-read")
+        thread.start()
+        self.assertTrue(applied.wait(5))
+        r.forget(consent(B))  # the newer list omits A while the stale A read waits on the lock
+        r._read_lock.release()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result["read"], {"status": "unavailable", "reason": "no_consented_account"})
+        self.assertEqual(fake.calls, [])
+
+    def test_withdrawal_after_final_check_cannot_escape_in_result(self):
+        r = reader(Fake())
+        result_built, checked, release = threading.Event(), threading.Event(), threading.Event()
+        original_read, original_still_granted = r._read, r._still_granted
+
+        def mark_result(*args):
+            result = original_read(*args)
+            result_built.set()
+            return result
+
+        def pause_after_check():
+            original_still_granted()
+            if result_built.is_set() and not checked.is_set():
+                checked.set()
+                release.wait(5)
+
+        r._read = mark_result
+        r._still_granted = pause_after_check
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(read=r.read(consent(A), now=NOW)))
+        thread.start()
+        self.assertTrue(checked.wait(5))
+        r.forget([])
+        release.set()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result["read"], {"status": "unavailable", "reason": "consent_changed"})
+        self.assertEqual(r.held([]), {})
+
     def test_an_unlisted_account_is_withdrawn_during_a_read(self):
         entered, release = threading.Event(), threading.Event()
 
@@ -398,12 +454,9 @@ class SecondRound(unittest.TestCase):
                 self.assertEqual(r.read(consents, now=NOW), {"status": "unavailable", "reason": "consent_invalid"})
                 self.assertEqual(len(fake.calls), calls)  # no provider call
                 self.assertEqual(r.held(consent()), {})  # everything held is dropped at once
-                self.assertEqual(r._revoked, named)  # every account the list names stays revoked
+                self.assertEqual(r._revoked, named | {A, B})  # omitted accounts stay withdrawn too
                 after = r.read(consent(A, B), now=NOW)
-                if named == {A, B}:
-                    self.assertEqual(after["reason"], "no_consented_account")
-                else:
-                    self.assertEqual(after["accounts"], 2 - len(named))
+                self.assertEqual(after["reason"], "no_consented_account")
         r = reader(Fake())
         r.read(consent(A, B), now=NOW)
         self.assertEqual(r.forget([F.AccountConsent(A, True), F.AccountConsent(A, True)]), 2)
