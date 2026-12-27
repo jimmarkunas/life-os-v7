@@ -150,6 +150,8 @@ def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp, mono
                     return None, f"Mac offline since {offline_since}"
                 return None, "delivery_unknown" if DELIVERY_UNKNOWN_SSH_ERROR.search(ssh_error) else "ssh_failed"
             offline_since = None
+            if done.returncode in (126, 127):  # the Mac answered, but its shell found no connector to run
+                return None, "mac_connector_stopped"
             break
         if said.startswith("refused contract "):  # the Mac speaks another version, and did nothing
             return None, "contract_mismatch"

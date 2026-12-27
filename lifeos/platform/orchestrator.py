@@ -46,6 +46,7 @@ MAC_OFFLINE = re.compile(
     r"(?:[1-9]|1[0-2]):[0-5][0-9] (?:AM|PM) CT$"
 )
 ERROR_MAX = 80
+CONNECTOR_STOPPED = "the Mac is on, but its LIFE OS connector is not running"
 
 
 class _Label:
@@ -591,6 +592,7 @@ def _live_final(out, word, reason=None):
         "held_until_idle": f"Held: {who} is mid-turn, nothing was typed; it is delivered at its next idle moment.",
         "not_confirmed": CHECK.format(who, out.get("ticket")),
         "no_checkout": f"Not started: {str(out.get('agent')).upper()} has no checkout for {out.get('ticket')} and none could be made, and no live window has one.",
+        "mac_connector_stopped": f"Not started: {CONNECTOR_STOPPED}. Nothing is running for {out.get('ticket')}.",
     }.get(reason or word, f"Not started: {reason}. Nothing is running for {out.get('ticket')}.")
     if out.get("rerouted_from"):  # the named window could not have a checkout, so one that has it took the task
         out["say"] += (
@@ -1227,7 +1229,8 @@ def _say(out):
     if out["answer"] == "refused start_unconfirmed":
         return CHECK.format(who, ticket)
     if out["answer"].startswith("refused"):
-        return f"Not started: {out['answer'][len('refused ') :]}. Nothing is running for {ticket}."
+        why = out["answer"][len("refused ") :].replace("mac_connector_stopped", CONNECTOR_STOPPED)
+        return f"Not started: {why}. Nothing is running for {ticket}."
     if out["answer"] == "delivered":
         return f"Delivered to {who}'s existing window for {ticket}. Working once it replies on the ticket."
     if out.get("waiting_for_jim") and who.startswith("VSC-CX"):
