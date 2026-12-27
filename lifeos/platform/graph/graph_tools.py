@@ -321,6 +321,8 @@ READ_BUDGET = (
 )
 
 
+# One answer of ask_sources, inside the limit above: naming the target, then the sources side by side, then the checks
+ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 7.5, 3.0, 1.0
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
 SHOWN = contextvars.ContextVar("graph_tools_shown", default=None)  # facts to mark shown once the answer is returned
 
@@ -1579,17 +1581,21 @@ def _summary(question, args, state, now):
     question is then answered as before). The same sources, grants and time budget as any other question."""
     if any(args.get(k) for k in ("ticket", "github_path", "notion_page", "check")) or not SUMMARY.search(question):
         return None
-    deadline, row = time.monotonic() + memory_router.BUDGET, None
+    deadline, row = time.monotonic() + ANSWER_SECONDS, None
+    find_by = time.monotonic() + FIND_SECONDS
     target = args.get("entity")
     if not target:
-        found, ambiguous = _discover_target(
-            question, state, None, args, _canonical_allowed(args, state, SOURCE_TOOL["graph"])
-        )
+        reads = _canonical_allowed(args, state, SOURCE_TOOL["graph"])
+        guess = _within(find_by, lambda: _discover_target(question, state, None, args, reads))
+        if guess is memory_router._LATE:
+            return None
+        found, ambiguous = guess
         if ambiguous or (found and found.get("ticket")):
             return None
         target = found["entity"] if found else None
         if not target:
-            target, row = _project(question, args, state, deadline)
+            guess = _within(find_by, lambda: _project(question, args, state, find_by))
+            target, row = (None, None) if guess is memory_router._LATE else guess
     if not target or target.split(":", 1)[0] not in ("Person", "Company", "Project"):
         return None
     kind, name = target.split(":", 1)
@@ -1695,7 +1701,7 @@ def _summary(question, args, state, now):
     providers = {"graph": graph, "honcho": honcho, "drive": drive, "jira": jira}
     _memory_items(state, args, name)  # the one read, made before the providers run side by side, so they share it
     order = [s for s in providers if (s != "jira" or row) and (s != "graph" or not row)]
-    left = max(0.0, deadline - time.monotonic())
+    left = max(0.0, min(memory_router.BUDGET, deadline - TAIL_SECONDS - time.monotonic()))
     out = memory_router.reason(question, providers, authorized, sources=order, budget=left)
     if shared:
         return None
@@ -1729,24 +1735,42 @@ def _summary(question, args, state, now):
     }
 
 
+def _within(deadline, work):
+    """work() in a thread of its own -> its result (raising what it raised), or memory_router._LATE after `deadline`."""
+
+    def attempt(_question):
+        try:
+            return True, work()
+        except Exception as error:  # noqa: BLE001  raised again below, in the caller's thread
+            return False, error
+
+    got = memory_router._finish(memory_router._start(attempt, None), deadline)
+    if got is memory_router._LATE:
+        return got
+    if not got[0]:
+        raise got[1]
+    return got[1]
+
+
 def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
+    asked = graph_connected.QUERIES.set({})  # and one vector of the question
     started = time.monotonic()
     try:
         out = _ask_sources(args, state)
         if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
             # off by default: nothing is wired and the answer is exactly today's
             due = DEADLINE.get() or started + READ_BUDGET  # the outer limit of run(), which began before this call
-            left = (
-                due - time.monotonic() - READ_BUDGET / 10
-            )  # less than what is left: the answer is made before it fires
+            # less than what is left: the answer is made before the limit fires
+            left = min(due - time.monotonic() - READ_BUDGET / 10, started + ANSWER_SECONDS - time.monotonic())
             extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
             if extra:
                 out = {**out, "connected": extra, "untrusted_text": True}
         # whatever the source, no password, key, or ID or card number leaves the question tool
         return {k: v if k == "skill" else drive_text.safe(v) for k, v in out.items()}
     finally:
+        graph_connected.QUERIES.reset(asked)
         SERVE_MEMO.reset(token)
 
 
@@ -1786,16 +1810,32 @@ def _ask_sources(args, state):
         return said
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     target, vague, titles, title = None, None, None, None
+    end, late = began + ANSWER_SECONDS, {}
+
+    def look(work, nothing):
+        """A step that reads before the sources are asked: a late one is named and the question goes on without it."""
+        got = _within(began + FIND_SECONDS, work)
+        if got is not memory_router._LATE:
+            return got
+        # the graph is read first, when the caller may read it
+        late["jira" if not reads_people or NS in (SERVE_MEMO.get() or {}) else "graph"] = "timeout"
+        return nothing
+
     if natural:
         if_person = bool(ASKS_IF_PERSON.search(question))  # one named person, or nothing: no company, ticket or list
         asks_people = not if_person and bool(PEOPLE_QUESTION.search(question))
         reads_people = _canonical_allowed(args, state, SOURCE_TOOL["graph"])
         titles_from = None if asks_people or if_person else args
-        target, ambiguous = _discover_target(question, state, titles_from, args, reads_people, if_person)
+        keys = dict.fromkeys(re.findall(r"\b(?:LIFE|LOS8)-[0-9]{1,6}\b", question))  # read from the text itself
+        keyed = [{"ticket": k, "entity": k} for k in keys]
+        target, ambiguous = look(
+            lambda: _discover_target(question, state, titles_from, args, reads_people, if_person),
+            (keyed[0] if len(keyed) == 1 else None, False),
+        )
         if (
             asks_people and not target and not ambiguous
         ):  # a people question naming no one: people first, then ticket titles
-            about = _people_about(question, state, args)
+            about = look(lambda: _people_about(question, state, args), None)
             if about:
                 out = _gate(
                     {
@@ -1819,7 +1859,7 @@ def _ask_sources(args, state):
                     "plan": ["graph"],
                     "fetched_at": ct_stamp.stamp(now),
                 }
-            titled = _title_match(question, state, args)
+            titled = look(lambda: _title_match(question, state, args), [])
             if len(titled) == 1:
                 target = {"ticket": titled[0]["key"], "entity": titled[0]["key"], "_title": titled[0]["summary"]}
             elif titled:
@@ -1900,7 +1940,8 @@ def _ask_sources(args, state):
             source != "graph" or not on_demand or _canonical_routes_allowed(args, state)
         )  # before any read or cache, and again after
 
-    out = memory_router.reason(question, providers, authorized, sources=order)
+    budget = max(0.0, min(memory_router.BUDGET, end - TAIL_SECONDS - time.monotonic()))
+    out = memory_router.reason(question, providers, authorized, sources=order, budget=budget)
     if canon:
         graph_canon_search.settle(out, note)
     if note.get("memory_links"):  # the answer says which part is missing
@@ -1911,7 +1952,7 @@ def _ask_sources(args, state):
     if natural and not out["facts"] and out["status"] == "DEGRADED" and set(out["skipped"].values()) == {"incomplete"}:
         out["status"] = "UNKNOWN"  # memory is always asked now; a source that answered with nothing is not an outage
     ident = _unheld_id(question, out["facts"]) if natural else None
-    left = memory_router.BUDGET - (time.monotonic() - began)
+    left = end - time.monotonic()
     # Drive is asked for the id itself; a caller without both rights sees no trace of the step
     if ident and left > 0 and authorized("drive", "before"):
         more = memory_router.reason(
@@ -1934,7 +1975,7 @@ def _ask_sources(args, state):
             if out["status"] == "OK":
                 out["status"] = "DEGRADED"
     if natural:
-        left = min(NEAR_SECONDS, memory_router.BUDGET - (time.monotonic() - began))
+        left = min(NEAR_SECONDS, end - time.monotonic())
         _on_topic(question, out, args, title, state.get("near"), left)
     seen = note.get("graph")
     if seen and out["skipped"].get("graph") == "unavailable":
@@ -1964,10 +2005,16 @@ def _ask_sources(args, state):
     if vague and not out["facts"]:
         return vague
     if natural and not out["facts"] and not any(args.get(k) for k in targets.values()):
-        owner = _owner_facts(question, args, state)
+        # a moment even at the very end: most questions are not about the owner and this returns at once
+        owner = _within(max(end, time.monotonic() + 0.1), lambda: _owner_facts(question, args, state))
+        if owner is memory_router._LATE:
+            owner, late["jim_context"] = [], "timeout"
         if owner:
             out.update(status="OK", facts=owner, used=[*out["used"], "jim_context"])
             planned = [*planned, "jim_context"]
+    if late:  # what did arrive stays, and the answer names what did not
+        out["skipped"].update(late)
+        out["status"] = "PARTIAL"
     if target and not target.get("ticket"):
         out["facts"] = _asked_first(question, target["entity"], out["facts"])
     out = _gate(out, state, args, natural)

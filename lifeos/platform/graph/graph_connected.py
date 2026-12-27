@@ -116,6 +116,10 @@ class Driver(gwr.Driver):
 # ---------------------------------------------------------------------------------------------- embeddings
 
 
+# The question vectors of one call, when the caller sets a dict: the rule pages and the memory check embed it once
+QUERIES = contextvars.ContextVar("graph_queries", default=None)
+
+
 class Embedder:
     """The local nomic-embed-text model. `version` is the digest Ollama reports for it, so a changed model is seen."""
 
@@ -142,6 +146,9 @@ class Embedder:
         return self._version
 
     def __call__(self, text, query=False):
+        held = QUERIES.get() if query else None
+        if held is not None and text in held:
+            return held[text]
         task = "search_query" if query else "search_document"  # the two prefixes the model was trained with
         reply = self._call("/v1/embeddings", {"model": MODEL, "input": f"{task}: {text}"})
         try:
@@ -150,6 +157,8 @@ class Embedder:
             raise gi.Unserved("EMBEDDING_BAD_REPLY") from None
         if len(vector) != DIMENSIONS:
             raise gi.Unserved("EMBEDDING_BAD_REPLY")
+        if held is not None:
+            held[text] = vector
         return vector
 
 
@@ -188,7 +197,7 @@ class Near:
                 found[n] = sum(a * b for a, b in zip(asked, said))
 
         if pairs and seconds > 0:
-            worker = threading.Thread(target=work, daemon=True)
+            worker = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
             worker.start()
             worker.join(seconds)
         done = dict(found)
