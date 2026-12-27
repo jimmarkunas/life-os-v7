@@ -62,6 +62,23 @@ _CLOSE = re.compile(r" ?- ?")  # the groups of a card number, however wide the g
 # In the header row of a table a title may say more ("Login password / notes"), or less ("Pass", "Code").
 _TITLE = re.compile(rf"\b(?:{_NAMES}|{_IDS})\b|^\W*(?:pass|codes?|combo|log ?ins?|credentials?)\W*$", re.I)
 _BARE_TITLE = re.compile(rf"^\W*(?:(?:log ?in|site|account|user|admin|e-?mail|wi-?fi) )?(?:{_NAMES}|{_IDS})\W*$", re.I)
+# In a row under the first, which can be a line above the real header: a title by its form ("Website password", "Password
+# (old)", "Pass"), and not a task ("Order door codes") or a result.
+_EARLY_TITLE = re.compile(
+    rf"^\W*(?!(?:re)?(?:set|new)\b|(?:add|order|change|update|get|find|buy|check|fix|rotate|remove|replace|create|make|ask|"
+    rf"send|move|test|store|delete|review|write|print|book|collect|scan|pay|apply|call|share|save|give|bring|pick|cut)\b)"
+    rf"(?:[\w&/'-]+ ){{0,2}}(?:{_NAMES}|{_IDS}|pass|codes?|combo|log ?ins?|credentials?)\W*"
+    rf"(?:$|[(/|,;:&+-]|(?:for|used|of|to|and|or|hints?|values?|numbers?|no|notes?)\b)",
+    re.I,
+)
+_BESIDE = re.compile(
+    r"^\W*(?:web ?)?(?:sites?|names?|users?(?: ?names?)?|log ?ins?|accounts?|e-?mails?|urls?|links?|notes?|services?|apps?|"
+    r"owners?|types?|portals?|systems?|address(?:es)?)\W*$",
+    re.I,
+)
+_RESULT = re.compile(
+    r"^\W*(?:pass(?:ed)?|fail(?:ed|s)?|open|done|ok|yes|no|to ?do|skip(?:ped)?|blocked|pending|n/?a)\W*$", re.I
+)
 _WORD_LIST = re.compile(r"\b(?:seed|recovery|backup|secret) (?:phrases?|words?|codes?|keys?)\b", re.I)
 _DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"), "-")
 _UNSEEN = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"))
@@ -120,8 +137,24 @@ def table(rows, tab):
     A row with a private value goes, and so does one with anything in a column whose title names a secret."""
     out, count, secret, header = [], 0, set(), False
     tab = "[left out]" if private_line(tab) else re.sub(r"[\[\]\s]+", " ", tab).strip()
-    for number, cells in rows:
-        cells = [" ".join(str(c).split()) for c in cells]
+    rows = [(number, [" ".join(str(c).split()) for c in cells]) for number, cells in rows]
+    seen = 0
+
+    def early(at, plain):
+        """The columns that a row near the top names as secret, when the row can be the header."""
+        found = set()
+        for n, cell in enumerate(plain):
+            others = [c for m, c in enumerate(plain) if m != n and c]
+            if not _EARLY_TITLE.match(cell) or not others or any(re.search(r"\d", c) for c in others):
+                continue
+            below = [cells[n] for _, cells in rows[at + 1 :] if n < len(cells) and cells[n]]
+            result = _RESULT.match(cell) and any(map(_RESULT.match, below))
+            if not result and (n or any(map(_BESIDE.match, others))):
+                found.add(n)
+        return found
+
+    for at, (number, cells) in enumerate(rows):
+        cells = list(cells)
         while cells and not cells[-1]:
             cells.pop()
         if not cells:
@@ -130,8 +163,14 @@ def table(rows, tab):
         first = not header and len(filled) > 1
         plain = [_plain(c) for c in cells]
         # In the header row a title may say more; anywhere else a cell may be the name of a task ("Reset the Wi-Fi password")
-        labels = {n for n, c in enumerate(plain) if (len(c) <= 60 and _LABEL.match(c)) or (first and _TITLE.search(c))}
-        if first and any(re.fullmatch(r"\W*fail(?:ed|s)?\W*", c, re.I) for c in cells):  # results: Pass beside Fail
+        titles = early(at, plain) if header and seen < 5 else set()
+        seen += 1
+        labels = titles | {
+            n for n, c in enumerate(plain) if (len(c) <= 60 and _LABEL.match(c)) or (first and _TITLE.search(c))
+        }
+        if (first or titles) and any(
+            re.fullmatch(r"\W*fail(?:ed|s)?\W*", c, re.I) for c in cells
+        ):  # results: Pass beside Fail
             labels = {n for n in labels if not re.fullmatch(r"\W*pass\W*", _plain(cells[n]), re.I)}
         hide = (
             any(n < len(cells) and cells[n] and n not in labels for n in secret)
@@ -141,7 +180,7 @@ def table(rows, tab):
         )
         # below the header only a bare name ("Password") is the title of a new table, and not when its value is beside it
         lone = len(filled) == 1
-        secret |= {n for n in labels if first or (_BARE_TITLE.match(plain[n]) and (n or lone))}
+        secret |= {n for n in labels if first or n in titles or (_BARE_TITLE.match(plain[n]) and (n or lone))}
         header = header or first
         count += hide
         out.append(f"[{tab}, {'header' if first else f'row {number}'}] " + (LEFT_OUT if hide else " | ".join(cells)))

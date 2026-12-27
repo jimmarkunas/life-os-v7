@@ -94,6 +94,8 @@ class DriveText(unittest.TestCase):
             "PIN 4471",
             "pass: 12ab",
             "Pass: 12 of 14x",
+            "pass: 4829/1377",
+            "pass: 48291377 fail",
             "IBAN GB82 WEST 1234 5698 7654 32",
             "GB82WEST12345698765432",
             "000-12-3456",
@@ -156,7 +158,7 @@ class DriveText(unittest.TestCase):
             for at in (1, 2, 7):
                 for column in (0, 1):
                     rows = [["Task", "Area", "State"]] + [[f"Paint kite {n}", "Shed", "open"] for n in range(30)]
-                    if column and task == "Password":
+                    if column and task in ("Pass", "Password"):
                         continue  # that is the title of a second table
                     rows[at][column] = task
                     self.assertLessEqual(D.workbook(xlsx({"A": rows}))[1], 1, (task, at, column))
@@ -164,6 +166,25 @@ class DriveText(unittest.TestCase):
             for top in ([["Updated", "May"]], [["Task", "State"], ["Paint", "open"], ["Cut", "done"]]):
                 text = D.workbook(xlsx({"A": [*top, ["Site", title], ["Mail", "plainword"]]}))[0]
                 self.assertNotIn("plainword", text)
+        banners = ([["Made-up logins", "updated Friday"]], [["Owner:", "Sam"]], [["Made-up", "x"], ["Updated", "2026"]])
+        titles = (
+            "Pass",
+            "Code",
+            "Login password / notes",
+            "Password (old)",
+            "Website password",
+            "Password for the portal",
+        )
+        for top in banners:
+            for title in titles:
+                for names, row in ((["Site", title], ["Mail", "plainword"]), ([title, "Site"], ["plainword", "Mail"])):
+                    text = D.workbook(xlsx({"A": [*top, names, row, row]}))[0]
+                    self.assertNotIn("plainword", text, (top, names))
+        for value in ("Pass", "Password reset", "Order door codes"):  # a value among results and tasks, not a title
+            rows = [["Check", "Result"], ["Kites", value]] + [
+                [f"Kite {n}", "Pass" if n % 2 else "open"] for n in range(28)
+            ]
+            self.assertLessEqual(D.workbook(xlsx({"A": rows}))[1], 1, value)
         long = "The password that is used for the made-up portal"
         self.assertNotIn("plainword", D.workbook(xlsx({"A": [["Site", long], ["Mail", "plainword"]]}))[0])
 

@@ -52,7 +52,7 @@ _SUBJECT = re.compile(
 # The part of the rule that needs a value, not only a word that names a secret (the Drive reader uses it alone).
 SECRET_VALUE = (
     # "Pass: 12 of 14" is a test result, not a password
-    r"\b(?!pass\s*[:=]\s*\d+\s*(?:(?:/|of|out of)\s*\d+(?![^\s,.;|)])|[,;|]?\s*fail(?:ed|s|ures?)?\b))"
+    r"\b(?!pass\s*[:=]\s*\d{1,3}\s*(?:(?:/|of|out of)\s*\d{1,3}(?![^\s,.;|)])|[,;|]?\s*fail(?:ed|s|ures?)?\b))"
     r"(?:pwd|pw|pass|pin|passcode)\s*(?:is|[:=#])\s*\S|\bpin\D{0,24}\d{4,8}\b"  # a short label with its value
     r"|\b\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
     r"|\b(?:(?:sk|pk|rk)[-_][A-Za-z0-9]|gh[opsu]_|github_pat_|xox[abprs]-|glpat-)[A-Za-z0-9_-]{8,}|(?-i:\b(?:AKIA|ASIA|AIza)[A-Za-z0-9_-]{12,})"
