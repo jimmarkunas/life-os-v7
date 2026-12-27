@@ -292,12 +292,24 @@ class Pages(unittest.TestCase):
     def test_nothing_is_thrown_away_but_a_poor_fit_is_said(self):
         found, note = self.said(self.search(), "what did the dentist say")
         self.assertTrue(found and note["weak"])
+        self.assertFalse(self.said(self.search(), "how many people fly a kite")[1].get("weak", False))
 
     def test_a_review_comes_with_the_decision_of_its_page(self):
         rows = [block("table", f"Kite {n} | people for launch {n} | Recommended: two") for n in range(4)]
         self.notion.edit(RULES, block("paragraph", "Approved by Jim: all rows, as written."), *rows)
         facts = self.search().ask("Is kite launch with two people allowed?", {})["facts"]
         self.assertEqual([f["stands"] for f in facts[:2]], ["review", "decision"])
+        self.assertEqual(
+            [
+                canon._stands("Launching", "Proposal", s)
+                for s in (
+                    "This plan is not yet approved by Jim.",
+                    "Jim never approved this proposal.",
+                    "Proposal, for Jim's decision.",
+                )
+            ],
+            ["review"] * 3,
+        )
         self.notion.edit(RULES, *rows, at="2026-12-03T10:00:00.000Z")
         self.assertTrue(self.said(self.search(), "Is kite launch with two people allowed?")[1]["undecided"])
 
@@ -306,8 +318,36 @@ class Pages(unittest.TestCase):
         for n in range(4):
             self.notion.nodes[str(n + 3) * 32] = [f"Tail {n}", ("page_id", ROOT)]
             self.notion.edit(str(n + 3) * 32, *(block("table", f"Launch tail {m} | blue") for m in range(3)))
-        facts = self.search().ask("kite launch people", {})["facts"]
-        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 5))
+        search = self.search()
+        read = search._rows
+        changed = [False]
+
+        def during_question(db, where, values):
+            rows = read(db, where, values)
+            if where == "id" and not changed[0]:
+                changed[0] = True
+                self.notion.edit(RULES, block("table", "Kite launch 99 | new version"))
+                search._read(RULES)
+            return rows
+
+        search._rows = during_question
+        facts = search.ask("kite launch people", {})["facts"]
+        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 3))
+        self.assertTrue(any("Kite launch 0 | people" in fact["value"] for fact in facts))
+
+        other = "9" * 32
+        self.notion.nodes[OUTSIDE] = ["Other root", None]
+        self.notion.nodes[other] = ["Outcome", ("page_id", OUTSIDE)]
+        self.notion.edit(other, block("paragraph", "Approved by Jim: Kite launch people are allowed."))
+        with mock.patch.object(canon, "ROOTS", (canon.mark(ROOT), canon.mark(OUTSIDE))):
+            search._rows = read
+            search.refresh()
+            with search._open() as db:
+                rows = search._rows(db, "page", [RULES, other])
+                near = [ident for ident, row in rows.items() if row[0] == RULES]
+                self.assertEqual(
+                    search._elsewhere(db, "Kite launch people decision", "Launching", near, lambda _i: 0.9), {}
+                )
 
     def test_a_replaced_passage_is_marked_and_comes_after_what_replaces_it(self):
         old = "Dec 1, 2026 | A kite launch needs three people"
@@ -318,6 +358,16 @@ class Pages(unittest.TestCase):
         self.assertEqual((found[0][0], found[-1]), (new, (old, "replaced")))
         note = 'History: "needs three people" below lost to the decision of Dec 2: two are enough.'
         self.assertTrue(canon._replaces(note, old))
+        self.assertEqual(
+            (
+                canon._replaces('Replace the old line with: "needs three people".', old),
+                canon._replaces('Do not replace "needs three people".', old),
+                canon._replaces(
+                    "Dec 2, 2026 | This replaces the 1:50 PM placement.", "Dec 2, 2026 | The 11:50 PM placement"
+                ),
+            ),
+            (False, False, False),
+        )
         self.assertFalse(canon._replaces(note, 'The rule "needs three people" is quoted here.'))
 
     def test_three_texts_that_cannot_be_measured_do_not_stop_the_others(self):

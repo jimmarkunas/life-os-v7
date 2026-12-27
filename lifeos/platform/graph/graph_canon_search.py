@@ -114,9 +114,23 @@ _DAY = re.compile(
 
 def _stands(title, heading, text):
     """ "decision", "review" (a proposal or a question still open) or "": what a passage is, by its own words."""
-    if not _UNDECIDED.search(heading) and (_DECIDED.search(f"{heading}\n{text}") or _DECISIONS.search(heading)):
+    words = f"{heading}\n{text}"
+    review = _REVIEW.search(f"{title} {words}")
+    decided = _DECIDED.search(words) or _DECISIONS.search(heading)
+    negated = re.search(
+        r"\b(?:not|never|without)\b(?:\s+\w+){0,3}\s+\b(?:approved|decided|rejected|chosen|settled|accepted|confirmed)\b",
+        words,
+        re.I,
+    )
+    if _UNDECIDED.search(heading):
+        return "review"
+    if negated and review:
+        return "review"
+    if review and decided:
+        return ""
+    if decided:
         return "decision"
-    return "review" if _REVIEW.search(f"{title} {heading} {text}") else ""
+    return "review" if review else ""
 
 
 def _when(day):
@@ -131,9 +145,28 @@ def _when(day):
 def _replaces(new, old):
     """Whether a passage says that it replaces another of its page and names it: by some of its words or by its time. One
     that only quotes those words itself is not meant."""
-    named = [n for said in _REPLACES.findall(new) for n in _NAMES.findall(" ".join(said))]
-    says = lambda q: len(q.split()) > 2 and re.search(rf'(?<!["\u201c]){re.escape(q.strip(" ."))}', old, re.I)
-    return any(says(q) if q else at in old[:30] for q, at in named)
+
+    def says(q):
+        return len(q.split()) > 2 and re.search(rf'(?<!["\u201c]){re.escape(q.strip(" ."))}', old, re.I)
+
+    new_day, old_day = _DAY.match(new), _DAY.match(old)
+    for match in _REPLACES.finditer(new):
+        if re.search(r"\b(?:not|never|without)\b(?:\s+\w+){0,2}\s*$", new[: match.start()], re.I):
+            continue
+        passage = match.group(0)
+        if re.match(r"\breplac(?:e|es|ing)\b", passage, re.I):
+            passage = re.split(r"\bwith\b", passage, maxsplit=1, flags=re.I)[0]
+        for quoted, at in _NAMES.findall(passage):
+            if quoted and says(quoted):
+                return True
+            if at:
+                if bool(new_day) != bool(old_day):
+                    continue
+                if new_day and _when(new_day[1])[:3] != _when(old_day[1])[:3]:
+                    continue
+                if re.search(rf"(?<!\d){re.escape(at)}(?!\d)", old[:30], re.I):
+                    return True
+    return False
 
 
 def mark(ident):
@@ -617,8 +650,30 @@ class CanonSearch:
         find = "SELECT rowid FROM words WHERE words MATCH ? ORDER BY bm25(words, 2, 2, 1) LIMIT 100"
         worded = [i for (i,) in db.execute(find, (f"({words}) AND ({_IN_WORDS})",))] if words else []
         rows = self._rows(db, "id", list({*near, *worded}))
+        anchor = next((i for i in near if i in rows and rows[i][1] == title), None)
+        if anchor is None or self._order(db, rows[anchor][0]) is None:
+            return {}
+
+        def family(page):
+            found = {page}
+            for _ in range(40):
+                node = db.execute("SELECT parent FROM node WHERE id = ?", (page,)).fetchone()
+                kind, _, parent = node[0].partition(":") if node else ("", "", "")
+                if kind != "page_id" or mark(parent) in ROOTS:
+                    break
+                found.add(parent)
+                page = parent
+            return found
+
+        anchor_page, relatives = rows[anchor][0], family(rows[anchor][0])
         good = {  # how close it is costs least to ask, so that comes first
-            i for i, row in rows.items() if row[1] != title and close(i) >= CLOSE and _stands(*row[1:4]) == "decision"
+            i
+            for i, row in rows.items()
+            if row[1] != title
+            and self._order(db, row[0]) is not None
+            and (row[0] in relatives or anchor_page in family(row[0]) or relatives.intersection(family(row[0])))
+            and close(i) >= CLOSE
+            and _stands(*row[1:4]) == "decision"
         }
         best = self._merge([i for i in near if i in good], [i for i in worded if i in good])[:1]
         return {i: rows[i] for i in best}
@@ -686,9 +741,13 @@ class CanonSearch:
         return order, past
 
     def _answer(self, db, question, note):
+        db.execute("BEGIN")  # keep both passage reads on the same SQLite snapshot while a refresh runs beside us
         near, close, asked = self._by_meaning(question)
         worded, said = self._by_words(db, question)
-        measure = lambda i: _close(asked, self._vectors[i][1]) if asked and i in self._vectors else 0.0
+
+        def measure(ident):
+            return _close(asked, self._vectors[ident][1]) if asked and ident in self._vectors else 0.0
+
         ranked = self._merge(near or [], worded)
         rows, shown, pages = self._rows(db, "id", ranked), [], {}
         for ident in ranked:
@@ -698,7 +757,9 @@ class CanonSearch:
                 shown.append(ident)
         facts, stands, past = [], {}, {}
         if shown:
-            rows = self._rows(db, "page", list(pages))
+            # A refresh may replace passage ids between these reads. Keep the rows that chose `shown`;
+            # the second read can add the new passages, but cannot invalidate or relabel this answer.
+            rows = {**self._rows(db, "page", list(pages)), **rows}
             shown, stands = self._complete(db, question, shown, rows, near or [], measure, note)
             shown, past = self._in_order(shown, rows)
         for ident in shown:
@@ -720,8 +781,26 @@ class CanonSearch:
             )
         if not self.whole or (near is not None and not self._vectors):
             note["canon"] = "loading"
-        if facts and near is not None and (close < CLOSE or (said < SAID and close < SURE)):
-            note["weak"] = True
+        if facts:
+            words = self._words(question)
+            every = db.execute("SELECT count(*) FROM passage").fetchone()[0]
+            coverage = dict.fromkeys(shown, 0.0)
+            total = 0.0
+            for word in words:
+                found = [
+                    ident for (ident,) in db.execute("SELECT rowid FROM words WHERE words MATCH ?", (f'"{word}"',))
+                ]
+                weight = math.log((every + 1) / (len(found) + 0.5))
+                total += weight
+                for ident in shown:
+                    if ident in found:
+                        coverage[ident] += weight
+            coverage = {i: value / total for i, value in coverage.items()} if total else coverage
+            weak = not any(measure(i) >= SURE or (measure(i) >= CLOSE and coverage[i] >= SAID) for i in shown)
+            if weak:
+                note["weak"] = True
+            else:
+                note.pop("weak", None)
         cited = len({rows[i][0] for i in shown})
         return {"facts": facts, "freshness": "fresh", "revision": {"source": "notion", "pages": cited}}
 
