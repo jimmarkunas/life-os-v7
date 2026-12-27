@@ -241,6 +241,8 @@ class RulePages(unittest.TestCase):
             "Tails (old)",
             "Archive",
             "Change log",
+            "Old rules | 2025",
+            "What we replaced",
         ):
             self.assertNotIn("red", self.cut(block("heading_2", title), gone), title)
             self.assertNotIn("red", self.cut(block("toggle", title, "Tails are red.")), title)

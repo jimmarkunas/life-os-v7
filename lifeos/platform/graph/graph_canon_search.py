@@ -38,7 +38,7 @@ _ID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{
 _WAS = r"superseded|retired|deprecated|archived|obsolete|outdated|replaced"
 _OLD = re.compile(
     r"\b(?:history|historical|change ?log)\b"
-    rf"|^(?!\W*(?:how|when|if|what|who|where) ).*\b(?:{_WAS})\b"
+    rf"|^(?!\W*(?:how|when|if|who|where|what happens|what to do) ).*\b(?:{_WAS})\b"
     r"|(?:^|[(\[:\u2013\u2014]|\s-\s)[\W\d]*(?:(?:the|our|all) )?"
     rf"(?:(?:old|previous|former|{_WAS})\b|archives?\W*$)",
     re.I,
@@ -77,9 +77,7 @@ def _open(block):
     below it, the rest is left out."""
     lines, out = block["lines"], []
     table = {n: at for at, (first, end) in enumerate(block.get("tables") or (), 1) for n in range(first, end)}
-    title = lambda n, x: (
-        n not in table and " | " not in x and len(x) <= 80 and x.rstrip()[-1:] != "." and _OLD.search(x)
-    )
+    title = lambda n, x: n not in table and len(x) <= 80 and x.rstrip()[-1:] != "." and _OLD.search(x)
     end = next((n for n, x in enumerate(lines[:-1]) if title(n, x)), len(lines))
     first = str(block["type"]).startswith("heading_")  # its own title is not part of what it shows
     for at, run in itertools.groupby(range(first, end), lambda n: table.get(n, " | " in lines[n] and "row")):
