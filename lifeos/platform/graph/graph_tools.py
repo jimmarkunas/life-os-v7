@@ -1381,7 +1381,8 @@ def _gate(out, state, args, remember):
     # a memory that answers this question is given again, however often it was shown: every near one, and the first
     said = [i for i in items if remember and i["fact"]["source"] == "honcho"]
     again = {context_gate.item_key(i) for i in said if i is said[0] or (i["fact"].get("_near") or 0) >= RELATED}
-    again |= {context_gate.item_key(i) for i in items if i["fact"]["source"] == "drive"}  # read for this very question
+    # read for this very question: a file and a rule page
+    again |= {context_gate.item_key(i) for i in items if i["fact"]["source"] in ("drive", "notion")}
     got = context_gate.gate(items, shown=shown - again, limit=len(items))
     new = [i["fact"] for i in got["items"]]
     status = next(
@@ -1862,10 +1863,11 @@ def _ask_sources(args, state):
                 return vague
         title = (target or {}).pop("_title", None)  # a ticket the question did not name, only its words
         args = {**args, **(target or {})}
-    canon_search_question = graph_canon_search.untargeted(natural, target, vague)
+    # the rule pages answer a question that names no person, company or ticket (one guessed from its words is not named)
+    canon = state.get("canon_search") if natural and (title or not target) else None
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
     wanted = {s for s in memory_router.plan(question, named=not natural) if s != "jira" or args.get("ticket")}
-    wanted = graph_canon_search.include_notion(wanted, natural, target, vague)
+    wanted |= {"notion"} if canon else set()
     wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
     wanted.update(s for s, key in targets.items() if args.get(key))
     planned = (
@@ -1878,12 +1880,14 @@ def _ask_sources(args, state):
         for s in planned
         if s in ("honcho", "drive")
         or args.get(targets[s])
-        or (s == "notion" and canon_search_question and state.get("canon_search"))
+        or (s == "notion" and canon)
         or (s == "graph" and args.get("check"))
     ]
     note = {}
     args = {**args, "_note": note, "_find": None}  # `_find` is set only below, never by a caller
-    providers = graph_canon_search.provider_map(order, canon_search_question, question, state, args, now, note, _asked)
+    providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
+    if canon:
+        providers["notion"] = lambda q: canon.ask(q, note)
     on_demand = _graph_reads_canonical(args, state)
 
     def authorized(source, _phase):
@@ -1896,23 +1900,9 @@ def _ask_sources(args, state):
             source != "graph" or not on_demand or _canonical_routes_allowed(args, state)
         )  # before any read or cache, and again after
 
-    note["permitted"] = lambda: authorized("notion", "before")
     out = memory_router.reason(question, providers, authorized, sources=order)
-    if note.get("canon_warm") and out["skipped"].get("notion") != "denied":
-        state["canon_search"].start_warm(lambda: authorized("notion", "before"))
-    if note.get("canon_loading"):
-        out["status"] = "PARTIAL"
-        out["skipped"]["notion"] = "loading"
-        out["notice"] = "Canonical rule pages are still loading; this answer may be incomplete."
-    if note.get("canon_partial"):
-        out["status"], out["skipped"]["notion"] = "PARTIAL", "could_not_be_read"
-    out = graph_canon_search.canonical_memory_wins(out, note.get("canon_text", []))
-    if note.get("canon_no_match") and not out["facts"]:
-        if note.get("canon_partial"):
-            out["status"] = "PARTIAL"
-            out["notice"] = "Some canonical pages could not be read; this no-match is inconclusive."
-        else:
-            out["status"] = "UNKNOWN"
+    if canon:
+        graph_canon_search.settle(out, note)
     if note.get("memory_links"):  # the answer says which part is missing
         out["skipped"]["memory_links"] = note["memory_links"]
         out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]
@@ -1981,6 +1971,8 @@ def _ask_sources(args, state):
     if target and not target.get("ticket"):
         out["facts"] = _asked_first(question, target["entity"], out["facts"])
     out = _gate(out, state, args, natural)
+    if canon:
+        out["conflicts"] = [*out["conflicts"], *graph_canon_search.conflicts(out["facts"])]
     if note.get("unreadable") and authorized("drive", "after"):  # names only while the Drive right still stands
         out.update(unreadable_files=note["unreadable"], untrusted_text=True)
         if "drive" not in out["used"]:  # the hit that may hold the answer is one that was not opened
@@ -1996,7 +1988,7 @@ def _ask_sources(args, state):
         **out,
         **skill,
         **offered,
-        **({"untrusted_text": True} if "drive" in out["used"] else {}),
+        **({"untrusted_text": True} if "drive" in out["used"] or (canon and "notion" in out["used"]) else {}),
         "plan": planned,
         "fetched_at": ct_stamp.stamp(now),
     }
@@ -2290,9 +2282,7 @@ def wire(environ, state):
     lookup = {"fetchers": {}}
     source_lookup.wire(environ, lookup)
     state["lookup"] = lambda target: source_lookup.read_source(target, lookup["fetchers"], datetime.now(timezone.utc))
-    state["canon_search"] = graph_canon_search.wire(environ, lookup["fetchers"].get("notion"))
-    if (environ.get("NOTION_READONLY_TOKEN") or "").strip():
-        state["canon_search"].start_warm(wait_for_permission=True)
+    state["canon_search"] = graph_canon_search.wire(environ)  # it starts to load now, in a thread of its own
     from lifeos.platform import memory_honcho  # noqa: PLC0415  (only the recall path, with the service's own client)
 
     honcho = memory_honcho.client_from_env(environ)
