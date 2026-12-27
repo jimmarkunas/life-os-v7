@@ -29,7 +29,8 @@ def quiet(plan, stages, **kwargs):
 class Tick(unittest.TestCase):
     def ran(self, steps, budget=2100, quick=False, caps=None, parallel=4):
         """One tick over `steps` [name, budget, options, what its stage does]: each outcome, the --limit each stage got,
-        the alarms set. A stage takes the seconds it is told, `meet`s another at work, or stays `busy` until stopped."""
+        the alarms set. A stage takes the seconds it is told, `meet`s another at work, looks for one
+        in vain when `alone`, or stays `busy` until stopped."""
         clock, given, armed, both = [0.0], [], [], threading.Barrier(2)
 
         def stage(name, does):
@@ -38,9 +39,9 @@ class Tick(unittest.TestCase):
                     while True:
                         time.sleep(0.001)
                 given.append([name, limit])
-                if does == "meet":
+                if does in ("meet", "alone"):
                     try:
-                        both.wait(0.1)
+                        both.wait(5 if does == "meet" else 0.1)
                     except threading.BrokenBarrierError:
                         return 1
                 clock[0] += does if isinstance(does, (int, float)) else 0

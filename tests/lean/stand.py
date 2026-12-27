@@ -4,12 +4,14 @@ clock. Each records what it was asked, so a test checks what the feature did, no
 
 import copy
 import json
+import sqlite3
 import urllib.error
 import urllib.request
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime, timezone
 from unittest import mock
 
+from lifeos.jobs import store as jobs_store
 from lifeos.platform.http import Fetched
 from lifeos.platform.notion.notion_client import NotionError
 from tests.fakes.gmail import FakeGmail
@@ -286,9 +288,18 @@ class Db(JobsDB):
     `dates=True` a datetime that sqlite gives back as text (MAX of a DATETIME) comes back a datetime.
     """
 
+    built = []
+
     def __init__(self, path=":memory:", dates=False):
         self.dates, self.jobs = dates, 0  # set first: the base class builds the schema through cursor()
-        super().__init__(path)
+        empty = {"SCHEMA": (), "COLUMNS": ()} if Db.built and path == ":memory:" else {}
+        with mock.patch.multiple(jobs_store, **empty) if empty else nullcontext():
+            super().__init__(path)
+        if empty:
+            Db.built[0].backup(self.raw)  # the schema is built once a run, then copied
+        elif path == ":memory:":
+            Db.built.append(sqlite3.connect(":memory:"))
+            self.raw.backup(Db.built[0])
         self.raw.create_function("TIMESTAMPDIFF", 3, self._hours)
 
     @staticmethod
