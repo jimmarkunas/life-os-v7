@@ -9,7 +9,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from lifeos.jobs import alerts as jobs_alerts, alertstate, daily, store
+from lifeos.jobs import alerts as jobs_alerts
+from lifeos.jobs import alertstate, daily, store
 from tests.lean import Db, example, rows
 
 NOW, TRACE = dt.datetime(2026, 10, 25, 12, 0), example("alerts")

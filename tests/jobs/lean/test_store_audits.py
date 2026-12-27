@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from lifeos.jobs import safety, security_audit as audit, store
+from lifeos.jobs import safety, store
+from lifeos.jobs import security_audit as audit
 from lifeos.platform.gate import authorization_gate
 from tests.lean import Rows, example, rows
 

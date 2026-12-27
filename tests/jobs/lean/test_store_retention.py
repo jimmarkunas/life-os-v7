@@ -6,7 +6,8 @@ import json
 import unittest
 from unittest import mock
 
-from lifeos.jobs import audit, guard, hiring_pipeline as hp, identity, intake, repost, retention, store, tombstone
+from lifeos.jobs import audit, guard, identity, intake, repost, retention, store, tombstone
+from lifeos.jobs import hiring_pipeline as hp
 from lifeos.platform.notion.notion_adapter import NotionError
 from tests.kit.notion import LANE_OPTIONS
 from tests.lean import Db, Ledger, Notion, example, make, props, rows
@@ -82,6 +83,12 @@ class Leaving(unittest.TestCase):
         tombstone.write(self.db.cursor(), key, fuzzy, day(retired))
         new = intake.add_job(self.db.cursor(), job, NOW)[1]
         return [new, len(self.db.rows("v7_tombstones")), [r["location_text"] for r in self.db.rows("v7_jobs")]]
+
+    def test_the_database_is_purged_before_notion_so_a_notion_failure_cannot_keep_old_rows(self):
+        self.db.job(first_seen=NOW - dt.timedelta(days=366))
+        with mock.patch.object(self.notion, "before", mock.Mock(side_effect=OSError("down"))):
+            self.assertRaises(OSError, retention.run, True, ENV, NOW, force=True)
+        self.assertEqual(self.db.rows("v7_jobs"), [])
 
     def aged(self, days, **cols):
         """What the database purge leaves of one job first seen `days` ago: its row and its description."""
@@ -162,6 +169,15 @@ class Leaving(unittest.TestCase):
             self.notion.page(row_id, source="ledger", **stage)
         self.assertEqual([o.page_id for o in hp.from_ledger(self.notion)], ["r1", "r2"])
         self.assertEqual(hp.snapshot(Notion(), "root"), ([], "unreadable"))  # reported, never raised
+
+    def test_a_page_already_in_the_trash_counts_as_trashed_and_the_row_is_cleared(self):
+        self.published("https://careers.example.com/jobs/1", fit={"admission": "EXCLUDE"})
+        self.notion.pages[self.notion.page("p1", **props(**UNTOUCHED))]["in_trash"] = True
+        self.notion.fail = {"/pages/p1": "NOTION_HTTP_400"}  # a trashed page refuses every write
+        counts = audit.run(100, True, environ={"V7_FIT_GATE": "true"})
+        self.assertEqual((counts["trash_errors"], counts.get("already_trashed"), counts["excluded_cleared"]), (0, 1, 1))
+        row = self.db.rows("v7_jobs")[0]
+        self.assertEqual((row["status"], row["notion_page_id"]), ("EXCLUDED_FIT", None))
 
     def test_an_aggregator_page_at_an_ats_vacancys_place_goes_whichever_came_first(self):
         pages = [(n, "PUBLISHED", url, f"p{n}", None, *TITLE.values()) for n, url in ((1, LINKEDIN), (2, WORKDAY))]

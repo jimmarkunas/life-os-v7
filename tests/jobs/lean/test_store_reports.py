@@ -10,7 +10,8 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from lifeos.jobs import backlog, exclusions as ex, explain, funnel, review
+from lifeos.jobs import backlog, explain, funnel, review
+from lifeos.jobs import exclusions as ex
 from lifeos.platform.notion import full_width
 from tests.lean import Db, Ledger, Rows, example, make, no_sleep, rows
 

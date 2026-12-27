@@ -6,7 +6,7 @@ import unittest
 from datetime import date
 from unittest import mock
 
-from lifeos.jobs.fit import semantic
+from lifeos.jobs.fit import judge, semantic
 from lifeos.jobs.fit import profile_sync as ps
 from lifeos.jobs.fit.profile import Profile, ProfileError, load
 from lifeos.jobs.fit.score import evaluate
@@ -63,6 +63,26 @@ def vault(row, broken=False):
     v = mock.Mock(row=row, read=lambda: v.row)
     v.write.side_effect = lambda b: broken or setattr(v, "row", (ps.content_hash(b), json.loads(json.dumps(b))))
     return v
+
+
+class Judge(unittest.TestCase):
+    def test_only_a_safe_and_substantive_request_is_sent(self):
+        def check(case, sent, summary=150, required=150, title="Delivery Lead", clause="", head="Requirements"):
+            text = f"{'s' * summary}\n{head}\n{'r' * required}\n{clause}"
+            got = judge.request(title, text, {}, "Chicago, IL")
+            want = {"title": title, "description": f"{'s' * summary}\n{'r' * required}", "profile": {}}
+            self.assertEqual(got, want if sent else None)
+
+        table = [
+            ("300 characters, half of them role evidence", True),
+            ("299", False, 149),
+            ("less than half", False, 151, 149),
+        ]
+        table += [("no heading", False, 150, 150, "Delivery Lead", "", "Reqs"), ("no title", False, 150, 150, "")]
+        for clause in ("Pay is a salary of note", "Travel to Chicago often", "Email us at the desk"):
+            table += [(f"left out: {clause}", True, 150, 150, "Delivery Lead", clause)]
+        table += [(f"title {t}", False, 150, 150, t) for t in ("Remote", "Lead, call me", "Lead London")]
+        rows(self, table, check)  # fmt: skip
 
 
 class ProfileSync(unittest.TestCase):

@@ -10,7 +10,8 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 from lifeos import run
-from lifeos.jobs import alerts as jobs_alerts, hold, holds, store
+from lifeos.jobs import alerts as jobs_alerts
+from lifeos.jobs import hold, holds, store
 from lifeos.platform import limits
 from tests.lean import Db, clock, example, rows
 
