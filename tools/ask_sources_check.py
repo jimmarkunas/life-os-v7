@@ -49,8 +49,9 @@ def score(rows):
 
 
 def ask(state, row):
+    state["shown"] = {}  # every question is a first one; the rest of the state stays, as in the service
     began = time.monotonic()
-    out = graph_tools.run("ask_sources", {"question": row["question"], "_client": CALLER}, {**state, "shown": {}})
+    out = graph_tools.run("ask_sources", {"question": row["question"], "_client": CALLER}, state)
     facts = [{k: f.get(k) for k in ("source", "title", "heading", "value")} for f in out["facts"]]
     seconds = round(time.monotonic() - began, 2)
     return {
