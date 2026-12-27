@@ -1,38 +1,40 @@
-"""The current rule pages in Notion, searched by meaning for a question that names no target.
+"""The current LIFE OS, jobs and career, and Bytalos pages in Notion, searched by words and by meaning.
 
-The pages are one fixed list, by mark. A new page enters only by adding its mark here: nothing is guessed from a title.
-Text and vectors live in memory alone and never in a log. The first load runs in its own thread when the service starts;
-a page is read again only when its edit time changed."""
+The pages are everything below a few approved root pages, by mark, so a new page comes in by itself and nothing is guessed
+from a title. What is cut from them is kept in one file in the service's own state folder and is never in a log. A thread
+of the service reads what changed and measures it, never while a question waits; a question only reads the file."""
 
+import concurrent.futures
 import contextlib
 import hashlib
+import heapq
 import itertools
-import json
 import math
+import os
 import re
+import sqlite3
 import textwrap
 import threading
 import time
-from array import array
-from datetime import datetime
-from operator import mul
 
-from lifeos.platform import canon_pages, drive_text, memory_honcho, source_lookup
+from lifeos.platform import drive_text, memory_honcho, source_lookup
 from lifeos.platform.graph import graph_connected
-from lifeos.platform.notion.notion_adapter import NotionError
+from lifeos.platform.graph.graph_workspace_exclude import TGP
+from lifeos.platform.notion import notion_pages
+from lifeos.platform.notion.notion_adapter import Client, NotionError
 
-# The start of a sha256 of each page's id: this repository is public, so it holds no title and no id. 26 pages.
-PAGES = frozenset(
-    """
-    a0ee4048b046addb 6490d316ed1d75b9 6206b668cd51d87a fc0baaae3912ee82 6227cc97bad71be3
-    156e4fdc50757848 0179177d0b7c8cbe 2fa3fe17d42b274f 9324b76bdcac0568 118785f4c9b846e6
-    9d76abc526de5c34 efb9f72d60e27059 b59036f381e92ac1 e49853b476c492b2 9ada973f71ef0509
-    ab5f1c58a0429d73 29a7c48ab6bcd172 6fb3bbe470ebb4a8 4e0487b50b71e1bb da09aa68a0931c14
-    9544197bc945fe0a b28d2d4061162204 d3ea78a485e40bd1 bca0f127e8b4df47 236df6fd95d7864a
-    aa3fdf4150054962
-    """.split()
+# The approved root pages: the start of a sha256 of each id, as this repository is public. In this order: product and
+# development, infrastructure, assistant configuration, goals, the Bytalos plan, the application protocol, career. The page above
+# them is no root: health, money, tokens and client notes hang there too.
+ROOTS = (
+    "ea9c199fb5ea9986",
+    "4edeae72df22ed16",
+    "85f249811c8c4674",
+    "e0a36c81376e94a0",
+    "04fbc9a7ab285e73",
+    "156e4fdc50757848",
+    "3653666ff1f2b770",
 )
-_ID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}")
 # A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays; what
 # happens "when a page is replaced" is a current rule.
 _WAS = r"superseded|retired|deprecated|archived|obsolete|outdated|replaced"
@@ -43,32 +45,32 @@ _OLD = re.compile(
     rf"(?:(?:old|previous|former|{_WAS})\b|archives?\W*$)",
     re.I,
 )
+# It may also begin or end with "Archive" or call its pages old, unless it asks or explains something.
+_OLD_PAGE = re.compile(
+    r"^(?!\W*(?:how|when|if|who|where|why|what)\b)(?:"
+    r"\W*(?:(?:the|our|all) )?archives?\b(?! (?:(?:rule|policy|process|procedure)s?|an?|the|this|your)\b)|.*\barchives?\W*(?:(?:19|20)\d\d\W*)?$)"
+    r"|\bold (?:page|version|cop(?:y|ie)|note|draft|doc|document|file|plan|stuff)s?\b",
+    re.I,
+)
+
+
+def _old(title):
+    return bool(_OLD.search(title) or _OLD_PAGE.search(title))
+
+
 _NOT_TEXT = ("code", "child_page", "child_database")
-SIZE, BEST, CHECK_SECONDS = 600, 2, 60
-# Measured with nomic-embed-text, the best passage for each made-up question over this repository's public rule files:
-# related 0.65 to 0.76, unrelated 0.43 to 0.60. It is higher than a memory's limit, as the best of many is high by chance.
-CLOSE = 0.63
+SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
+SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
+POLL_SECONDS, LIST_SECONDS = 300, 3600  # what changed lately; every page, which also shows what moved or is gone
+RULES = "3"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
+# Below both of these nothing fits well, and the answer says so; it never takes a passage away. Measured with
+# nomic-embed-text over this repository's public rule files: the best passage for a related made-up question scored 0.65
+# to 0.76, for an unrelated one 0.43 to 0.60.
+CLOSE, SAID = 0.63, 0.5
 
 
-def marked(text):
-    """The ids in a text whose mark is on the list."""
-    ids = dict.fromkeys(ident.replace("-", "") for ident in _ID.findall(text))
-    return [ident for ident in ids if hashlib.sha256(ident.encode()).hexdigest()[:16] in PAGES]
-
-
-class Passage:
-    def __init__(self, page_id, title, edited, heading, text):
-        self.page_id, self.title, self.edited, self.heading, self.text = page_id, title, edited, heading, text
-        self.words = memory_honcho._words(f"{heading} {text}")
-        self.vector = None
-
-    def fact(self, uncertain):
-        subject = " — ".join(x for x in (self.title, self.heading) if x)
-        return {
-            "subject": f"{subject}: {self.text[:40]}",  # two passages under one heading are two facts
-            "value": self.text,
-            **({"uncertain": "found by its words only, not by its meaning"} if uncertain else {}),
-        }
+def mark(ident):
+    return hashlib.sha256(ident.replace("-", "").encode()).hexdigest()[:16]
 
 
 def _open(block):
@@ -77,7 +79,7 @@ def _open(block):
     below it, the rest is left out."""
     lines, out = block["lines"], []
     table = {n: at for at, (first, end) in enumerate(block.get("tables") or (), 1) for n in range(first, end)}
-    title = lambda n, x: n not in table and len(x) <= 80 and x.rstrip()[-1:] != "." and _OLD.search(x)
+    title = lambda n, x: n not in table and len(x) <= 80 and x.rstrip()[-1:] != "." and _old(x)
     end = next((n for n, x in enumerate(lines[:-1]) if title(n, x)), len(lines))
     first = str(block["type"]).startswith("heading_")  # its own title is not part of what it shows
     for at, run in itertools.groupby(range(first, end), lambda n: table.get(n, " | " in lines[n] and "row")):
@@ -90,7 +92,7 @@ def _open(block):
     return out
 
 
-def passages(page_id, page):
+def passages(page):
     """The page in pieces of at most SIZE characters with their heading, a table row by itself. A section or toggle whose
     own title says it is old is left out with all below it, and so is every private line, before anything is cut."""
     out, heading, body, old = [], "", [], None
@@ -121,192 +123,442 @@ def passages(page_id, page):
             flush()
             level, heading = int(kind[-1]), " ".join(lines[0].split())
             if old is None or level <= old:
-                old = level if _OLD.search(heading) else None
+                old = level if _old(heading) else None
         if old is None:
             body += [x for x in _open(block) if not x.startswith(("[child_", "```"))]
     flush()
-    edited = page["modified"].isoformat()
-    return [Passage(page_id, str(page.get("title") or ""), edited, top, text) for top, text in out]
+    return [(top, text) for top, text in out if not TGP.search(f"{top} {text}")]
+
+
+_TABLES = """
+CREATE TABLE IF NOT EXISTS about (name TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS node (id TEXT PRIMARY KEY, kind TEXT, parent TEXT, out INTEGER, edited TEXT);
+CREATE TABLE IF NOT EXISTS page (id TEXT PRIMARY KEY, edited TEXT, final INTEGER);
+CREATE TABLE IF NOT EXISTS passage (id INTEGER PRIMARY KEY, page TEXT, vector BLOB);
+CREATE INDEX IF NOT EXISTS passage_page ON passage (page);
+CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (title, heading, text, tokenize = 'porter unicode61');
+"""
+_PATHS = {"page_id": "pages", "data_source_id": "data_sources", "database_id": "databases", "block_id": "blocks"}
+
+
+def small(vector):
+    """A vector as one byte per number, 128 being zero."""
+    most = max(map(abs, vector)) or 1.0
+    return bytes(round(x * 127 / most) + 128 for x in vector)
+
+
+def _known(vector):
+    """(the bytes, their sum, their length as a vector): what a comparison needs."""
+    total = sum(vector)
+    return vector, total, math.sqrt(math.sumprod(vector, vector) - 256 * total + 16384 * len(vector)) or 1.0
+
+
+def _held(page, vector):
+    return page, _known(vector), _known(vector[:SHORT])
+
+
+def _close(a, b):
+    return (math.sumprod(a[0], b[0]) - 128 * (a[1] + b[1]) + 16384 * len(a[0])) / (a[2] * b[2])
+
+
+def _shown(props):
+    """The filled fields of a table row in one line: "Status: Applied | Company: ..."."""
+    row = source_lookup._row({"properties": props})
+    found = ((k.split(":")[1] if k.startswith("date:") else k, v) for k, v in row.items() if v)
+    return " | ".join(f"{k}: {', '.join(map(str, v)) if isinstance(v, list) else v}" for k, v in found)
+
+
+def _node(item, kind):
+    """(kind, parent, whether its title leaves it out, edited) of a page, data source, database or block as Notion gives
+    it. The title, which the link holds too, is not kept: most of what the login can see is outside the approved roots."""
+    parent = (item.get("database_parent") if kind == "data_source_id" else item.get("parent")) or {}
+    above = parent.get(parent.get("type"))
+    above = f"{parent['type']}:{above.replace('-', '')}" if isinstance(above, str) else ""
+    if kind == "page_id":
+        rich = next((p["title"] for p in (item.get("properties") or {}).values() if "title" in p), [])
+    elif kind == "block_id":
+        name = str(item.get("type"))
+        rich = (item.get(name) or {}).get("rich_text") if name == "toggle" or name.startswith("heading_") else []
+    else:
+        rich = item.get("title")
+    title = source_lookup._plain(rich) if isinstance(rich, list) else ""
+    out = _old(title) or bool(TGP.search(title))
+    return kind, above, int(out), item.get("last_edited_time")
 
 
 class CanonSearch:
-    def __init__(self, environ, embed=None):
-        self._environ = environ
+    def __init__(self, client, path, embed=None):
+        self._client, self._path = client, path
         self._embed = embed or graph_connected.Embedder(timeout=2)  # for a question, which cannot wait
-        self._embed_page = embed or graph_connected.Embedder(timeout=20)
-        self._client = None
-        self._pages = {}  # id -> (when edited, its passages, the marked ids it names, whether that is final)
-        self._ids, self._missing = [], len(PAGES)
-        self._busy, self._swap = threading.Lock(), threading.Lock()
-        self._loaded, self._checked = False, None
+        self._embed_page = embed or graph_connected.Embedder(timeout=30)
+        self._vectors = {}  # passage id -> (page id, the vector, its short form), both as _known gives them
+        self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
+        self._changing = threading.Lock()  # what is held here and what the file holds change together
+        self._listed, self.failed, self.whole = None, 0, False
+        try:
+            self._load()
+        except (sqlite3.DatabaseError, ValueError, TypeError):  # damaged: it holds nothing that Notion does not have
+            self._clear()
+            self._load()
+
+    def _clear(self):
+        for end in ("", "-wal", "-shm"):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self._path + end)
+
+    def _load(self):
+        os.close(os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600))
+        with self._open() as db:
+            if db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("damaged")
+            db.executescript(_TABLES)
+            if self._about(db, "rules") != RULES:
+                db.execute("DROP TABLE node")
+                db.executescript(_TABLES)
+                db.execute("DELETE FROM page")  # a passage is given only when its page is in here
+                db.execute("DELETE FROM about WHERE name != 'model'")
+                self._about(db, "rules", RULES)
+            self.whole = self._about(db, "whole") == "1"
+            found = db.execute("SELECT id, page, vector FROM passage WHERE vector IS NOT NULL")
+            self._vectors = {ident: _held(page, vector) for ident, page, vector in found}
+
+    @contextlib.contextmanager
+    def _open(self):
+        """One connection for one piece of work: all of it is written, or nothing."""
+        db = sqlite3.connect(self._path, timeout=5)
+        try:
+            db.execute("PRAGMA journal_mode = WAL")
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def _about(db, name, value=None):
+        if value is not None:
+            db.execute("INSERT OR REPLACE INTO about VALUES (?, ?)", (name, value))
+        return next(iter(db.execute("SELECT value FROM about WHERE name = ?", (name,))), (None,))[0]
 
     # ------------------------------------------------------------------------------------------------ loading
 
     def start(self):
-        """Load or refresh in a thread of its own; one at a time."""
-        if self._busy.acquire(blocking=False):
-            threading.Thread(target=self._run, name="canon-pages", daemon=True).start()
+        threading.Thread(target=self._run, name="canon-pages", daemon=True).start()
 
     def _run(self):
-        try:
-            self._read_all()
-            self._measure()
-        except Exception:  # noqa: BLE001  the next question starts it again; what is held stays
-            pass
-        finally:
-            self._checked = time.monotonic()
-            self._busy.release()
-
-    def _find(self):
-        """The ids behind the marks, from the Bootstrap page: what its index links, the pages beside and below it, and the
-        rows of the requirements table. Only a page whose mark is on the list is read as a rule page."""
-        self._client, _, index, record = canon_pages._current_index(self._environ)
-        self._ids, tables = marked(record["page_id"] + json.dumps(index)), set()
-        for ident in self._ids:  # it grows while it is read
+        while not self._stop.is_set():
             try:
-                parent = self._client.get_page(ident).get("parent") or {}
-                self._read(ident)
-                near = list(self._pages[ident][2]) if ident in self._pages else []
-                if ident == record["page_id"] and parent.get("page_id"):
-                    near += marked(self._fetch(parent["page_id"].replace("-", ""))["text"])
-                table = parent.get("data_source_id")
-                if table and table not in tables:
-                    tables.add(table)
-                    rows = self._client.query_data_source(table, {"page_size": 100}).get("results") or []
-                    near += marked(" ".join(str(row.get("id")) for row in rows))
-            except Exception:  # noqa: BLE001  one page that cannot be read does not hide the others
-                continue
-            self._ids += [i for i in near if i not in self._ids]
+                self.refresh()
+            except sqlite3.OperationalError:  # busy or no room: what is held stays, and the next round tries again
+                pass
+            except (sqlite3.DatabaseError, UnicodeDecodeError):  # damaged while it was in use
+                with contextlib.suppress(Exception), self._changing:
+                    self._clear()
+                    self._listed = None
+                    self._load()
+            except Exception:  # noqa: BLE001  silent: what is held stays, and the next round tries again
+                pass
+            self._stop.wait(POLL_SECONDS)
 
-    def _fetch(self, ident):
-        return source_lookup.notion_fetch(self._client)(ident)  # a reader of its own: it holds no earlier copy
+    def refresh(self):
+        """Read and measure what changed since the last round; the first round reads everything."""
+        with self._busy:
+            full = self._listed is None or time.monotonic() - self._listed > LIST_SECONDS
+            listed = self._list(full)
+            with concurrent.futures.ThreadPoolExecutor(
+                1
+            ) as beside:  # reading waits for Notion, measuring for the model
+                reading = beside.submit(self._read_changed, listed if full else None)
+                while not reading.done():
+                    self._measure()
+                    concurrent.futures.wait([reading], 1)
+                reading.result()
+            self._measure()
+            if full and not self.failed:
+                with self._open() as db:
+                    self._about(db, "whole", "1")
+                self.whole = True
+            self._listed = time.monotonic() if full else self._listed
 
-    def _read(self, ident):
-        """Read one page if it was edited since; a page that is gone goes from here too. -> True when it changed. Notion
-        gives the minute of an edit, so what was read within two minutes of it is not final and is read again."""
-        now = time.time()
+    def _list(self, full):
+        """Keep where every page hangs and when it was edited, the newest first. -> the ids seen."""
+        with self._open() as db:
+            since = None if full else self._about(db, "since")
+        newest, seen = since or "", set()
+        for kind, value in (("data_source_id", "data_source"), ("page_id", "page")):
+            body = {"filter": {"property": "object", "value": value}, "page_size": 100}
+            body["sort"] = {"timestamp": "last_edited_time", "direction": "descending"}
+            fetch = lambda cursor, body=body: self._client.call(
+                "POST", "/search", {**body, **({"start_cursor": cursor} if cursor else {})}
+            )
+            for page in notion_pages.pages(fetch, LookupError, "incomplete"):
+                rows = {i["id"].replace("-", ""): _node(i, kind) for i in page["results"] if i.get("last_edited_time")}
+                with self._open() as db:
+                    db.executemany(
+                        "INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?)", [(i, *n) for i, n in rows.items()]
+                    )
+                seen.update(rows)
+                edits = [n[3] for n in rows.values()]
+                newest = max([newest, *edits])
+                if since and edits and min(edits) < since:  # Notion gives the minute, so that minute is seen twice
+                    break
+        with self._open() as db:
+            self._about(db, "since", newest)
+        return seen
+
+    def _get(self, db, ident, kind):
+        """One node: held, or asked of Notion once. None when it is gone or the login cannot read it."""
+        held = db.execute("SELECT kind, parent, out, edited FROM node WHERE id = ?", (ident,)).fetchone()
+        if held:
+            return held
         try:
-            page = self._client.get_page(ident)
+            item = self._client.call("GET", f"/{_PATHS[kind]}/{ident}")
         except NotionError as error:
             if str(error) != "NOTION_HTTP_404":
                 raise
-            page = None
-        gone = page is None or page.get("archived") or page.get("in_trash")
-        edited = None if gone else page["last_edited_time"]
-        held = self._pages.get(ident)
-        if (held[0] == edited and held[3]) if held else gone:
-            return False
-        new, same = {}, False
-        if not gone:
-            got = self._fetch(ident)
-            cut, final = (
-                passages(ident, got),
-                now - datetime.fromisoformat(edited.replace("Z", "+00:00")).timestamp() > 120,
-            )
-            kept = {(p.heading, p.text): p.vector for p in held[1]} if held else {}
-            same = (
-                bool(held)
-                and held[0] == edited
-                and [(p.heading, p.text) for p in cut] == [(p.heading, p.text) for p in held[1]]
-            )
-            for p in cut:
-                p.vector = kept.get((p.heading, p.text))  # an edit measures only what it changed
-            new = {ident: (edited, held[1] if same else cut, marked(got["text"]), final)}
-        with self._swap:
-            self._pages = {**{k: v for k, v in self._pages.items() if k != ident}, **new}
-        return not same
+            return None
+        if item.get("archived") or item.get("in_trash"):
+            return None
+        node = _node(item, kind)
+        db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
+        return node
 
-    def _read_all(self):
-        if len(self._ids) < len(PAGES):
-            self._find()
-        failed = 0
-        for ident in self._ids:
+    def _order(self, db, ident, kind="page_id"):
+        """Which approved root a page hangs under, or None: below no root, or a title on its way there says old or TGP."""
+        for _ in range(40):
+            node = self._get(db, ident, kind)
+            if node is None or node[2]:
+                return None
+            if mark(ident) in ROOTS:
+                return ROOTS.index(mark(ident))
+            kind, _, ident = node[1].partition(":")
+            if kind not in _PATHS:
+                return None
+        return None
+
+    def _read_changed(self, listed):
+        """Read every page that is new or edited, and drop what is gone, moved out or old. `listed`: every id Notion has."""
+        self.failed = 0
+        with self._open() as db:
+            held = dict(db.execute("SELECT id, edited FROM page WHERE final"))
+            kept = [i for (i,) in db.execute("SELECT id FROM page UNION SELECT page FROM passage")]
+            if listed is not None:  # what it misses, a page or the block a page stands in, is asked for again by its id
+                for ident in {i for (i,) in db.execute("SELECT id FROM node")} - listed:
+                    db.execute("DELETE FROM node WHERE id = ?", (ident,))
+            nodes = db.execute("SELECT id, edited FROM node WHERE kind = 'page_id'").fetchall()
+            wanted = {ident: edited for ident, edited in nodes}
+            wanted.update({ident: None for ident in kept if ident not in wanted})
+        todo, inside = [], set()
+        for ident, edited in wanted.items():
             try:
-                self._read(ident)
+                with self._open() as db:
+                    order = self._order(db, ident)
+                    edited = edited or (self._get(db, ident, "page_id") or [None] * 4)[3]
+            except Exception:  # noqa: BLE001  not known where it hangs: what is held of it stays
+                self.failed += 1
+                inside.add(ident)
+                continue
+            if order is not None:
+                inside.add(ident)
+                if edited is None or held.get(ident) != edited:
+                    todo.append((order, edited or "", ident))
+        for ident in set(kept) - inside:
+            self._keep(ident, None, [], True)
+        todo.sort(key=lambda t: t[1], reverse=True)
+        todo.sort(key=lambda t: t[0])  # root by root, the newest page first
+        done = {ident for *_, ident in todo}
+        for _, _, ident in todo:  # it grows while it is read
+            try:
+                for child in self._read(ident):
+                    if child not in wanted and child not in done:
+                        done.add(child)
+                        with self._open() as db:
+                            if self._order(db, child) is not None:
+                                todo.append((0, "", child))
             except Exception:  # noqa: BLE001  one page that cannot be read does not hide the others
-                failed += 1
-        self._checked = time.monotonic()  # they answer from here on, by words until they are measured
-        self._missing, self._loaded = max(failed, len(PAGES) - len(self._pages)), bool(self._pages)
+                self.failed += 1
 
-    def _all(self):
-        return [p for held in self._pages.values() for p in held[1]]
+    def _read(self, ident):
+        """-> the ids of the pages right below it."""
+        now = time.time()
+        try:
+            got = source_lookup.notion_fetch(self._client)(ident)  # a reader of its own: it holds no earlier copy
+        except source_lookup.LookupError_ as error:
+            if error.reason != "unknown_source":
+                raise
+            self._keep(ident, None, [], True)
+            return []
+        with self._open() as db:
+            in_table = self._get(db, ident, "page_id")[1].startswith("data_source_id:")
+        row = _shown(self._client.call("GET", f"/pages/{ident}").get("properties") or {}) if in_table else ""
+        cut = passages({**got, "top": [{"type": "paragraph", "lines": [row]}, *got["top"]]} if row else got)
+        # Notion gives the minute of an edit, so what was read within two minutes of it is read again
+        final = now - got["modified"].timestamp() > 120
+        self._keep(ident, got, cut, final)
+        return re.findall(r"^\[child_page ([0-9a-f-]{32,36})", got["text"].replace("-", ""), re.M)
 
-    def _vector(self, embed, text, query=False):
-        vector = embed(text, query)
-        size = math.hypot(*vector) or 1.0
-        return array("f", (x / size for x in vector))
+    def _keep(self, ident, got, cut, final):
+        """Put a page's passages in the place of what was held of it; an edit measures only what it changed."""
+        with self._changing, self._open() as db:
+            old = db.execute(
+                "SELECT p.id, w.heading, w.text, p.vector FROM passage p JOIN words w ON w.rowid = p.id WHERE p.page = ?",
+                (ident,),
+            ).fetchall()
+            vectors = {(heading, text): vector for _, heading, text, vector in old}
+            db.executemany("DELETE FROM words WHERE rowid = ?", [(row[0],) for row in old])
+            db.execute("DELETE FROM passage WHERE page = ?", (ident,))
+            db.execute("DELETE FROM page WHERE id = ?", (ident,))
+            new = {}
+            if got:
+                edited = got["modified"].strftime("%Y-%m-%dT%H:%M:%S.000Z")
+                db.execute("INSERT INTO page VALUES (?, ?, ?)", (ident, edited, int(final)))
+                db.execute("UPDATE node SET edited = ? WHERE id = ?", (edited, ident))
+                title = drive_text.safe(got["title"])
+                for heading, text in dict.fromkeys(cut):
+                    vector = vectors.get((heading, text))
+                    at = db.execute("INSERT INTO passage (page, vector) VALUES (?, ?)", (ident, vector)).lastrowid
+                    db.execute(
+                        "INSERT INTO words (rowid, title, heading, text) VALUES (?, ?, ?, ?)",
+                        (at, title, heading, text),
+                    )
+                    if vector:
+                        new[at] = _held(ident, vector)
+            gone = {row[0] for row in old}
+            self._vectors = {**{k: v for k, v in self._vectors.items() if k not in gone}, **new}
 
-    def _measure(self, seconds=math.inf):
-        """Silent: it stops here and the next question tries again."""
-        due = time.monotonic() + seconds
-        for p in self._all():
-            if p.vector is None and time.monotonic() < due:
-                embed = self._embed_page if seconds == math.inf else self._embed
-                p.vector = self._vector(embed, f"{p.heading}\n{p.text}")
+    def _measure(self):
+        with self._open() as db:
+            version = getattr(self._embed_page, "version", "")
+            if self._about(db, "model") != version:  # another model measures differently
+                db.execute("UPDATE passage SET vector = NULL")
+                self._about(db, "model", version)
+                self._vectors = {}
+            left = [i for (i,) in db.execute("SELECT id FROM passage WHERE vector IS NULL ORDER BY id")]
+        for ident in left:
+            while self._asking:  # a question comes first
+                time.sleep(0.05)
+            with self._open() as db:
+                row = db.execute(
+                    "SELECT p.page, w.title, w.heading, w.text FROM passage p JOIN words w ON w.rowid = p.id WHERE p.id = ?",
+                    (ident,),
+                ).fetchone()
+            if row is None:  # its page was read again meanwhile
+                continue
+            vector = small(self._embed_page("\n".join(x for x in row[1:] if x), False))
+            with self._changing, self._open() as db:
+                if db.execute("UPDATE passage SET vector = ? WHERE id = ?", (vector, ident)).rowcount:
+                    self._vectors[ident] = _held(row[0], vector)
+
+    def counts(self):
+        with self._open() as db:
+            one = lambda what: db.execute(f"SELECT count(*) FROM {what}").fetchone()[0]
+            return {
+                "pages": one("page"),
+                "passages": one("passage"),
+                "unmeasured": one("passage WHERE vector IS NULL"),
+                "failed": self.failed,
+            }
 
     # ------------------------------------------------------------------------------------------------ asking
 
-    def _best(self, question, asked):
-        """[(passage, uncertain)]: at most BEST, by meaning with a little help from the words. A passage with no number is
-        judged by its words alone: at least two, and more than half of what the question says, where a rare word says more
-        and a word that is on no page says most."""
-        held, words, near, by_words = self._all(), memory_honcho._words(question), [], []
-        says = {w: math.log((len(held) + 1) / (sum(w in p.words for p in held) + 0.5)) for w in words}
-        for p in held:
-            shared = words & p.words
-            if asked is not None and p.vector is not None:
-                number = sum(map(mul, asked, p.vector))
-                if number >= CLOSE:
-                    near.append((number + 0.02 * len(shared), p))
-            elif len(shared) >= 2 and (part := sum(says[w] for w in shared) / sum(says.values())) > 0.5:
-                by_words.append((part, p))
-        ranked = [[(p, unsure) for _, p in sorted(r, key=lambda x: -x[0])] for r, unsure in ((near, 0), (by_words, 1))]
-        return (ranked[0] + ranked[1])[:BEST]
+    def _by_words(self, db, question):
+        """[passage id], the best first, and the share of what the question says that the best of them holds. A rare word
+        says more; one that is on no page says most."""
+        words = [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", question.casefold())) if memory_honcho._words(w)]
+        if not words:
+            return [], 0.0
+        find = lambda match, more="": [
+            i for (i,) in db.execute(f"SELECT rowid FROM words WHERE words MATCH ? {more}", (match,))
+        ]
+        ranked = find(" OR ".join(f'"{w}"' for w in words), f"ORDER BY bm25(words, 2, 2, 1) LIMIT {CANDIDATES}")
+        every = db.execute("SELECT count(*) FROM passage").fetchone()[0]
+        said, holds = dict.fromkeys(ranked, 0.0), 0.0
+        for w in words:
+            found = find(f'"{w}"')
+            weight = math.log((every + 1) / (len(found) + 0.5))
+            holds += weight
+            for i in found:
+                if i in said:
+                    said[i] += weight
+        return ranked, max(said.values(), default=0.0) / holds if holds > 0 else 0.0
+
+    def _by_meaning(self, question):
+        """[passage id], the best first, and how close that is; None when the model is silent."""
+        try:
+            asked = _known(small(self._embed(question, True)))
+        except Exception:  # noqa: BLE001  silent: the words answer, marked uncertain
+            return None, 0.0
+        held, quick = self._vectors, _known(asked[0][:SHORT])
+        first = heapq.nlargest(2 * CANDIDATES, ((_close(quick, h[2]), i) for i, h in list(held.items())))
+        near = sorted(((_close(asked, held[i][1]), i) for _, i in first if i in held), reverse=True)
+        return [i for _, i in near[:CANDIDATES]], near[0][0] if near else 0.0
 
     def ask(self, question, note):
-        """The router's provider. `note["canon"]` says what is missing: "loading" or "could_not_be_read"."""
-        if not self._loaded:
-            note["canon"] = "loading" if self._busy.locked() or self._checked is None else "could_not_be_read"
-            self.start()
-            return {"facts": []}
+        """The router's provider: at most BEST passages, by the two rankings together, and PER_PAGE of one page.
+        `note["canon"]` says what is missing: "loading" or "could_not_be_read"; `note["weak"]` that nothing fits well."""
+        self._asking += 1
         try:
-            asked = self._vector(self._embed, question, True)
-        except Exception:  # noqa: BLE001  silent: the words answer, marked uncertain
-            asked = None
-        try:
-            for _ in range(3):
-                best = self._best(question, asked)
-                changed = [self._read(i) for i in {p.page_id for p, _ in best}]
-                # A refresh can replace a page meanwhile: only a passage that its page still has is given
-                if not any(changed) and all(p in self._pages.get(p.page_id, ((), ()))[1] for p, _ in best):
-                    break
-                with contextlib.suppress(Exception):
-                    self._measure(1.5)
-            else:
-                raise LookupError("they change faster than they are read")
-        except Exception:  # noqa: BLE001  whether they are still current is not known: they are not given
+            with self._open() as db:
+                return self._answer(db, question, note)
+        except (sqlite3.Error, ValueError, TypeError):
             note["canon"] = "could_not_be_read"
             return {"facts": []}
-        if self._missing and not best:
-            note["canon"] = "could_not_be_read"
-        unmeasured = any(p.vector is None for p in self._all())
-        if unmeasured and asked is not None and not best:
-            note["canon"] = "loading"  # the words found nothing; the meaning is not known yet
-        if time.monotonic() - self._checked > CHECK_SECONDS or unmeasured:
-            self.start()
-        pages = {p.page_id: {"page_id": p.page_id, "title": p.title, "last_edited_time": p.edited} for p, _ in best}
-        return {
-            "facts": [p.fact(unsure) for p, unsure in best],
-            "freshness": "fresh",
-            "revision": {"source": "notion", "pages": list(pages.values())},
-        }
+        finally:
+            self._asking -= 1
+
+    def _answer(self, db, question, note):
+        near, close = self._by_meaning(question)
+        worded, said = self._by_words(db, question)
+        score = {}
+        for ranked in (near or [], worded):
+            for place, ident in enumerate(ranked):
+                score[ident] = score.get(ident, 0.0) + 1 / (60 + place)
+        facts, pages = [], {}
+        for ident in sorted(score, key=lambda i: (-score[i], i)):
+            row = db.execute(
+                "SELECT p.page, w.title, w.heading, w.text, g.edited FROM passage p JOIN words w ON w.rowid = p.id "
+                "JOIN page g ON g.id = p.page WHERE p.id = ?",
+                (ident,),
+            ).fetchone()
+            if row is None or pages.get(row[0], 0) == PER_PAGE:
+                continue
+            pages[row[0]] = pages.get(row[0], 0) + 1
+            page, title, heading, text, edited = row
+            facts.append(
+                {
+                    "subject": f"{' — '.join(x for x in (title, heading) if x)}: {text[:40]}",
+                    "value": text,
+                    "title": title,
+                    "heading": heading,
+                    "edited": edited[:10],
+                    "link": f"https://www.notion.so/{page}",
+                    **({"uncertain": "found by its words only, not by its meaning"} if near is None else {}),
+                }
+            )
+            if len(facts) == BEST:
+                break
+        if not self.whole or (near is not None and not self._vectors):
+            note["canon"] = "loading"
+        if facts and near is not None and close < CLOSE and said < SAID:
+            note["weak"] = True
+        return {"facts": facts, "freshness": "fresh", "revision": {"source": "notion", "pages": len(pages)}}
 
 
 def wire(environ):
-    """The search, already loading, or None without the gateway's Notion login."""
-    if not (environ.get("NOTION_READONLY_TOKEN") or "").strip():
+    """The search, already loading, or None without the gateway's Notion login or its state folder."""
+    token = (environ.get("NOTION_READONLY_TOKEN") or "").strip()
+    folder = (environ.get("STATE_DIRECTORY") or "").split(":")[0]
+    if not token or not os.path.isdir(folder):
         return None
-    search = CanonSearch(environ)
+    client = Client({"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True)
+    try:
+        search = CanonSearch(client, os.path.join(folder, "notion-search.db"))
+    except (
+        OSError,
+        sqlite3.Error,
+        ValueError,
+        TypeError,
+    ):  # no room or no right to write: the service runs without the search
+        return None
     search.start()
     return search
 
@@ -315,15 +567,16 @@ def wire(environ):
 
 
 def settle(out, note):
-    """Say what of the rule pages is missing. That nothing in them was related is no gap."""
-    if out["skipped"].get("notion") != "incomplete":
+    """Say what of the pages is missing. That nothing in them was found is no gap."""
+    if out["skipped"].get("notion") not in (None, "incomplete"):
         return
     gap = note.get("canon")
     if gap:
         out["skipped"]["notion"], out["status"] = gap, "PARTIAL"
-        out["notice"] = "rule pages still loading" if gap == "loading" else "some rule pages could not be read"
+        out["notice"] = "some pages are still loading" if gap == "loading" else "the pages could not be read"
         return
-    del out["skipped"]["notion"]
+    if out["skipped"].pop("notion", None) is None:
+        return
     if not out["skipped"]:
         out["status"] = "OK" if out["facts"] else "UNKNOWN"
 
