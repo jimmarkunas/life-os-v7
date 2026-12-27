@@ -7,7 +7,7 @@ that fails closed `ticket_state_unavailable`. The text is untrusted data (refuse
 credential, spend, deletion, scope change or permission) and the idempotency key makes a repeat safe. An offline agent
 gets a session started on Jim's Mac through one restricted ssh key (lifeos/platform/agent_start.py), only in a window Jim can see, unless
 the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agent_session_status` and `agent_cancel` list, read and stop
-them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
+them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Most reasons are fixed words; an offline error includes the first observed Central time."""
 
 import base64
 import functools
@@ -41,6 +41,10 @@ PROVIDER_WORDS = PROGRAMS + (
     "hermes",
     "openclaw",
 )  # a provider word is never a window and never a dispatch target
+MAC_OFFLINE = re.compile(
+    r"^Mac offline since (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{1,2} 20[0-9]{2}, "
+    r"(?:[1-9]|1[0-2]):[0-5][0-9] (?:AM|PM) CT$"
+)
 
 
 class _Label:
@@ -184,6 +188,11 @@ class OrchestratorError(ValueError):
         super().__init__(reason)
         self.reason = reason
         self.detail = detail or {}
+
+
+def _mac_failure(out):
+    error = str(out.get("error") or "")
+    return error if MAC_OFFLINE.fullmatch(error) or re.fullmatch(r"[a-z_]{3,40}", error) else "mac_failed"
 
 
 def route(op, args, tenant):
@@ -770,9 +779,7 @@ def _rename(args, state):
     if out.get("state") == "refused":
         raise OrchestratorError(out["reason"])
     if out.get("state") != "renamed":
-        raise OrchestratorError(
-            str(out["error"]) if re.match(r"^[a-z_]{3,40}$", str(out.get("error"))) else "mac_failed"
-        )
+        raise OrchestratorError(_mac_failure(out))
     asked = str(args.get("_client") or "unknown")[:40]
     result = {
         "state": "renamed",
@@ -864,7 +871,7 @@ def _with_windows(data, args, state):
             raise OrchestratorError("mac_unavailable")
         out = mac.sessions()
         if "error" in out:
-            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+            raise OrchestratorError(_mac_failure(out))
     except OrchestratorError as failed:
         return {**data, "agents": agents, "windows_error": failed.reason}
     named = {str(a.get("agent") or a.get("name") or ""): a for a in agents if isinstance(a, dict)}
@@ -934,7 +941,7 @@ def _session_ops(op, args, state):
         else:
             out = mac.cancel(agent, window) if window else mac.cancel(agent)
     if "error" in out:
-        raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+        raise OrchestratorError(_mac_failure(out))
     return out
 
 
@@ -969,7 +976,7 @@ def _reply(args, state):
     while True:
         out = mac.reply(agent, key, window) if window else mac.reply(agent, key)
         if "error" in out:
-            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+            raise OrchestratorError(_mac_failure(out))
         if out.get("state") not in ("working", "no_reply_yet") or clock() + REPLY_POLL > deadline:
             break
         sleep(REPLY_POLL)

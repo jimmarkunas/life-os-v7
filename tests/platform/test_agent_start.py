@@ -194,6 +194,48 @@ class Start(unittest.TestCase):
         )  # it may have opened: never a second ask
         self.assertEqual((timed_out["state"], timed_out.get("start_item")), ("start_unconfirmed", None))
 
+    def test_a_read_retries_one_ssh_failure_and_recovers(self):
+        class Once:
+            calls = 0
+
+            def __call__(self, argv, **_kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return subprocess.CompletedProcess(argv, 255, b"", b"")
+                return subprocess.CompletedProcess(argv, 0, b"none_live", b"")
+
+        ssh, delays = Once(), []
+        mac = A.make(ENV, run=ssh, sleep=delays.append, now=lambda: "Dec 27 1:00 AM CT")
+        self.assertEqual(mac.sessions()["sessions"], [])
+        self.assertEqual((ssh.calls, delays), (2, [0.2]))
+
+    def test_a_read_reports_the_first_offline_time_after_one_retry(self):
+        class Offline:
+            calls = 0
+
+            def __call__(self, argv, **_kwargs):
+                self.calls += 1
+                return subprocess.CompletedProcess(argv, 255, b"", b"")
+
+        ssh, delays = Offline(), []
+        mac = A.make(ENV, run=ssh, sleep=delays.append, now=lambda: "Dec 27 1:00 AM CT")
+        self.assertEqual(mac.sessions(), {"error": "Mac offline since Dec 27 1:00 AM CT"})
+        self.assertEqual((ssh.calls, delays), (2, [0.2]))
+
+    def test_a_dispatch_is_never_retried_after_ssh_failure(self):
+        class Offline:
+            calls = 0
+
+            def __call__(self, argv, **_kwargs):
+                self.calls += 1
+                return subprocess.CompletedProcess(argv, 255, b"", b"")
+
+        ssh = Offline()
+        mac = A.make(ENV, run=ssh, now=lambda: "Dec 27 1:00 AM CT")
+        result = mac.start("claude", "LIFE-987", "dispatch-key", "test task")
+        self.assertEqual(result, {"state": "failed", "reason": "Mac offline since Dec 27 1:00 AM CT"})
+        self.assertEqual(ssh.calls, 1)
+
     def test_without_a_placed_mac_it_is_the_inbox_item_only(self):
         st = wired(Ssh())
         st["mac"] = None
@@ -323,7 +365,7 @@ class SeeAndCancel(unittest.TestCase):
         self.assertTrue(out["partial"])
         with self.assertRaises(O.OrchestratorError) as raised:
             self.run_op("agent_sessions", Ssh({"list": (255, "")}))
-        self.assertEqual(raised.exception.reason, "ssh_failed")
+        self.assertRegex(raised.exception.reason, r"^Mac offline since .+ CT$")
 
     def test_each_request_names_its_version_and_a_mac_that_speaks_another_is_said_plainly(self):
         ssh = Ssh({w: (18, "refused contract 2") for w in ("list", "start", "status", "reply", "cancel")})

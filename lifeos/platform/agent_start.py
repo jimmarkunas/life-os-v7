@@ -3,13 +3,17 @@
 The gateway holds one restricted key; the Mac's `authorized_keys` line forces the command `start-agent`, so the key can run nothing else. The
 words sent here are the whole request (`start <agent> <ticket> <key> [surface]`, `list`, `status <agent>`, `reply <agent> <key>`, `cancel <agent>`); the dispatch text
 travels on stdin as untrusted data. The host key is pinned in a known-hosts file, never learned. Every agent runs in a window Jim can see (Orca,
-VS Code or the Claude app); what is running is asked of the Mac each time, and nothing here retries, schedules, polls or records liveness.
-Every answer is a fixed word. Each request names the version it speaks; the Mac refuses any other, and every operation then answers
+VS Code or the Claude app); what is running is asked of the Mac each time. Reads retry once after an SSH failure, but dispatches
+and other writes are never replayed. Nothing here schedules or records liveness; the first offline timestamp is process-local.
+Every successful answer is fixed. Each request names the version it speaks; the Mac refuses any other, and every operation then answers
 `contract_mismatch`, so an update of one side can never be misread by the other."""
 
 import json
 import re
 import subprocess
+import time
+
+from lifeos.platform import ct_stamp
 
 PROGRAMS = ("claude", "codex")  # a program starts a new window; a name (orca-cc1) is one window that already exists
 NAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")  # a window name is a plain label
@@ -61,7 +65,7 @@ def _row(found):
     return {k: v for k, v in zip(FIELDS, found.groups()) if v is not None}
 
 
-def make(environ, run=subprocess.run):
+def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp):
     """-> an object with start, sessions, status and cancel, or None when the host, user, key or pinned host key is not placed."""
     host = str(environ.get("AGENT_START_HOST") or "").strip()
     user = str(environ.get("AGENT_START_USER") or "").strip()
@@ -70,8 +74,10 @@ def make(environ, run=subprocess.run):
     if not (HOST.match(host) and USER.match(user) and known.startswith("/") and directory.startswith("/")):
         return None
     identity = directory.rstrip("/") + "/agent_start_key"
+    offline_since = None
 
-    def call(words, text="", wait=WAIT):
+    def call(words, text="", wait=WAIT, read=False):
+        nonlocal offline_since
         argv = [
             SSH,
             "-F",
@@ -94,15 +100,30 @@ def make(environ, run=subprocess.run):
             "v" + CONTRACT,  # ssh joins this and the words with a space
             " ".join(words),
         ]
-        try:
-            done = run(
-                argv, input=str(text or "")[:DISPATCH_TEXT_MAX].encode(), capture_output=True, timeout=wait, check=False
-            )
-        except subprocess.TimeoutExpired:
-            return None, "ssh_timeout"
-        except OSError:
-            return None, "ssh_unavailable"
-        said = done.stdout.decode("utf-8", "replace").strip()
+        attempts = 2 if read else 1
+        for attempt in range(attempts):
+            try:
+                done = run(
+                    argv,
+                    input=str(text or "")[:DISPATCH_TEXT_MAX].encode(),
+                    capture_output=True,
+                    timeout=wait,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                return None, "ssh_timeout"
+            except OSError:
+                return None, "ssh_unavailable"
+            said = done.stdout.decode("utf-8", "replace").strip()
+            if done.returncode == 255:
+                if offline_since is None:
+                    offline_since = now()
+                if read and attempt == 0:
+                    sleep(0.2)
+                    continue
+                return None, f"Mac offline since {offline_since}"
+            offline_since = None
+            break
         if said.startswith("refused contract "):  # the Mac speaks another version, and did nothing
             return None, "contract_mismatch"
         return done.returncode, said
@@ -187,7 +208,7 @@ def make(environ, run=subprocess.run):
         def sessions():
             """-> {"sessions": [{agent, ticket, surface, key, id, started}], "partial": bool, "orca_tabs": {"closed": [...], "unknown": [...]}}
             or {"error": word}."""
-            code, out = call(["list"])
+            code, out = call(["list"], read=True)
             if code not in (0, 10):
                 return {"error": "ssh_failed" if code is not None else out}
             rows, tabs, work, unread = [], {"closed": [], "unknown": []}, [], False
@@ -213,13 +234,13 @@ def make(environ, run=subprocess.run):
         @staticmethod
         def window_of(credential, pid, start, thread=""):
             """-> the window name the Mac gives the bridge process that signed a request, or "" (unknown, unreachable, refused). A short wait: a post never hangs on it."""
-            code, out = call(["window", credential, str(pid), start] + ([thread] if thread else []), wait=6)
+            code, out = call(["window", credential, str(pid), start] + ([thread] if thread else []), wait=6, read=True)
             return out if code == 0 and NAME.match(out) else ""
 
         @staticmethod
         def natives():
             """-> {agent: {category: {state, confirmed}}} of what each live window recorded about its own tools ), or {} when the Mac cannot say."""
-            code, out = call(["natives"])
+            code, out = call(["natives"], read=True)
             try:
                 found = json.loads(out) if code == 0 and out else {}
             except ValueError:
@@ -232,7 +253,7 @@ def make(environ, run=subprocess.run):
                 window is not None and not (str(window).isdigit() and len(str(window)) <= 8)
             ):
                 return {"error": "invalid_argument"}
-            code, out = call(["status", agent] + ([str(window)] if window else []))
+            code, out = call(["status", agent] + ([str(window)] if window else []), read=True)
             if code != 0:
                 return {"error": "ssh_failed" if code is not None else out}
             lines = out.splitlines()
@@ -287,7 +308,7 @@ def make(environ, run=subprocess.run):
                 or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8))
             ):
                 return {"error": "invalid_argument"}
-            code, out = call(["reply", agent, key] + ([str(window)] if window else []))
+            code, out = call(["reply", agent, key] + ([str(window)] if window else []), read=True)
             if code != 0:
                 return {"error": "ssh_failed" if code is not None else out}
             lines = out.splitlines()
