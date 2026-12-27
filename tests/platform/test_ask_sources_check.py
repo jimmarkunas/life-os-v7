@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 
+from lifeos.platform import memory_honcho
 from tools import ask_sources_check as check
 
 
@@ -35,6 +36,21 @@ class Score(unittest.TestCase):
             self.assertEqual(check.without_the_test(path, copy, ["which tail?"]), 1)
             with contextlib.closing(sqlite3.connect(copy)) as db:
                 self.assertEqual(db.execute("SELECT text FROM words").fetchall(), [("Tails are blue.",)])
+
+    def test_the_service_mode_can_read_every_source_and_write_none(self):
+        with tempfile.TemporaryDirectory() as folder:
+            names = ("GOOGLE_READ_CLIENT_ID", "GOOGLE_READ_CLIENT_SECRET", "GOOGLE_READ_PERSONAL_DRIVE_REFRESH")
+            made = dict.fromkeys((*names, "GOOGLE_RW_PERSONAL_REFRESH", "HONCHO_MEMORY_TOKEN", "NOTION_API_TOKEN"), "x")
+            env, state = check.service_state({**made, "STATE_DIRECTORY": folder})
+            self.assertEqual(os.listdir(folder), [])  # no index is opened, no loader starts
+        self.assertIsNone(state["inbox_client"])
+        self.assertFalse([k for k in env if "GOOGLE_RW_" in k])
+        self.assertTrue(callable(state["drive_search"]) and callable(state["jim_context"]) and state["honcho"])
+        ask = {"text": "Jim likes kites", "category": "preference", "workspace": "personal", "source": "chat"}
+        with self.assertRaises((AttributeError, memory_honcho.MemoryError_)):
+            memory_honcho.run("memory_store", {**ask, "_client": "mac-claude-code"}, {"client": state["honcho_client"]})
+        for write in ("create", "delete", "ensure_peer", "call"):
+            self.assertFalse(hasattr(state["honcho_client"], write))
 
 
 if __name__ == "__main__":
