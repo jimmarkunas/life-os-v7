@@ -139,6 +139,27 @@ def mcp_ok(run=subprocess.run, opener=urllib.request.urlopen, sleep=time.sleep, 
         sleep(min(MCP_POLL_INTERVAL, remaining))
 
 
+def invocation_id(run=subprocess.run):
+    try:
+        result = run(
+            ["systemctl", "show", "--property=InvocationID", "--value", SERVICE],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    value = (result.stdout or "").strip()
+    return value if result.returncode == 0 and value and value != "0" * 32 else ""
+
+
+def restart_service(run=subprocess.run):
+    try:
+        return run(["systemctl", "restart", SERVICE], timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def alert(why, run=subprocess.run):
     try:
         run(
@@ -188,13 +209,24 @@ def renew(
         alert("The new token was not accepted by Honcho.", run)
         out("new token not accepted")
         return 1
+    old_invocation = invocation_id(run)
+    if not old_invocation:
+        alert("The MCP restart identity could not be read; the token was not changed.", run)
+        out("restart identity unavailable")
+        return 1
     write_token(new, path)
-    run(["systemctl", "restart", SERVICE], timeout=60)
-    if not mcp_ok(run, opener, sleep, monotonic):
+    restarted = restart_service(run)
+    new_invocation = invocation_id(run) if restarted else ""
+    if (
+        not restarted
+        or not new_invocation
+        or new_invocation == old_invocation
+        or not mcp_ok(run, opener, sleep, monotonic)
+    ):
         write_token(old, path)
-        run(["systemctl", "restart", SERVICE], timeout=60)
-        alert("The MCP did not come back with the new token; the old token was put back.", run)
-        out("rolled back")
+        restored = restart_service(run)
+        alert("The MCP restart was not verified with the new token; the old token was put back.", run)
+        out("rolled back" if restored else "rolled back; service restart failed")
         return 1
     out(f"renewed: new token days left: {int(nc['exp'] - now) // 86400}")
     return 0

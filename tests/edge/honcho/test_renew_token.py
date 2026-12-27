@@ -34,7 +34,17 @@ class Reply:
 class World:
     """A fake host: config file, docker minting, Honcho, systemctl, the MCP and the alert command."""
 
-    def __init__(self, old_exp, mint=None, accepts=True, mcp_active=True, mcp_code=401, after_swap_bad=False):
+    def __init__(
+        self,
+        old_exp,
+        mint=None,
+        accepts=True,
+        mcp_active=True,
+        mcp_code=401,
+        after_swap_bad=False,
+        restart_codes=None,
+        same_invocation=False,
+    ):
         self.dir = tempfile.mkdtemp()
         self.path = os.path.join(self.dir, "config.env")
         self.old = jwt(old_exp, tag="old")
@@ -49,6 +59,10 @@ class World:
             after_swap_bad,
         )
         self.calls, self.printed, self.alerts, self.restarts = [], [], [], 0
+        self.restart_codes = list(restart_codes or [])
+        self.same_invocation = same_invocation
+        self.invocation = "old-invocation"
+        self.mcp_checks = 0
 
     def run(self, cmd, **kw):
         self.calls.append(cmd)
@@ -58,7 +72,12 @@ class World:
             )
         if cmd[0] == "systemctl" and cmd[1] == "restart":
             self.restarts += 1
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            code = self.restart_codes.pop(0) if self.restart_codes else 0
+            if code == 0 and not self.same_invocation:
+                self.invocation = "invocation-%s" % self.restarts
+            return SimpleNamespace(returncode=code, stdout="", stderr="")
+        if cmd[0] == "systemctl" and cmd[1] == "show":
+            return SimpleNamespace(returncode=0, stdout=self.invocation, stderr="")
         if cmd[0] == "systemctl":
             active = self.mcp_active and not (self.after_swap_bad and rt.read_token(self.path) == self.new)
             return SimpleNamespace(returncode=0 if active else 3, stdout="", stderr="")
@@ -71,6 +90,7 @@ class World:
         if request.full_url.startswith(rt.API):
             token = request.headers["Authorization"].split(" ", 1)[1]
             return Reply(200 if self.accepts and token == self.new else 401)
+        self.mcp_checks += 1
         raise urllib.error.HTTPError(request.full_url, self.mcp_code, "x", {}, None)
 
     def go(self):
@@ -131,6 +151,14 @@ class Renewal(unittest.TestCase):
         w = World(NOW + 12 * DAY, after_swap_bad=True)
         self.assertEqual(w.go(), (1, w.old))
         self.assertEqual((w.restarts, len(w.alerts)), (2, 1))
+
+    def test_a_failed_restart_or_old_invocation_cannot_count_as_renewed(self):
+        cases = (([1, 0], False), ([0, 0], True))
+        for restart_codes, same_invocation in cases:
+            with self.subTest(restart_codes=restart_codes, same_invocation=same_invocation):
+                w = World(NOW + 12 * DAY, restart_codes=restart_codes, same_invocation=same_invocation)
+                self.assertEqual(w.go(), (1, w.old))
+                self.assertEqual((w.restarts, len(w.alerts), w.mcp_checks), (2, 1, 0))
 
     def test_an_mcp_answering_something_other_than_401_counts_as_failed(self):
         w = World(NOW + 12 * DAY, mcp_code=200)
