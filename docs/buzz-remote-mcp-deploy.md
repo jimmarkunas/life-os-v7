@@ -135,14 +135,50 @@ Client `codex` signs in with a scoped bearer credential `lm1.codex.<secret>`. Th
 The release holds exactly `deploy/buzz-mcp/release-manifest.txt`: the service's import closure, the two access files and the five `bin/` tools (`gateway-watch`, `honcho-alert`, `place-credentials`, `selfhost-probe`, `store-credential`). A test keeps the manifest equal to that closure.
 
 ```
+set -eu
 # Mac: build from the merged commit (prints one sha256 per file)
 python3 tools/buzz_release.py build $FULL /tmp/buzz-$SHA.tgz && scp /tmp/buzz-$SHA.tgz opc@lifeos-edge-01:/tmp/
 # Oracle: new immutable directory, then hash-check it against the commit before switching
 REL=/opt/lifeos-buzz-mcp/releases/$SHA; sudo install -d -m 0755 $REL && sudo tar -xzf /tmp/buzz-$SHA.tgz -C $REL --no-same-owner
 python3 tools/buzz_release.py verify $FULL <copy of $REL>    # 0 differences, nothing missing or extra
 sudo -u buzz-mcp env PYTHONPATH=$REL python3 -s -B -c "import lifeos.buzz.mcp"   # dry load as the service user
-sudo ln -sfn releases/$SHA /opt/lifeos-buzz-mcp/current && sudo systemctl restart lifeos-buzz-mcp
+# Oracle: if this SHA is already current, source PREVIOUS_FROM_RECORD from the prior successful release record.
+CURRENT=$(basename "$(readlink -f /opt/lifeos-buzz-mcp/current)")
+if [ "$CURRENT" = "$SHA" ]; then
+  PREVIOUS=${PREVIOUS_FROM_RECORD:-}
+  test -n "$PREVIOUS" || { echo "same release already current; set its recorded previous release" >&2; exit 1; }
+else
+  PREVIOUS=$CURRENT
+fi
+test "$PREVIOUS" != "$SHA" || { echo "previous release equals target" >&2; exit 1; }
+test -d "/opt/lifeos-buzz-mcp/releases/$PREVIOUS" || { echo "previous release is not installed" >&2; exit 1; }
+ROLLBACK_UNIT=buzz-release-rollback-$SHA
+sudo systemd-run --unit="$ROLLBACK_UNIT" --on-active=10min --collect --setenv=EXPECTED="$SHA" --setenv=ROLLBACK_TO="$PREVIOUS" /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'if [ "$(readlink -f /opt/lifeos-buzz-mcp/current)" = "/opt/lifeos-buzz-mcp/releases/$EXPECTED" ]; then ln -sfn "releases/$ROLLBACK_TO" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp hermes-eval-backend hermes-eval-buzz; fi' || { echo "rollback guard failed to arm; stopping before switch" >&2; exit 1; }
+TIMER_ROW=$(sudo systemctl list-timers --all --no-legend "$ROLLBACK_UNIT.timer")
+printf '%s\n' "$TIMER_ROW"
+printf '%s\n' "$TIMER_ROW" | grep -Fq "$ROLLBACK_UNIT.timer" || { echo "rollback timer is not listed; stopping before switch" >&2; exit 1; }
+sudo systemctl is-active --quiet "$ROLLBACK_UNIT.timer" || { echo "rollback timer is not active; stopping before switch" >&2; exit 1; }
+sudo env EXPECTED="$SHA" /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'ln -sfn "releases/$EXPECTED" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp'
+# Refresh Hermes only after Buzz active + 401; keep the rollback guard armed.
+registrations() { sed -n 's/^registrations: *\([0-9][0-9]*\)$/\1/p'; }
+BEFORE=$(sh tools/hermes_relist.sh --check | registrations)   # counted after the Buzz restart: only a later one is proof
+test -n "$BEFORE" || { echo "Hermes registrations cannot be counted; keep rollback armed" >&2; exit 1; }
+sh tools/hermes_relist.sh
+HERMES_CHECK=$(sh tools/hermes_relist.sh --check)
+printf '%s\n' "$HERMES_CHECK"
+AFTER=$(printf '%s\n' "$HERMES_CHECK" | registrations)
+test "${AFTER:-0}" -gt "$BEFORE" || { echo "Hermes has not registered since this release's restart; keep rollback armed" >&2; exit 1; }
+if printf '%s\n' "$HERMES_CHECK" | grep -q 'MISSING'; then echo "Hermes is missing a required tool; keep rollback armed" >&2; exit 1; fi
+for TOOL in day_snapshot calendar_events todoist_tasks memory_recall; do
+  printf '%s\n' "$HERMES_CHECK" | grep -Fq "  has $TOOL" || { echo "Hermes tool check incomplete; keep rollback armed" >&2; exit 1; }
+done
+EXPECTED=$(printf '%s\n' "$HERMES_CHECK" | sed -n 's/^gateway release: *releases\///p')
+test "$EXPECTED" = "$SHA" || { echo "Hermes check is for a different release; keep rollback armed" >&2; exit 1; }
+# The final SSH call passes the checked release to Oracle; it does not rely on the earlier Oracle shell's variables.
+ssh -o BatchMode=yes opc@lifeos-edge-01 "sudo env EXPECTED='$EXPECTED' /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'test \"\$(readlink -f /opt/lifeos-buzz-mcp/current)\" = \"/opt/lifeos-buzz-mcp/releases/\$EXPECTED\" && systemctl is-active --quiet lifeos-buzz-mcp && test \"\$(curl -s -o /dev/null -w \"%{http_code}\" -X POST http://127.0.0.1:8787/mcp -d \"{}\")\" = 401 && systemctl is-active --quiet hermes-eval-backend && systemctl is-active --quiet hermes-eval-buzz && systemctl is-active --quiet buzz-release-rollback-\$EXPECTED.timer && systemctl stop buzz-release-rollback-\$EXPECTED.service buzz-release-rollback-\$EXPECTED.timer'"
 ```
+
+The timer is transient and collected; it leaves no timer unit file. A same-SHA rerun uses the original `PREVIOUS` from its successful release record instead of treating the target as its own rollback. The release stops before switching if that record is absent, points at the target, or is not installed. Arming and confirming the timer are mandatory before the switch. The rollback shares a lock with the switch and final check, and only changes `current` if it still names the guarded SHA; rollback restarts Buzz and both Hermes services. Hermes must have written a registration after this release's Buzz restart: the lines in its log are counted before and after the Hermes restart, and a count that did not grow (also after a log rotation) keeps the guard armed. The check output must name this SHA and contain every expected `has` line with no `MISSING`. Only then does the locked Oracle command confirm that exact release, Buzz active + 401, both Hermes services and an active rollback timer before stopping the rollback service and timer. If the guard expires during checks, rollback wins the lock and the final command refuses to disarm it.
 
 Rollback: point `current` back at the previous release directory and restart; the service keeps no ledger or database.
 
