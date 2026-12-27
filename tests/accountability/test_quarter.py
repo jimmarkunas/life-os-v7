@@ -80,19 +80,45 @@ class Quarter(unittest.TestCase):
         approval = "SYNTHETIC approval"
         for digest, words in (("0" * 12, approval), (found["digest"], "  ")):
             with self.assertRaises(quarter.QuarterError):
-                quarter.load(found, digest, words, self.path)
+                quarter.load(Jira(), found, digest, words, TODAY, self.path)
+        later = Jira()
+        later.rows[-1] = issue("MEJ-10", "MEJ-1", done=True, resolution="Won't Do")
+        with self.assertRaises(quarter.QuarterError):  # Jira changed after the draft
+            quarter.load(later, found, found["digest"], approval, TODAY, self.path)
         self.assertEqual(json.loads(self.path.read_text())["quarters"], {})
-        self.assertEqual(quarter.load(found, found["digest"], approval, self.path)["tasks"], 1)
+        self.assertEqual(quarter.load(Jira(), found, found["digest"], approval, TODAY, self.path)["tasks"], 1)
         row = json.loads(self.path.read_text())["quarters"]["2027-q1"]["boards"]["MEJ"]
         self.assertEqual((row["approval_ref"], row["tasks"]["MEJ-10"]["effective"]), (approval, "2027-01-06"))
         with self.assertRaises(quarter.QuarterError):
-            quarter.load(found, found["digest"], approval, self.path)
+            quarter.load(Jira(), found, found["digest"], approval, TODAY, self.path)
         with self.assertRaises(quarter.QuarterError):  # not finished yet
             quarter.figures(Jira(), 2027, 1, "MEJ", TODAY, self.path)
         published = quarter.figures(Jira(), 2027, 1, "MEJ", date(2027, 4, 7), self.path)
         self.assertEqual(published["figures"], {"MEJ-1": [0, 1]})
         with self.assertRaises(quarter.QuarterError):  # published figures are never edited
             quarter.figures(Jira(), 2027, 1, "MEJ", date(2027, 4, 7), self.path)
+
+    def test_loaded_lists_explain_what_they_left_out_and_read_as_ready(self):
+        baseline = {"approved": True, "baseline_id": "SYNTHETIC", "approval_ref": "SYNTHETIC"}
+        boards = {}
+        for board, key in (("JFM", "JFM-10"), ("MEJ", "MEJ-10")):
+            goal = key[:-1]
+            row = {"parent": goal, "goal": goal, "reason": "s", "approval": "s", "effective": "2026-10-07"}
+            boards[board] = dict(baseline, tasks={key: row})
+        self.path.write_text(json.dumps({"schema_version": 2, "quarters": {"2026-q4": {"boards": boards}}}))
+        jira = Jira(epics=("JFM-1", "MEJ-1"))
+        for board in ("JFM", "MEJ"):
+            found = quarter.draft(jira, 2027, 1, board, TODAY)
+            quarter.load(jira, found, found["digest"], "SYNTHETIC approval", TODAY, self.path)
+        manifest = json.loads(self.path.read_text())
+        left = manifest["quarters"]["2027-q1"]["boards"]["JFM"]["explanations"]
+        self.assertEqual(sorted(left), ["JFM-11", "JFM-12", "JFM-13"])
+        self.assertEqual(
+            promotion.reconcile([{"key": k, "explanation": v} for k, v in left.items()])["unexplained"], []
+        )
+        result = quarter.check(jira, 2027, 1, TODAY, manifest)
+        self.assertTrue(result["ready"], result)
+        self.assertIn("publish the 2026-q4 figures", result["boards"]["JFM"]["later"][0])
 
     def test_every_quarter_has_its_week_and_the_promotion_moves_on(self):
         self.assertEqual(quarter.due_for_check(date(2026, 12, 30)), (2027, 1))

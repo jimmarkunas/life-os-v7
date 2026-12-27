@@ -59,10 +59,11 @@ def due_for_check(today):
     return upcoming(today) if last - today < timedelta(days=7) else None
 
 
-def digest(year, n, board, tasks):
-    """What an approval covers: the quarter, the board and each key with its goal."""
+def digest(year, n, board, tasks, left_out):
+    """What an approval covers: the quarter, the board, each key with its goal and each key left out with why."""
     pairs = sorted((key, row["goal"]) for key, row in tasks.items())
-    return hashlib.sha256(json.dumps([quarter_id(year, n), board, pairs]).encode()).hexdigest()[:12]
+    covered = [quarter_id(year, n), board, pairs, sorted(left_out.items())]
+    return hashlib.sha256(json.dumps(covered).encode()).hexdigest()[:12]
 
 
 def draft(jira, year, n, board, today):
@@ -95,7 +96,7 @@ def draft(jira, year, n, board, today):
         "epics": epics,
         "tasks": tasks,
         "left_out": left_out,
-        "digest": digest(year, n, board, tasks),
+        "digest": digest(year, n, board, tasks, left_out),
     }
 
 
@@ -130,6 +131,14 @@ def _goal_problems(found):
     return out
 
 
+def _finished_early(jira, key, fields, first):
+    """True for a listed task finished before its quarter: it can never count and stops the promotion."""
+    status = fields.get("status") or {}
+    if (status.get("statusCategory") or {}).get("key") != "done" or closure.classify(fields) == "cancelled":
+        return False
+    return read._first_verified_done(jira, key, status.get("id")) < first
+
+
 def _list_problems(jira, year, n, board, epics, manifest):
     first, _ = read.quarter_bounds(year, n)
     try:
@@ -140,45 +149,52 @@ def _list_problems(jira, year, n, board, epics, manifest):
     stray = sorted(k for k, v in row["tasks"].items() if v["goal"] not in epics)
     if stray:
         out.append(f"approved list: {len(stray)} keys point at a goal that is not this quarter's Epic ({stray[0]})")
-    gone = sorted(set(row["tasks"]) - set(promotion_inputs._members(jira, sorted(row["tasks"]))))
+    members = promotion_inputs._members(jira, sorted(row["tasks"]))
+    gone = sorted(set(row["tasks"]) - set(members))
     if gone:
         out.append(f"approved list: not a Task or Story in Jira now: {', '.join(gone[:10])}")
+    early = sorted(k for k, fields in members.items() if _finished_early(jira, k, fields, first))
+    if early:
+        out.append(f"approved list: finished before the quarter: {', '.join(early[:10])}")
     return out
 
 
 def _baseline_problems(jira, year, n, board, today, manifest):
+    """-> (missing now, due later). Figures cannot exist before their quarter ends, so until then they are not a gap."""
     before = read.previous(year, n)
     name = quarter_id(*before)
     first, last = read.quarter_bounds(*before)
     try:
         read._frozen_row(first, manifest, board)
     except JiraError:
-        return [f"previous quarter: no approved list for {name}"]
+        return [f"previous quarter: no approved list for {name}"], []
     try:
         history = promotion_inputs._history(jira, board, year, n, today, manifest)
     except JiraError as error:
-        return [f"previous quarter: {name} figures cannot be counted ({error})"]
+        return [f"previous quarter: {name} figures cannot be counted ({error})"], []
     if history is None:
-        when = "publish them now" if today > last else f"possible from {last + timedelta(days=1):%b %d %Y}"
-        return [f"previous quarter: {name} figures are not published ({when})"]
+        if today > last:
+            return [f"previous quarter: {name} figures are not published (publish them now)"], []
+        return [], [f"publish the {name} figures on {last + timedelta(days=1):%b %d %Y}"]
     if history["before"] != history["after"]:
-        return [f"previous quarter: the published {name} figures no longer match a fresh count"]
-    return []
+        return [f"previous quarter: the published {name} figures no longer match a fresh count"], []
+    return [], []
 
 
 def check(jira, year, n, today, manifest=None):
-    """-> {"quarter", "ready", "boards": {board: {"goals", "tasks", "missing": [words]}}}. An unreadable board is not
-    ready; nothing is guessed."""
+    """-> {"quarter", "ready", "boards": {board: {"goals", "tasks", "missing": [words], "later": [words]}}}. An
+    unreadable board is not ready; nothing is guessed."""
     boards = {}
     for _, board in read.PEOPLE:
         try:
             found = draft(jira, year, n, board, today)
             missing = _goal_problems(found)
             missing += _list_problems(jira, year, n, board, set(found["epics"]), manifest)
-            missing += _baseline_problems(jira, year, n, board, today, manifest)
-            boards[board] = {"goals": len(found["epics"]), "tasks": len(found["tasks"]), "missing": missing}
+            gaps, later = _baseline_problems(jira, year, n, board, today, manifest)
+            boards[board] = {"goals": len(found["epics"]), "tasks": len(found["tasks"])}
+            boards[board].update(missing=missing + gaps, later=later)
         except JiraError as error:
-            boards[board] = {"goals": 0, "tasks": 0, "missing": [f"Jira could not be read ({error})"]}
+            boards[board] = {"goals": 0, "tasks": 0, "missing": [f"Jira could not be read ({error})"], "later": []}
     ready = not any(row["missing"] for row in boards.values())
     return {"quarter": quarter_id(year, n), "ready": ready, "boards": boards}
 
@@ -214,14 +230,17 @@ def _write_manifest(path, manifest):
     Path(path).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def load(found, expected, approval, path=read.MEJ_MEMBERSHIP):
+def load(jira, found, expected, approval, today, path=read.MEJ_MEMBERSHIP):
     """Write one approved draft as that quarter's frozen list and read it back. `expected` is the digest the approver
-    saw, so a changed draft is refused; an approved list is never overwritten."""
+    saw: a changed file is refused, and so is a list Jira no longer gives (a task finished, added or moved since).
+    Each key left out is recorded with why, so the promotion check does not count it as unexplained. An approved list
+    is never overwritten."""
     year, n = parse(found.get("quarter"))
     board, tasks = found.get("board"), found.get("tasks")
     if board not in dict(read.PEOPLE).values() or not isinstance(tasks, dict) or not tasks:
         raise QuarterError("the draft holds no tasks for a known board")
-    if digest(year, n, board, tasks) != expected:
+    left_out = found.get("left_out") or {}
+    if digest(year, n, board, tasks, left_out) != expected:
         raise QuarterError("the draft is not the one that was approved (digest differs)")
     if not str(approval or "").strip():
         raise QuarterError("the approval words are required")
@@ -232,6 +251,8 @@ def load(found, expected, approval, path=read.MEJ_MEMBERSHIP):
         entry = manifest["quarters"][name] = {"boards": {"MEJ": entry}}
     if board in entry["boards"]:
         raise QuarterError(f"{board} already has a list for {name}")
+    if draft(jira, year, n, board, today)["digest"] != expected:
+        raise QuarterError("Jira changed since this draft: draft again and have the new list approved")
     approval = approval.strip()
     entry["boards"][board] = {
         "approved": True,
@@ -246,6 +267,10 @@ def load(found, expected, approval, path=read.MEJ_MEMBERSHIP):
                 "effective": first.isoformat(),
             }
             for key, row in sorted(tasks.items())
+        },
+        "explanations": {
+            key: {"by": "quarter load", "what": f"left out of the {name} list: {why}", "source": approval}
+            for key, why in sorted(left_out.items())
         },
     }
     _checked_write(path, manifest, board, first)
@@ -306,17 +331,18 @@ def main(argv=None, environ=None, jira=None, today=None, deliver=send):
     environ = os.environ if environ is None else environ
     today = today or clock.today_ct()
     try:
-        if args.action == "load":
-            found = json.loads(Path(args.file or "").read_text(encoding="utf-8"))
-            print(json.dumps(load(found, args.digest, args.approval, args.manifest)))
-            return 0
         jira = jira or Jira.from_env(environ)
         year, n = parse(args.quarter) if args.quarter else upcoming(today)
-        if args.action == "figures":
+        if args.action == "load":
+            found = json.loads(Path(args.file or "").read_text(encoding="utf-8"))
+            print(json.dumps(load(jira, found, args.digest, args.approval, today, args.manifest)))
+        elif args.action == "figures":
             if not (args.quarter and args.board):
                 raise QuarterError("figures needs --quarter and --board")
             print(json.dumps(figures(jira, year, n, args.board, today, args.manifest)))
         elif args.action == "draft":
+            if args.out and Path(args.out).resolve().is_relative_to(Path(__file__).resolve().parents[2]):
+                raise QuarterError("--out must be outside this public repository: the files hold ticket titles")
             for board in [args.board] if args.board else [board for _, board in read.PEOPLE]:
                 found = draft(jira, year, n, board, today)
                 _print_draft(found, args.titles)
