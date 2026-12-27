@@ -2,6 +2,7 @@
 look like a password, a key, or a government or card number, and the part that answers a question. Standard library only."""
 
 import csv
+import hashlib
 import io
 import math
 import posixpath
@@ -17,6 +18,22 @@ from lifeos.platform.graph import graph_workspace_exclude as exclude
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 UNPACKED_MAX = 20_000_000  # bytes read from one workbook, all parts together: a small zip can unpack to gigabytes
 PARTS_MAX, CELLS_MAX, COLUMNS_MAX = 2_000, 200_000, 500
+# Files that are never opened, quoted or named: the sheet that holds credentials in plain text. Only the hash of its
+# squashed name is kept here, not the name, and it is looked for in every stretch of that length inside a file name, so
+# an extension, "(1)", "copy of" or a "- backup" in front of or behind it changes nothing.
+BARRED_LENGTH = 15
+BARRED = frozenset({"".join(("05b9172dd212f8a1", "430d31731419dbd3", "da513082626d443f", "5a1e621b6868f451"))})
+
+
+def barred(name):
+    """True for a file name that must never be opened, quoted or named."""
+    squashed = re.sub(r"[^a-z0-9]", "", str(name or "").casefold())
+    return any(
+        hashlib.sha256(squashed[i : i + BARRED_LENGTH].encode()).hexdigest() in BARRED
+        for i in range(len(squashed) - BARRED_LENGTH + 1)
+    )
+
+
 LEFT_OUT = "[left out: this line looks like a password, a key or an ID number]"
 
 SECONDS_MAX, ROWS_MAX = 3.0, 5_000  # the work on one file

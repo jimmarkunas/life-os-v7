@@ -79,7 +79,7 @@ _NOT_TEXT = ("code", "child_page", "child_database")
 SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
 SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
 POLL_SECONDS, LIST_SECONDS = 300, 3600  # what changed lately; every page, which also shows what moved or is gone
-RULES = "3"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
+RULES = "4"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
 # Below one of the first two nothing fits well, and the answer says so; it never takes a passage away. What is as close as
 # SURE fits, whatever its words. Measured with nomic-embed-text over this repository's public rule files: the best passage
 # for a related made-up question scored 0.65 to 0.76, for an unrelated one 0.43 to 0.60; over the real pages an unrelated
@@ -191,8 +191,26 @@ def _open(block):
             out += [x for n in run for x in lines[n].split("\n")]
             continue
         text, _ = drive_text.table([(n, lines[n].split(" | ")) for n in run], "t")
-        found = (x.split("] ", 1)[1] for x in text.split("\n") if x)
-        out += [x for x in found if x != drive_text.LEFT_OUT]
+        out += _headed(text)
+    return out
+
+
+def _headed(text):
+    """The lines of one table as `drive_text.table` wrote them: the header row, and each row with its column headings
+    in front of its values ("Status: Done | Owner: Pat"), so a row read by itself still says what each value is."""
+    head, out = None, []
+    for line in (x for x in text.split("\n") if x):
+        tag, _, body = line.partition("] ")
+        if body == drive_text.LEFT_OUT or line == drive_text.LEFT_OUT:
+            continue
+        cells = body.split(" | ")
+        if tag.endswith(", header"):
+            head = cells
+            out.append(body)
+        elif head and len(cells) == len(head):
+            out.append(" | ".join(f"{h}: {c}" for h, c in zip(head, cells) if c and h))
+        else:
+            out.append(body)
     return out
 
 
@@ -301,7 +319,7 @@ class CanonSearch:
         self._vectors = {}  # passage id -> (page id, the vector, its short form), both as _known gives them
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
         self._changing = threading.Lock()  # what is held here and what the file holds change together
-        self._listed, self.failed, self.whole = None, 0, False
+        self._listed, self.failed, self.whole, self.gave_up = None, 0, False, False
         try:
             self._load()
         except (sqlite3.DatabaseError, ValueError, TypeError):  # damaged: it holds nothing that Notion does not have
@@ -383,6 +401,7 @@ class CanonSearch:
     def refresh(self):
         """Read and measure what changed since the last round; the first round reads everything."""
         with self._busy:
+            was = self.whole  # a page found now makes `whole` false at once; the hourly full round is not waited for
             full = self._listed is None or time.monotonic() - self._listed > LIST_SECONDS
             listed = self._list(full)
             with concurrent.futures.ThreadPoolExecutor(
@@ -396,12 +415,29 @@ class CanonSearch:
                     concurrent.futures.wait([reading], 1)
                 reading.result()
             self._measure()
-            # a few pages that never can be read are tried every hour and do not keep the rest "loading" for ever
-            if full and self.failed * 100 <= self.counts()["pages"]:
+            # "complete" only when every page known, every approved root included, has been read: one that could not be
+            # read, or a root not yet listed or read, keeps the answer saying that pages are still loading
+            if (full or was) and self.failed == 0 and self._roots_read():
                 with self._open() as db:
                     self._about(db, "whole", "1")
                 self.whole = True
+            else:
+                self._unfinished()
+            self.gave_up = self.failed > 0  # a round that ended with a page it could not read says so
             self._listed = time.monotonic() if full else self._listed
+
+    def _roots_read(self):
+        """True when every approved root is known and, for a page, read; a table is known when its rows were asked for."""
+        with self._open() as db:
+            nodes = {mark(i): kind for i, kind in db.execute("SELECT id, kind FROM node")}
+            read = {mark(i) for (i,) in db.execute("SELECT id FROM page")}
+        return all(r in nodes and (nodes[r] != "page_id" or r in read) for r in ROOTS)
+
+    def _unfinished(self):
+        """Pages are known that are not read: the answer says so until they are."""
+        self.whole = False
+        with self._open() as db:
+            self._about(db, "whole", "0")
 
     def _list(self, full):
         """Keep where every page hangs and when it was edited, the newest first. -> the ids seen."""
@@ -547,6 +583,8 @@ class CanonSearch:
             self._about(db, "left_out", json.dumps(left))
         for ident in set(kept) - inside:
             self._keep(ident, None, [], True)
+        if any(held.get(ident) is None for *_, ident in todo):  # a page never read yet: not complete until it is
+            self._unfinished()
         todo.sort(key=lambda t: t[1], reverse=True)
         todo.sort(key=lambda t: t[0])  # root by root, the newest page first
         done = {ident for *_, ident in todo}
@@ -558,6 +596,7 @@ class CanonSearch:
                         with self._open() as db:
                             if self._order(db, child) is not None:
                                 todo.append((0, "", child))
+                                self.whole = False  # a page below that was not known: not complete until it is read
             except Exception:  # noqa: BLE001  one page that cannot be read does not hide the others
                 self.failed += 1
 
@@ -880,7 +919,9 @@ class CanonSearch:
                     **({"uncertain": "found by its words only, not by its meaning"} if near is None else {}),
                 }
             )
-        if not self.whole or (near is not None and not self._vectors):
+        if self.gave_up:
+            note["canon"] = "could_not_be_read"
+        elif not self.whole or (near is not None and not self._vectors):
             note["canon"] = "loading"
         if facts and near is not None:  # the words alone cannot say that nothing fits
             words = self._words(question)
