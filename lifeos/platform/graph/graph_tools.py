@@ -3,6 +3,7 @@
 Served only while the caller holds a live grant, the input is a plain LIFE-n, LOS8-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
 
 from contextlib import suppress
+import concurrent.futures
 import contextlib
 import contextvars
 from datetime import datetime, timezone
@@ -325,6 +326,7 @@ READ_BUDGET = (
 
 # One answer of ask_sources, inside the limit above: naming the target, then the sources side by side, then the checks
 ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 4.8, 2.5, 0.6
+DRIVE_SECONDS = 3.0  # Drive's own limit for the search and every read together; late is left out and named once
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
 SHOWN = contextvars.ContextVar("graph_tools_shown", default=None)  # facts to mark shown once the answer is returned
 
@@ -871,89 +873,120 @@ def _asked(source, args, state, now):
             query = args.get("_find") or (_drive_query(args["question"]) if quiet else args["question"][:300])
             if not query:
                 return _drive_none(args, account, now) if quiet else None
-            found = search(account, query, DRIVE_FOUND)
-            if not _drive_allowed(args, state, account, "drive_search"):
-                return None
-            rows = found.get("results") if isinstance(found, dict) else None
-            fetched = found.get("fetched_at") if isinstance(found, dict) else None
-            if not isinstance(rows, list):
-                return None
-            if not rows and quiet:
-                return _drive_none(args, account, now, fetched)
-            if not rows:
-                return {
-                    "facts": [
-                        {
-                            "subject": f"Drive search {account}",
-                            "value": "No matching file was returned by the authorized Drive search.",
-                        }
-                    ],
-                    "freshness": "fresh",
-                    "provenance": {"source": "drive", "account": account, "fetched_at": fetched or ct_stamp.stamp(now)},
-                }
-            doc, part, opened, hidden, find = None, "", False, 0, args.get("_find")
-            rows = _newest_first(rows)
-            for hit in rows[:DRIVE_HITS]:
-                if args.get("_due") and time.monotonic() >= args["_due"]:
-                    return None  # too late to be used: no more files are opened for an answer already given
-                file_id = hit.get("id") if isinstance(hit, dict) else None
-                if not isinstance(file_id, str) or not _drive_allowed(args, state, account, "drive_read"):
-                    return None
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=DRIVE_HITS + 1)
+            try:
+                began = time.monotonic()
+                limit = began + DRIVE_SECONDS
+                if args.get("_due"):
+                    limit = min(limit, args["_due"])  # never past the answer's own end
+
+                def _within_limit(future):
+                    """-> (finished, value or None); a call that raised is finished with None; one still running is not."""
+                    concurrent.futures.wait([future], timeout=max(0.0, limit - time.monotonic()))
+                    if not future.done():
+                        return False, None
+                    return True, (future.result() if future.exception() is None else None)
+
                 try:
-                    got = read(account, file_id, find, args["question"])
-                except Exception:  # noqa: BLE001  gone or export refused: this file only, the next hit is tried
-                    got = None
-                if not _drive_allowed(args, state, account, "drive_read"):
+                    done, found = _within_limit(pool.submit(search, account, query, DRIVE_FOUND))
+                    if not done:
+                        return memory_router._LATE  # late: the router names it once, as could_not_be_read
+                except Exception:  # noqa: BLE001
                     return None
-                got = got if isinstance(got, dict) else {}
-                name = drive_text.safe(str(got.get("name") or hit.get("name") or file_id)).strip()
-                if not name or drive_text.LEFT_OUT in name:  # a name gets the cleaning the text gets
-                    name = "a file"
-                if isinstance(got.get("text"), str):
-                    opened, text = True, drive_text.safe(got["text"])
-                    if quiet and graph_workspace_exclude.TGP.search(f"{name}\n{text}"):
-                        continue  # client matter (TGP, TPG) anywhere in the file: it shows nothing
-                    hidden += got.get("private_lines_left_out") or 0
-                    part = drive_text.passage(text, args["question"], find, FACT_MAX)
-                    if not part and not find and drive_text.answers(name, args["question"]):
-                        part = text[:FACT_MAX]
-                    fits = (
-                        _drive_fits(name, part, args["question"])
-                        if quiet
-                        else drive_text.answers(f"{name} {part}", args["question"])
-                    )
-                    if part and (find or fits):
-                        doc = got
-                        break
-                if (
-                    not isinstance(got.get("text"), str) or got.get("tabs_not_read") or got.get("rows_not_read")
-                ):  # it may hold the answer unread
-                    note = args.get("_note")
-                    if isinstance(note, dict):
-                        note.setdefault("unreadable", set()).add(file_id)  # counted, never named: it was not opened
-            if doc is None and not opened:
-                return None
-            if doc is None and quiet:
-                return _drive_none(args, account, now, fetched)
-            if doc is None:
-                doc, said = {"fetched_at": fetched}, "The files that were found do not state this"
-                facts = [{"subject": f"Drive search {account}", "value": f"{said}{_hidden(hidden)}."}]
-            else:
-                link, modified = doc.get("web_view_link"), doc.get("modified")
-                if not isinstance(doc.get("name"), str) or not isinstance(link, str) or not isinstance(modified, str):
+                if not _drive_allowed(args, state, account, "drive_search"):
                     return None
-                late = f"; {doc['rows_not_read']} row(s) were not read" if doc.get("rows_not_read") else ""
-                said = f"{link} (last changed {modified}{_hidden(hidden)}{late})\n{part}"
-                facts = [{"subject": f"Drive file {name}", "value": said}]
-            return {
-                "facts": facts,
-                "freshness": "fresh",
-                "provenance": {
-                    "source": "drive",
-                    "account": account,
-                    "fetched_at": doc.get("fetched_at") or fetched or ct_stamp.stamp(now),
-                },
-            }
+                rows = found.get("results") if isinstance(found, dict) else None
+                fetched = found.get("fetched_at") if isinstance(found, dict) else None
+                if not isinstance(rows, list):
+                    return None
+                if not rows and quiet:
+                    return _drive_none(args, account, now, fetched)
+                if not rows:
+                    return {
+                        "facts": [
+                            {
+                                "subject": f"Drive search {account}",
+                                "value": "No matching file was returned by the authorized Drive search.",
+                            }
+                        ],
+                        "freshness": "fresh",
+                        "provenance": {
+                            "source": "drive",
+                            "account": account,
+                            "fetched_at": fetched or ct_stamp.stamp(now),
+                        },
+                    }
+                doc, part, opened, hidden, find = None, "", False, 0, args.get("_find")
+                rows = _newest_first(rows)
+                hits = [h for h in rows[:DRIVE_HITS] if isinstance(h, dict) and isinstance(h.get("id"), str)]
+                if len(hits) < len(rows[:DRIVE_HITS]) or not _drive_allowed(args, state, account, "drive_read"):
+                    return None
+                # the reads run together, not one after the other; they are weighed in relevance order, the first that fits wins
+                reads = [pool.submit(read, account, h["id"], find, args["question"]) for h in hits]
+                for hit, future in zip(hits, reads, strict=True):
+                    file_id = hit["id"]
+                    finished, got = _within_limit(future)
+                    if not finished:
+                        return memory_router._LATE  # Drive's own time is spent: left out, and named once
+                    if not _drive_allowed(args, state, account, "drive_read"):
+                        return None
+                    got = got if isinstance(got, dict) else {}
+                    name = drive_text.safe(str(got.get("name") or hit.get("name") or file_id)).strip()
+                    if not name or drive_text.LEFT_OUT in name:  # a name gets the cleaning the text gets
+                        name = "a file"
+                    if isinstance(got.get("text"), str):
+                        opened, text = True, drive_text.safe(got["text"])
+                        hidden += got.get("private_lines_left_out") or 0
+                        part = drive_text.passage(text, args["question"], find, FACT_MAX)
+                        if not part and not find and drive_text.answers(name, args["question"]):
+                            part = text[:FACT_MAX]
+                        if quiet and graph_workspace_exclude.TGP.search(f"{name}\n{part}"):
+                            part = (
+                                ""  # client matter (TGP, TPG) in the file's name or the passage shown: it shows nothing
+                            )
+                        fits = (
+                            _drive_fits(name, part, args["question"])
+                            if quiet
+                            else drive_text.answers(f"{name} {part}", args["question"])
+                        )
+                        if part and (find or fits):
+                            doc = got
+                            break
+                    if (
+                        not isinstance(got.get("text"), str) or got.get("tabs_not_read") or got.get("rows_not_read")
+                    ):  # it may hold the answer unread
+                        note = args.get("_note")
+                        if isinstance(note, dict):
+                            note.setdefault("unreadable", set()).add(file_id)  # counted, never named: it was not opened
+                if doc is None and not opened:
+                    return None
+                if doc is None and quiet:
+                    return _drive_none(args, account, now, fetched)
+                if doc is None:
+                    doc, said = {"fetched_at": fetched}, "The files that were found do not state this"
+                    facts = [{"subject": f"Drive search {account}", "value": f"{said}{_hidden(hidden)}."}]
+                else:
+                    link, modified = doc.get("web_view_link"), doc.get("modified")
+                    if (
+                        not isinstance(doc.get("name"), str)
+                        or not isinstance(link, str)
+                        or not isinstance(modified, str)
+                    ):
+                        return None
+                    late = f"; {doc['rows_not_read']} row(s) were not read" if doc.get("rows_not_read") else ""
+                    said = f"{link} (last changed {modified}{_hidden(hidden)}{late})\n{part}"
+                    facts = [{"subject": f"Drive file {name}", "value": said}]
+                return {
+                    "facts": facts,
+                    "freshness": "fresh",
+                    "provenance": {
+                        "source": "drive",
+                        "account": account,
+                        "fetched_at": doc.get("fetched_at") or fetched or ct_stamp.stamp(now),
+                    },
+                }
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)  # a late call is left behind, never waited for
         target = {
             "source": source,
             "path" if source == "github" else "page_id": args.get(

@@ -171,6 +171,65 @@ class EveryQuestion(unittest.TestCase):
         self.ask("What is the status of LOS8-42?", drive)
         self.assertEqual(drive.searches, [])
 
+    def test_a_slow_drive_still_answers_inside_its_three_seconds_because_the_reads_run_together(self):
+        drive = Drive()
+        rows = [0, 12, 1]  # the file that answers comes third, after two that do not fit
+
+        def search(*_a):
+            time.sleep(1.0)
+            return {
+                "results": [
+                    {
+                        "id": f"f{i:08d}",
+                        "name": FILES[i][0],
+                        "web_view_link": "https://drive.example/x",
+                        "modified": "2026-12-20",
+                    }
+                    for i in rows
+                ][::-1]
+            }
+
+        def read(account, file_id, find, question):
+            time.sleep(1.5)
+            return drive.read(account, file_id, find, question)
+
+        began = time.monotonic()
+        out = self.ask(
+            "What does the irrigation schedule say about the timer?", drive, drive_search=search, drive_read=read
+        )
+        took = time.monotonic() - began
+        self.assertLess(took, 3.2)
+        self.assertEqual(self.shown(out), ["Drive file Garden irrigation schedule"])
+        self.assertNotIn("drive", out["skipped"])
+
+    def test_drive_past_its_own_three_seconds_is_left_out_and_named_once(self):
+        release, drive = threading.Event(), Drive()
+
+        def read(*_a):
+            release.wait(6)
+            return {}
+
+        began = time.monotonic()
+        out = self.ask("What does the irrigation schedule say about the timer?", drive, drive_read=read)
+        took = time.monotonic() - began
+        release.set()
+        self.assertLess(took, 3.5)
+        self.assertEqual(self.shown(out), [])
+        self.assertEqual(out["skipped"].get("drive"), "could_not_be_read")
+        self.assertEqual(len(drive.searches), 1)
+
+    def test_client_matter_is_judged_on_the_name_and_the_passage_shown_not_the_whole_file(self):
+        far = "Padding line about nothing in particular.\n" * 60
+        files = [
+            (
+                "Kite workshop plan",
+                f"Blue ripstop fabric is needed for the kite workshop.\n{far}Ask TGP about the invoice.",
+            )
+        ]
+        out = self.ask("What fabric does the kite workshop need?", Drive(files))
+        self.assertEqual(self.shown(out), ["Drive file Kite workshop plan"])
+        self.assertNotIn("TGP", str(out["facts"]))
+
 
 if __name__ == "__main__":
     unittest.main()
