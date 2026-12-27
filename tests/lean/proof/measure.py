@@ -8,15 +8,18 @@ lines:   non-blank lines of test code each set needs: its test methods, the rest
          bases), and every module-level definition in a tests.* module they reach by name, followed transitively.
 seconds: wall time of one unittest run of the set in a fresh process, the median of three.
 reached: share of the executable lines of lifeos/jobs and lifeos/hiring that one run of the set executes.
-faults:  each fault in faults.json is put into the code alone; a set catches it when a test that passed before fails.
+faults:  each fault in faults.json is put alone into a throwaway copy of the folder (never this worktree); a set
+         catches it when a test that passed before fails there.
 """
 
 import ast
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -184,15 +187,15 @@ print(json.dumps(sorted(hit)))
 """
 
 
-def _run(script, test_ids, *extra):
-    ids_file = HERE / ".ids.json"
-    ids_file.write_text(json.dumps(test_ids))
+def _run(script, test_ids, *extra, cwd=ROOT):
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as ids_file:
+        json.dump(test_ids, ids_file)
     try:
         out = subprocess.run(
-            [PY, "-c", script, str(ids_file), *extra], cwd=ROOT, capture_output=True, text=True, timeout=900
+            [PY, "-c", script, ids_file.name, *extra], cwd=cwd, capture_output=True, text=True, timeout=900
         )
     finally:
-        ids_file.unlink(missing_ok=True)
+        os.unlink(ids_file.name)
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
@@ -224,27 +227,39 @@ def reached(test_ids):
 
 
 # faults ---------------------------------------------------------------------------------------------------------------
+def _copy():
+    """A throwaway copy of the folder's code and tests: faults go there, never into this worktree."""
+    copy = Path(tempfile.mkdtemp(prefix="lean-faults-"))
+    skip = shutil.ignore_patterns(".git", "__pycache__", "node_modules", ".venv")
+    for part in ("lifeos", "tests", "tools", "pyproject.toml", "mypy.ini"):
+        source = ROOT / part
+        if source.is_dir():
+            shutil.copytree(source, copy / part, ignore=skip)
+        elif source.exists():
+            shutil.copy2(source, copy / part)
+    return copy
+
+
 def faults(sets):
     listed = json.loads((HERE / "faults.json").read_text())
-    base = {name: set(_run(RUNNER, test_ids)["bad"]) for name, test_ids in sets.items()}
-    caught = {name: [] for name in sets}
-    for n, fault in enumerate(listed, 1):
-        path = ROOT / fault["file"]
-        original = path.read_text()
-        if original.count(fault["old"]) != 1:
-            raise SystemExit(f"fault {n} does not match exactly once in {fault['file']}")
-        try:
+    copy = _copy()
+    try:
+        base = {name: set(_run(RUNNER, test_ids, cwd=copy)["bad"]) for name, test_ids in sets.items()}
+        caught = {name: [] for name in sets}
+        for n, fault in enumerate(listed, 1):
+            path = copy / fault["file"]
+            original = path.read_text()
+            if original.count(fault["old"]) != 1:
+                raise SystemExit(f"fault {n} does not match exactly once in {fault['file']}")
             path.write_text(original.replace(fault["old"], fault["new"]))
             for name, test_ids in sets.items():
-                bad = set(_run(RUNNER, test_ids)["bad"]) - base[name]
-                if bad:
+                if set(_run(RUNNER, test_ids, cwd=copy)["bad"]) - base[name]:
                     caught[name].append(n)
-        finally:
             path.write_text(original)
-        print(
-            f"fault {n:2}: " + "  ".join(f"{name}={'caught' if n in caught[name] else 'missed'}" for name in sets),
-            flush=True,
-        )
+            marks = "  ".join(f"{name}={'caught' if n in caught[name] else 'missed'}" for name in sets)
+            print(f"fault {n:2}: {marks}", flush=True)
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
     return {name: len(c) for name, c in caught.items()}, caught, len(listed), {k: sorted(v) for k, v in base.items()}
 
 
