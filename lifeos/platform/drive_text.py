@@ -58,8 +58,10 @@ _VALUE = re.compile(
 _BARE = re.compile(r"(?<![\w/.-])(?=[\w+=-]*\d)(?=[\w+=-]*[a-z])(?=[\w+=-]*[A-Z])[\w+=-]{32,}(?![\w/])")
 _KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY")
 _URL = re.compile(r"https?://\S+")
-# In the first rows of a table a title may say more ("Login password / notes"), or less ("Pass", "Code").
+_CLOSE = re.compile(r" ?- ?")  # the groups of a card number, however wide the gaps between them
+# In the header row of a table a title may say more ("Login password / notes"), or less ("Pass", "Code").
 _TITLE = re.compile(rf"\b(?:{_NAMES}|{_IDS})\b|^\W*(?:pass|codes?|combo|log ?ins?|credentials?)\W*$", re.I)
+_BARE_TITLE = re.compile(rf"^\W*(?:(?:log ?in|site|account|user|admin|e-?mail|wi-?fi) )?(?:{_NAMES}|{_IDS})\W*$", re.I)
 _WORD_LIST = re.compile(r"\b(?:seed|recovery|backup|secret) (?:phrases?|words?|codes?|keys?)\b", re.I)
 _DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"), "-")
 _UNSEEN = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"))
@@ -75,7 +77,9 @@ def private_line(line):
     at in pieces that overlap, so no text can make the patterns slow."""
     line = _plain(line)
     return any(
-        _VALUE.search(piece) or exclude._card(plain := _URL.sub(" ", piece)) or _BARE.search(plain)
+        _VALUE.search(piece)
+        or exclude._card(_CLOSE.sub("-", " ".join((plain := _URL.sub(" ", piece)).split())))
+        or _BARE.search(plain)
         for piece in (line[at : at + 800] for at in range(0, max(1, len(line)), 500))
     )
 
@@ -88,8 +92,8 @@ def without_private(text):
         bare = _plain(line).strip()
         block = block or bool(_KEY_BLOCK.search(line))
         label = bool(bare) and len(bare) <= 60 and "-----" not in bare and bool(_LABEL.match(bare))
-        below = below and len(bare) <= 60 and not (bare.endswith(".") and bare.count(" ") > 3)
-        hide = bool(bare) and (block or private_line(line) or (below and not label))
+        below = below and not (bare.endswith(".") and bare.count(" ") > 3)  # a long cell of a table does not end it
+        hide = bool(bare) and (block or private_line(line) or (below and not label and len(bare) <= 60))
         below = below or label or (hide and bool(_WORD_LIST.search(bare)))
         block = block and "-----END" not in line
         count += hide
@@ -114,7 +118,7 @@ def safe(value):
 def table(rows, tab):
     """-> (text, lines left out): one line per row that names its tab, `[Tab, header] Id | Status`, `[Tab, row 7] A-1 | Done`.
     A row with a private value goes, and so does one with anything in a column whose title names a secret."""
-    out, count, secret, header, seen = [], 0, set(), False, 0
+    out, count, secret, header = [], 0, set(), False
     tab = "[left out]" if private_line(tab) else re.sub(r"[\[\]\s]+", " ", tab).strip()
     for number, cells in rows:
         cells = [" ".join(str(c).split()) for c in cells]
@@ -122,24 +126,22 @@ def table(rows, tab):
             cells.pop()
         if not cells:
             continue
-        titles = seen < 5
-        seen += 1
-        labels = {
-            n
-            for n, c in enumerate(map(_plain, cells))
-            if c and len(c) <= 60 and (_LABEL.match(c) or (titles and len(c) <= 40 and _TITLE.search(c)))
-        }
-        if titles and any(re.fullmatch(r"\W*fail(?:ed|s)?\W*", c, re.I) for c in cells):  # results: Pass beside Fail
-            labels = {n for n in labels if not re.fullmatch(r"\W*pass\W*", _plain(cells[n]), re.I)}
         filled = [c for c in cells if c]
+        first = not header and len(filled) > 1
+        plain = [_plain(c) for c in cells]
+        # In the header row a title may say more; anywhere else a cell may be the name of a task ("Reset the Wi-Fi password")
+        labels = {n for n, c in enumerate(plain) if (len(c) <= 60 and _LABEL.match(c)) or (first and _TITLE.search(c))}
+        if first and any(re.fullmatch(r"\W*fail(?:ed|s)?\W*", c, re.I) for c in cells):  # results: Pass beside Fail
+            labels = {n for n in labels if not re.fullmatch(r"\W*pass\W*", _plain(cells[n]), re.I)}
         hide = (
             any(n < len(cells) and cells[n] and n not in labels for n in secret)
             or (labels and any(c and n > min(labels) and n not in labels for n, c in enumerate(cells)))
             or any(private_line(c) for c in cells)
             or private_line(" ".join(filled))
         )
-        secret |= labels
-        first = not header and len(filled) > 1
+        # below the header only a bare name ("Password") is the title of a new table, and not when its value is beside it
+        lone = len(filled) == 1
+        secret |= {n for n in labels if first or (_BARE_TITLE.match(plain[n]) and (n or lone))}
         header = header or first
         count += hide
         out.append(f"[{tab}, {'header' if first else f'row {number}'}] " + (LEFT_OUT if hide else " | ".join(cells)))

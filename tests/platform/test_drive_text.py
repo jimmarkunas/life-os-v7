@@ -87,6 +87,9 @@ class DriveText(unittest.TestCase):
             "Security answer: sampletown",
             "Passwort: beispiel",
             "The password is abc",
+            "card 3782  822463  10005",
+            "card 3782 - 822463 - 10005",
+            "card 3782\t822463\t10005",
             "pwd: a1",
             "PIN 4471",
             "pass: 12ab",
@@ -110,6 +113,7 @@ class DriveText(unittest.TestCase):
             "Password\nhunter-2x",
             "Passport\nPat Sample\n123456789",
             "Site\nPassword\nMail\npat\nab12!cd",
+            "Site\nPassword\nA made-up note in one long cell that says nothing about it, only words\nhunter-2x",
             "Site\nPassword\nMail\npat\nhunter-2x",
         ):
             shown = D.without_private(block)[0]
@@ -145,6 +149,23 @@ class DriveText(unittest.TestCase):
         self.assertEqual(D.workbook(xlsx({"A": results}))[1], 0)
         text, _, _ = D.workbook(xlsx({"Cards": [["Name", "Card number"], ["Pat", 4111111111111111]]}))
         self.assertNotIn("4111", text)
+
+    def test_a_task_that_names_a_secret_hides_at_most_its_own_row(self):
+        tasks = ("Reset the Wi-Fi password", "Passport renewal", "Order door codes", "Add SSH keys", "Pass", "Password")
+        for task in tasks:
+            for at in (1, 2, 7):
+                for column in (0, 1):
+                    rows = [["Task", "Area", "State"]] + [[f"Paint kite {n}", "Shed", "open"] for n in range(30)]
+                    if column and task == "Password":
+                        continue  # that is the title of a second table
+                    rows[at][column] = task
+                    self.assertLessEqual(D.workbook(xlsx({"A": rows}))[1], 1, (task, at, column))
+        for title in ("Password", "Login password"):  # a second table, or a line above the header
+            for top in ([["Updated", "May"]], [["Task", "State"], ["Paint", "open"], ["Cut", "done"]]):
+                text = D.workbook(xlsx({"A": [*top, ["Site", title], ["Mail", "plainword"]]}))[0]
+                self.assertNotIn("plainword", text)
+        long = "The password that is used for the made-up portal"
+        self.assertNotIn("plainword", D.workbook(xlsx({"A": [["Site", long], ["Mail", "plainword"]]}))[0])
 
     def test_the_part_that_answers_is_the_header_and_the_best_row_or_the_best_passage(self):
         rows = [["Id", "Owner", "State"]] + [[f"S-{n}", "Pat", f"made-up filler {n}"] for n in range(200)]
