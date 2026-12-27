@@ -6,6 +6,7 @@ a fixed code and refuses."""
 
 import hashlib
 import hmac
+import functools
 import json
 import os
 import re
@@ -89,10 +90,24 @@ def _grant(row):
 
 
 def load(text=None, catalog_text=None):
-    """-> the clients, grants, access policy, catalog, tool purposes and community tenants."""
+    """-> the clients, grants, access policy, catalog, tool purposes and community tenants. Both files are read at every
+    call, so a change counts at once; the same two texts are checked and parsed once, which took most of the time of a
+    question that asks for ten rights."""
     try:
-        doc = json.loads(FILE.read_text() if text is None else text)
-        catalog = capability_catalog.load(CATALOG.read_text() if catalog_text is None else catalog_text)
+        texts = (
+            FILE.read_text() if text is None else text,
+            CATALOG.read_text() if catalog_text is None else catalog_text,
+        )
+    except Exception:  # noqa: BLE001  a fixed code only
+        raise AccessError("governance_unavailable") from None
+    return SimpleNamespace(from_file=text is None and catalog_text is None, **vars(_parsed(*texts)))
+
+
+@functools.lru_cache(maxsize=2)
+def _parsed(text, catalog_text):
+    try:
+        doc = json.loads(text)
+        catalog = capability_catalog.load(catalog_text)
         policy = access_policy.load(json.dumps(doc["policy"]))
         if G.SECRET.search(json.dumps({k: v for k, v in doc.items() if k != "note"})):
             raise ValueError("secret_in_data")
@@ -116,7 +131,6 @@ def load(text=None, catalog_text=None):
         ) or len({c["id"] for c in creds}) != len(creds):
             raise ValueError("bad_credentials")
         return SimpleNamespace(
-            from_file=text is None and catalog_text is None,
             credentials=creds,
             clients=tuple(doc["clients"]),
             grants=tuple(_grant(g) for g in doc["grants"]),
