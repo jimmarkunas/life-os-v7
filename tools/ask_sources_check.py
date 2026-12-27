@@ -41,7 +41,11 @@ CALLER = "mac-claude-code"  # its live grants decide what is read
 
 def place(facts, pattern):
     """Where the first passage that holds the answer stands, from 1; None when none does."""
-    held = [f"{f.get('title')} {f.get('heading')} {f['value']}" for f in facts if f["source"] == "notion"]
+    held = [
+        f"{f.get('title')} {f.get('heading')} {f.get('subject')} {f.get('ref')} {f['value']}"
+        for f in facts
+        if f["source"] in ("notion", "jira")
+    ]
     return next((n for n, text in enumerate(held, 1) if re.search(pattern, text, re.I | re.S)), None)
 
 
@@ -73,7 +77,7 @@ def ask(state, row):
     state["shown"] = {}  # every question is a first one; the rest of the state stays, as in the service
     began = time.monotonic()
     out = graph_tools.run("ask_sources", {"question": row["question"], "_client": CALLER}, state)
-    facts = [{k: f.get(k) for k in ("source", "title", "heading", "value")} for f in out["facts"]]
+    facts = [{k: f.get(k) for k in ("source", "title", "heading", "subject", "ref", "value")} for f in out["facts"]]
     seconds = round(time.monotonic() - began, 2)
     return {
         **row,

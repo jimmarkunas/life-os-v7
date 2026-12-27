@@ -137,6 +137,8 @@ def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
 TEXT_PROJECTS = "LIFE, LOS8"  # the projects `jira_ticket` may read (TICKET above): nothing wider
 TEXT_FIELDS = "summary,status,updated,description,comment"
 TEXT_TIMEOUT = 4  # seconds, inside the 4.8 an answer is given: a stuck read never outlives its question
+TEXT_READ = 40_000_000  # bytes of one answer: 25 long tickets with all their comments; a longer one is a failed read, never cut JSON
+TEXT_HITS = 25  # tickets the text request brings, for the check to rank (the title request brings `limit`)
 TEXT_MAX = 200_000  # characters of one ticket's own words kept: all of it is checked for what must stay out
 
 
@@ -178,7 +180,7 @@ def _clauses(field, terms, need):
 def text_searcher(base, email, token, opener=urllib.request.urlopen):
     """-> search(words, limit): read-only text searches over the tickets of TEXT_PROJECTS, with the same login as `reader`.
     Jira does not rank by fit, so it is asked for the tickets that hold as many of the words as an answer needs (not any
-    one of them), twice at the same time: once by title, once by title, description and comments. Title hits come first;
+    one of them), twice at the same time: once by title, once by title, description and comments. Title hits come first (`limit` of them; the text request brings TEXT_HITS, all for the caller to rank);
     one that is late or fails never costs the other its rows. Each row: key, summary, status, updated day, and `text`, the
     ticket's own words (description, then comments newest first, each with its day). Never writes."""
     auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
@@ -191,7 +193,10 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
             method="GET",
         )
         with opener(request, timeout=TEXT_TIMEOUT) as reply:
-            data = json.loads(reply.read(2_000_000))
+            raw = reply.read(TEXT_READ + 1)
+        if len(raw) > TEXT_READ:
+            raise ValueError("answer too long")
+        data = json.loads(raw)
         rows = []
         for item in (data.get("issues") if isinstance(data, dict) else None) or []:
             key, fields = item.get("key"), item.get("fields") or {}
@@ -224,7 +229,7 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
         n = len(terms)
         jobs = [
             (where + _clauses("summary", terms, needed(n)) + ")", limit),
-            (where + _clauses("text", terms, n if n <= 4 else n - 1) + ")", limit),
+            (where + _clauses("text", terms, n if n <= 4 else n - 1) + ")", TEXT_HITS),
         ]
         pool_ = concurrent.futures.ThreadPoolExecutor(max_workers=2)
         futures = [pool_.submit(get, *job) for job in jobs]
@@ -239,7 +244,7 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
             if row["key"] not in seen:
                 seen.add(row["key"])
                 rows.append(row)
-        return rows[:limit]
+        return rows
 
     return search
 

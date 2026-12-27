@@ -143,6 +143,9 @@ class AskJiraAndDrive(unittest.TestCase):
         self.assertIn("Tuesday evening", next(f for f in out["facts"] if f["source"] == "drive")["value"])
 
 
+LIMITS = {}
+
+
 def _issue(key, summary):
     return {"key": key, "fields": {"summary": summary, "description": {"type": "doc", "content": []}}}
 
@@ -169,6 +172,7 @@ def _search(by_field, seen):
         jql = _up.parse_qs(_up.urlparse(request.full_url).query)["jql"][0]
         field = "summary" if 'summary ~ "' in jql else "text"
         seen.append((field, jql))
+        LIMITS[field] = _up.parse_qs(_up.urlparse(request.full_url).query)["maxResults"][0]
         answer = by_field[field]
         if isinstance(answer, Exception):
             raise answer
@@ -201,6 +205,12 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
             seen,
         )(self.WORDS, 8)
         self.assertEqual([r["key"] for r in got], ["LOS8-7", "LOS8-9"])
+
+    def test_the_text_request_brings_25_for_the_check_to_rank_and_all_of_them_come_back(self):
+        many = [_issue(f"LOS8-{n}", "Other") for n in range(100, 125)]
+        got = _search({"summary": [_issue("LOS8-7", "Weekly Mac backup")], "text": many}, [])(self.WORDS, 8)
+        self.assertEqual((LIMITS["summary"], LIMITS["text"]), ("8", "25"))
+        self.assertEqual(len(got), 26)
 
     def test_a_late_or_failed_request_never_costs_the_other_its_rows(self):
         both = {"summary": OSError("down"), "text": [_issue("LOS8-9", "Other")]}
