@@ -5,11 +5,16 @@
   python tools/ask_sources_check.py FOLDER --ask QUESTIONS    ask every question of a private file one at a time, then four at
                                                               once; print how many answers stand in the first 3 and first 10
                                                               passages, and the seconds
+  python tools/ask_sources_check.py FOLDER --ask QUESTIONS --service
+                                                              the same with every source the gateway has (memory, Jira, Drive
+                                                              and GitHub too), from the service's own environment: only inside
+                                                              the one-off unit in docs/buzz-remote-mcp-deploy.md. Read only:
+                                                              no loader and no port is started, and what could write is closed
 
 A page that quotes one of the questions holds the test itself: it is taken out of the copy that is asked, and counted.
 FOLDER is private to its owner (mode 0700). QUESTIONS is a JSON list of {"set", "question", "answer"}, `answer` being a
 pattern that a right passage holds; what came back goes to FOLDER/answers.json (mode 0600). Nothing is sent to the gateway,
-so its memory is not asked, and nothing is written to Notion or AuraDB. Output is counts, never a text, title or id. Run
+so without --service its memory is not asked, and nothing is written to Notion or AuraDB. Output is counts, never a text, title or id. Run
 it inside the limits of the service: `systemd-run --user --scope -q -p CPUQuota=50% -p MemoryMax=256M python3 ...`."""
 
 import argparse
@@ -81,16 +86,62 @@ def ask(state, row):
     }
 
 
+class ReadOnlyMemory:
+    """The memory client with its reads alone: what is not named here cannot be called."""
+
+    def __init__(self, client):
+        for name in ("query", "listing", "get", "chat"):
+            setattr(self, name, getattr(client, name))
+
+
+def service_state(environ):
+    """The sources of ask_sources as lifeos.buzz.mcp wires them, but nothing that writes, loads, alerts or listens."""
+    from lifeos.buzz import mcp  # noqa: PLC0415  only here: the service's own wiring and its names
+    from lifeos.platform import google_read, jim_context, memory_honcho, source_lookup  # noqa: PLC0415
+    from lifeos.platform.graph import auradb_tools  # noqa: PLC0415
+    from lifeos.platform.jira import jira_ticket  # noqa: PLC0415
+
+    env = {k: v for k, v in mcp.credentials(environ).items() if k != "STATE_DIRECTORY" and "GOOGLE_RW_" not in k}
+    state, google, look, jira, about = {}, {"creds": google_read.creds_from_env(env)}, {"fetchers": {}}, {}, {}
+    graph_tools.wire(env, state)
+    state["inbox_client"] = state["canon_search"] = None
+    memory = ReadOnlyMemory(state["honcho_client"]) if state["honcho_client"] else None
+    state["honcho_client"] = memory
+    state["honcho"] = lambda recall: memory_honcho.run("memory_recall", recall, {"client": memory}) if memory else None
+    state["honcho_texts"] = (lambda subject: memory_honcho.live_texts(memory, subject)) if memory else None
+    state["drive_search"] = lambda account, query, limit: google_read.run(
+        "drive_search", {"account": account, "query": query, "limit": limit}, google
+    )
+    state["drive_read"] = lambda account, file_id, find=None, question=None: google_read.run(
+        "drive_read", {"account": account, "file_id": file_id, "find": find, "question": question}, google
+    )
+    source_lookup.wire(env, look)
+    jira_ticket.wire(env, jira)
+    people = (lambda n: auradb_tools.key_people(state, n)) if state.get("client") and state.get("store") else None
+    sources = {"notion": look.get("client"), "fetch": look["fetchers"].get("notion"), "people": people}
+    jim_context.wire(env, about, {**sources, "todoist": None, "followup": None, "jira": jira.get("search_active")})
+    state["jim_context"] = lambda: jim_context.run("jim_context", {}, about)
+    return env, state
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", type=pathlib.Path)
     ap.add_argument("--ask", type=pathlib.Path)
+    ap.add_argument("--service", action="store_true")
     args = ap.parse_args(argv)
     if not args.folder.is_dir() or args.folder.stat().st_mode & 0o077:
         ap.error("the folder must exist with mode 0700")
-    secrets = load_secrets({**SOURCE_NAMES, **NAMES})
+    if args.service and not args.ask:
+        ap.error("--service only asks")
+    if args.service:
+        env, state = service_state(os.environ)
+        token = env["NOTION_READONLY_TOKEN"]
+    else:
+        secrets, state = load_secrets({**SOURCE_NAMES, **NAMES}), {}
+        token = secrets["notion_token"]
     client = Client(
-        {"NOTION_READONLY_TOKEN": secrets["notion_token"]},
+        {"NOTION_READONLY_TOKEN": token},
         token_name="NOTION_READONLY_TOKEN",
         allow_missing_source=True,
     )
@@ -106,8 +157,8 @@ def main(argv=None):
         search.refresh()
         out["refresh_seconds"] = round(time.monotonic() - began)
     else:
-        state = {}
-        graph_tools.wire({AURA[k]: secrets[k] for k in AURA}, state)
+        if not args.service:
+            graph_tools.wire({AURA[k]: secrets[k] for k in AURA}, state)
         state["canon_search"] = search
         state["held"].get()  # the service has it before the first question comes
         alone = [ask(state, row) for row in rows]
@@ -129,4 +180,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as error:  # noqa: BLE001  a message could hold a question or a name
+        sys.exit(f"stopped: {type(error).__name__}")

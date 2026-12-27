@@ -205,6 +205,29 @@ ssh -o BatchMode=yes opc@lifeos-edge-01 "sudo env EXPECTED='$EXPECTED' /usr/bin/
 
 The timer is transient and collected; it leaves no timer unit file. A same-SHA rerun uses the original `PREVIOUS` from its successful release record instead of treating the target as its own rollback. The release stops before switching if that record is absent, points at the target, or is not installed. Arming and confirming the timer are mandatory before the switch. The rollback shares a lock with the switch and final check, and only changes `current` if it still names the guarded SHA; rollback restarts Buzz and both Hermes services. Hermes must have written a registration after this release's Buzz restart: the lines in its log are counted before and after the Hermes restart, and a count that did not grow (also after a log rotation) keeps the guard armed. The check output must name this SHA and contain every expected `has` line with no `MISSING`. Only then does the locked Oracle command confirm that exact release, Buzz active + 401, both Hermes services and an active rollback timer before stopping the rollback service and timer. If the guard expires during checks, rollback wins the lock and the final command refuses to disarm it.
 
+**The whole question test before a release (LOS8-30, Jim, Dec 27 2026).** One run, read only, beside the live service, which is not touched: the service's own user, environment, credentials and limits, the merged code, a copy of the finished index and a private question file. `--service` closes what could write (memory store, Agent Inbox, Google write logins) and starts no loader and no port. Only counts and seconds are printed; the answers go to `answers.json`.
+
+```
+set -eu; umask 077; T=/var/tmp/lifeos-ask-test   # CODE: a clean checkout of the merged commit; INDEX, QUESTIONS: private files
+sudo test ! -e $T || { echo "an earlier run is still there" >&2; exit 1; }
+sudo install -d -o buzz-mcp -g buzz-mcp -m 0700 $T $T/run && trap 'sudo rm -rf /var/tmp/lifeos-ask-test' EXIT
+git -C "$CODE" archive HEAD lifeos tools deploy | sudo -u buzz-mcp tar -x -C $T
+python3 - "$INDEX" "$INDEX.ask" <<'PY'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as held, sqlite3.connect(sys.argv[2]) as copy: held.backup(copy)
+PY
+sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$INDEX.ask" $T/run/notion-search.db && rm "$INDEX.ask"
+sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$QUESTIONS" $T/run/questions.json
+CREDS=(); while read -r LINE; do CREDS+=(-p "$LINE"); done < <(systemctl cat lifeos-buzz-mcp | grep '^LoadCredentialEncrypted=.')
+ENVS=(); while read -r LINE; do ENVS+=(-p "$LINE"); done < <(systemctl cat lifeos-buzz-mcp | grep '^EnvironmentFile=.')
+sudo systemd-run --unit=lifeos-ask-test --collect --wait --pipe -q "${CREDS[@]}" "${ENVS[@]}" -p User=buzz-mcp -p Group=buzz-mcp \
+  -p WorkingDirectory=$T -p Environment="PYTHONPATH=$T PYTHONDONTWRITEBYTECODE=1" -p ReadWritePaths=$T/run -p ProtectSystem=strict -p ProtectHome=yes \
+  -p PrivateTmp=no -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p RestrictAddressFamilies="AF_INET AF_INET6" -p UMask=0077 \
+  -p MemoryMax=256M -p CPUQuota=50% -p TasksMax=64 -p RuntimeMaxSec=1800 \
+  /usr/bin/python3 -s -B tools/ask_sources_check.py $T/run --ask $T/run/questions.json --service
+sudo cat $T/run/answers.json > "$QUESTIONS.answers.json"   # private to its owner; then everything under $T is removed
+```
+
 **The page index goes along (LOS8-29).** The search behind `ask_sources` keeps what it read of the Notion pages in `notion-search.db` in the service's state folder. Without a finished one the gateway reads and measures every page itself and says "some pages are still loading" for about two hours. So set `INDEX` when the live file is missing, unfinished or made by other rules (`RULES` in `graph_canon_search.py`); leave it empty otherwise. The step copies the index, checks the copy (sound, same rules, every page read, at most 1 passage in 100 not measured) and stages it as the service's own file with mode 0600. The switch swaps it in while the service is stopped, as a file that is in use must not be replaced; that adds a second or two. The service then reads only what changed since. The one before stays as `notion-search.before.db`, one copy only, until the next swap.
 
 A rollback of the release needs no step for the index: a release with the same rules reads the new file, and one with other rules or without the search is not harmed by it. To put the index itself back, one command: `ssh opc@lifeos-edge-01 'sudo flock -x /run/lock/lifeos-buzz-release.lock sh -c "cd /var/lib/lifeos-buzz-mcp && test -f notion-search.before.db && systemctl stop lifeos-buzz-mcp && rm -f notion-search.db notion-search.db-wal notion-search.db-shm && for END in \"\" -wal -shm; do [ ! -e notion-search.before.db\$END ] || mv notion-search.before.db\$END notion-search.db\$END; done; systemctl start lifeos-buzz-mcp"'`, then the 401 check.
