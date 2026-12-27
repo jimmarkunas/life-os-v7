@@ -67,7 +67,8 @@ G2_LIST = {
         "move pages": ("notion:move-pages",),
         "career evidence": ("notion:career-evidence",),
         "skills and tools": ("notion:skills-and-tools",),
-        "target companies": ("notion:target-companies", "drive:target-companies"),
+        "target companies": ("notion:target-companies",),
+        "target companies workbook": ("drive:target-companies",),  # its own state: when it fails, the rows still load
         "LinkedIn export": people_labels("drive"),
         "Jira work and move tickets": ("jira:jfm",),
         "calendar": people_labels("calendar"),

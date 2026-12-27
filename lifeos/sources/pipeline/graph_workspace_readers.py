@@ -504,15 +504,13 @@ def readers(environ, now, load_secrets):
     def base(source, approved, kind, field):
         return database(notion(), rows("Personal", source), approved, kind, field, ids())
 
-    def companies():
-        records, links, left = base("notion:target-companies", TARGET_COMPANIES, "Company", "co")
-        more = workbook(google(), rows("Personal", "drive:target-companies"))
-        return records + more[0], links, left + more[2]
-
     return {
         ("Personal", "move pages"): page_reader("Personal", "notion:move-pages", MOVE_PAGES),
         ("Personal", "skills and tools"): lambda: base("notion:skills-and-tools", SKILLS_AND_TOOLS, "Skill", "skill"),
-        ("Personal", "target companies"): companies,
+        ("Personal", "target companies"): lambda: base("notion:target-companies", TARGET_COMPANIES, "Company", "co"),
+        ("Personal", "target companies workbook"): lambda: workbook(
+            google(), rows("Personal", "drive:target-companies")
+        ),
         ("Personal", "tasks"): lambda: tasks(todo(), rows("Personal", "todoist:personal-tasks")),
         ("Personal", "follow-ups"): lambda: followups(connect, rows("Personal", "followup:personal"), now),
         ("Bytalos", "business plan"): page_reader("Bytalos", "notion:business-plan", BUSINESS_PLAN),

@@ -154,6 +154,23 @@ class Readers(unittest.TestCase):
         self.assertEqual(ids, {gwn.page_mark(i): i for i in (PLAN, NOTES, HIDDEN, LIVE, OLD)})
         self.assertEqual(gwn.known_ids({"NOTION_AUDIT_MANIFEST": "/made-up/missing.json"}), {})
 
+    def test_a_workbook_that_cannot_be_read_shows_so_and_leaves_the_company_rows_alone(self):
+        ours, book = ("Personal", "target companies"), ("Personal", "target companies workbook")
+        kept = rows("Personal", "notion:target-companies")
+        kept.keep("Company", "a" * 16, "2026-12-01", ["Made-up employer"], name="Made-up employer")
+        found = gwn.readers(
+            {}, NOW, lambda names, optional=None: {"notion": "made-up"}
+        )  # no Drive login, no gateway key
+        with mock.patch.object(gwn, "database", return_value=kept.done()):
+            records, links, _, _, status, own = tool.real_rows({}, "2026-12-26", {ours: found[ours], book: found[book]})
+        items = tool.approved(records, status, own, links)
+        self.assertEqual(items["Personal"][ours[1]], {"state": tool.READ, "records": 1, "links": 0})
+        self.assertEqual(items["Personal"][book[1]]["state"], "unavailable:SOURCE_INCOMPLETE")
+        only = {ws: {n: v for n, v in of.items() if (ws, n) in (ours, book)} for ws, of in items.items()}
+        self.assertIsNone(tool.load_stop({}, {}, records, links, only))  # never loaded: left out, the rows load
+        held = {"w": {"ws": "Personal", "source": "drive:target-companies"}}
+        self.assertEqual(tool.load_stop(held, {}, records, links, only), "SOURCE_INCOMPLETE")  # loaded once: protected
+
     def test_a_research_page_is_found_only_straight_under_the_approved_plan(self):
         blocks = [{"id": NOTES, "type": "child_page"}, {"id": OLD, "type": "paragraph"}]
         path = f"/blocks/{PLAN}/children?page_size=100"
