@@ -70,6 +70,25 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.assertTrue(predictions)
         self.assertTrue(all(item["kind"] == "similarity" and len(item["evidence"]) == 2 for item in predictions))
 
+    def test_result_set_is_ranked_and_bounded_to_twenty_findings(self):
+        nodes, links = [], []
+        for number in range(20):
+            left = self.node("Project", f"left-{number}")
+            right = self.node("Project", f"right-{number}")
+            tool = self.node("Tool", f"tool-{number}")
+            nodes.extend((left, right, tool))
+            links.extend(
+                (
+                    self.edge("USES", gw.record_id(left), gw.record_id(tool)),
+                    self.edge("USES", gw.record_id(right), gw.record_id(tool), day="2026-12-02"),
+                )
+            )
+        found = ga.analyze(nodes, links, workspace="Personal", enabled=True, limit=20)
+        patterns = [item for item in found if item["kind"] == "pattern"]
+        self.assertEqual(len(found), 20)
+        self.assertEqual(len(patterns), 20)
+        self.assertTrue(all(len(item["facts"]) <= 5 and len(item["evidence"]) <= 5 for item in found))
+
     def test_wrong_workspace_is_refused_before_results(self):
         with self.assertRaises(gi.Refused):
             ga.analyze(self.nodes, [], workspace="TGP", enabled=True)

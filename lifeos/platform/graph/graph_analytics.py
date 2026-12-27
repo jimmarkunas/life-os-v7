@@ -80,11 +80,13 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
         if proof:
             active.append((edge, proof))
 
-    candidates, incoming, signatures = [], defaultdict(list), defaultdict(set)
+    candidates, incoming, incident, signatures = [], defaultdict(list), defaultdict(list), defaultdict(set)
     for edge, proof in active:
         src, dst, rel = edge["src"], edge["dst"], edge["type"]
         fact = f"{records[src]['kind']}:{src} {rel} {records[dst]['kind']}:{dst}"
         incoming[(rel, dst)].append((fact, proof))
+        incident[src].append((edge, proof, fact))
+        incident[dst].append((edge, proof, fact))
         signatures[src].add(("out", rel, records[dst]["kind"]))
         signatures[dst].add(("in", rel, records[src]["kind"]))
 
@@ -92,8 +94,9 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
     for (rel, dst), rows in sorted(incoming.items()):
         if len(rows) < 2:
             continue
-        facts = [row[0] for row in rows]
-        evidence = [row[1] for row in rows]
+        sample = sorted(rows, key=lambda row: (row[0], row[1]["source"], row[1]["date"]))[:5]
+        facts = [row[0] for row in sample]
+        evidence = [row[1] for row in sample]
         candidates.append(_finding(workspace, "pattern", facts, evidence, len(evidence)))
 
     # A compact adjacency signature acts as a deterministic embedding. Similarity
@@ -106,15 +109,12 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
             similarity = _similarity(signatures[left], signatures[right])
             if similarity < MIN_SIMILARITY:
                 continue
-            left_edges = [(e, p) for e, p in active if e["src"] == left or e["dst"] == left]
-            right_edges = [(e, p) for e, p in active if e["src"] == right or e["dst"] == right]
+            left_edges, right_edges = incident[left], incident[right]
             if not left_edges or not right_edges:
                 continue
-            facts = [
-                f"{records[e['src']]['kind']}:{e['src']} {e['type']} {records[e['dst']]['kind']}:{e['dst']}"
-                for e, _ in (left_edges[:1] + right_edges[:1])
-            ]
-            evidence = [p for _, p in (left_edges[:1] + right_edges[:1])]
+            sample = left_edges[:1] + right_edges[:1]
+            facts = [row[2] for row in sample]
+            evidence = [row[1] for row in sample]
             candidates.append(_finding(workspace, "similarity", facts, evidence, round(similarity, 3), predicted=True))
 
     hidden = set(dismissed)
