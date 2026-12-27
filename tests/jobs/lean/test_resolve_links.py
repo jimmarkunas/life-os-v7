@@ -1,6 +1,8 @@
 """Alert link -> final apply link: Dice redirects, what each job page shows, and how the stage writes each outcome."""
 
 import asyncio
+import contextlib
+import io
 import itertools
 import json
 import unittest
@@ -83,6 +85,34 @@ class Pages(unittest.TestCase):
 
 
 class ApplyResult(unittest.TestCase):
+    def saved(self, result, taken=None, attempts=0, live=True, source="dice"):
+        """One job through a resolve run whose resolver gives `result`: the counts, the job after it, the rows shown."""
+        db, shown = Db().serve(self, store), []
+        db.job(source=source, resolve_attempts=attempts)
+        if taken:
+            db.job(status="RESOLVED", final_apply_url=taken)
+        resolver = lambda batch: shown.extend(len(row) for row in batch) or [dict(result)]  # noqa: E731
+        with contextlib.redirect_stdout(io.StringIO()):
+            counts = stage.run_rows(source, 5, live, resolver)
+        row = db.rows("v7_jobs")[0]
+        columns = ("status", "unresolved_reason", "resolve_attempts", "final_apply_url", "apply_kind", "link_proof")
+        return [{k: v for k, v in counts.items() if v}, [row[c] for c in columns], shown]
+
+    def followed(self, url, status=200, body="", to=None):
+        """What one Dice alert link gives when it leads to `to`, which answers `status` and `body`."""
+        web = Http({to: (status, body), "": moved(to)} if to else {"": (status, body)})
+        with mock.patch.object(dice.http, "_OPENER", SimpleNamespace(open=web.urlopen)):
+            return dice.resolve(url)
+
+    def shown(self, body):
+        return li_apply.read(body)
+
+    def test_a_link_is_taken_refused_or_tried_again_by_what_it_leads_to(self):
+        def case(name, helper, args, want):
+            self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args))), want)
+
+        rows(self, PAGE["links"], case)
+
     def test_each_outcome_is_written_to_the_job(self):
         taken, icims = "https://careers.acme.example/j/1", "https://careers-acme.icims.com/jobs/intro"
 

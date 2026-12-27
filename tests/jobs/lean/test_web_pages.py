@@ -44,6 +44,14 @@ class Pages(unittest.TestCase):
             lambda case, got, want: self.assertEqual(got, want),
         )
 
+    def checked(self, url, title, body, status=200, browser=(403, "")):
+        """What the link check says of one page."""
+        plain, other = Http({"": (status, body)}), Http({"": tuple(browser)})
+        return linkcheck.classify(url, title, plain.fetch, other.fetch)
+
+    def test_the_link_check_names_what_a_page_lacks(self):
+        rows(self, PAGE["checked"], lambda case, *given: self.assertEqual(self.checked(*given[:-1]), given[-1]))
+
     def test_the_link_check_reports_fixed_codes_and_retries_a_revolut_403_as_a_browser(self):
         page, plain, browser = Http({"": PAGE["careers_page"]}), Http({"": (403, "")}), Http({"": (403, "")})
         got = linkcheck.classify("https://example.com/jobs/1", "Senior Project Manager", page.fetch)
