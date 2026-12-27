@@ -25,13 +25,17 @@ def _key(ident):
 class Notion:
     """In-memory Notion over its REST paths: pages with properties (rows of data sources too), block trees, search.
 
-    `fail` maps a path fragment to the NotionError code any write on it raises (`fail_reads` for reads too).
+    `fail` maps a path fragment to the NotionError code any write on it raises (`fail_reads` for reads too); a write
+    whose path holds a fragment in `lose` is answered but never lands. `before(method, path)` runs ahead of every call.
+    `filters` makes data-source queries honour the filter sent; `per_page` pages their answers with a cursor.
     `log` is every (method, path, body); `writes()` the non-GET ones.
     """
 
+    filters, per_page, before = False, None, None
+
     def __init__(self):
         self.pages, self.sources, self.meta, self.blocks, self.kids = {}, {}, {}, {}, {}
-        self.found, self.log, self.fail, self.fail_reads, self.n = [], [], {}, {}, 0
+        self.found, self.log, self.fail, self.fail_reads, self.lose, self.n = [], [], {}, {}, set(), 0
 
     # building -------------------------------------------------------------------------------------------------------
     def new_id(self):
@@ -101,7 +105,11 @@ class Notion:
 
     # the API --------------------------------------------------------------------------------------------------------
     def call(self, method, path, body=None, **_):
+        if self.before:
+            self.before(method, path)
         self.log.append((method, path, copy.deepcopy(body)))
+        if method != "GET" and any(fragment in path for fragment in self.lose):
+            return {"results": []}
         for fragment, code in {**self.fail, **(self.fail_reads if method == "GET" else {})}.items():
             if fragment in path and (method != "GET" or fragment in self.fail_reads):
                 raise NotionError(code)
@@ -145,11 +153,31 @@ class Notion:
 
     call_once = call
 
-    def query_data_source(self, source_id, body=None):
+    def query_data_source(self, source_id=None, body=None):
+        source_id = source_id or getattr(self, "source", None)
         rows = [
             copy.deepcopy(self.pages[k]) for k in self.sources.get(_key(source_id), []) if not self.pages[k]["in_trash"]
         ]
-        return {"results": rows, "has_more": False, "next_cursor": None}
+        if self.filters and (body or {}).get("filter"):
+            rows = [row for row in rows if _matches(row, body["filter"])]
+        if not self.per_page:
+            return {"results": rows, "has_more": False, "next_cursor": None}
+        at, size = int((body or {}).get("start_cursor") or 0), self.per_page
+        more = at + size < len(rows)
+        return {"results": rows[at : at + size], "has_more": more, "next_cursor": str(at + size) if more else None}
+
+    def create(self, properties, blocks=()):
+        """The Job Ledger client's create: one page with its blocks in the data source. -> its id."""
+        body = {"parent": {"data_source_id": self.source}, "properties": properties, "children": list(blocks)}
+        return self.call("POST", "/pages", body)["id"]
+
+    def value(self, page_id, name):
+        """A page property's plain value: text, select or status name, number, checkbox or date start."""
+        prop = self.pages[_key(page_id)]["properties"].get(name) or {}
+        inner = prop.get(prop.get("type"))
+        if isinstance(inner, list):
+            return "".join(p.get("plain_text") or p.get("text", {}).get("content", "") for p in inner)
+        return (inner or {}).get("name", (inner or {}).get("start")) if isinstance(inner, dict) else inner
 
     def get_page(self, page_id):
         return self.call("GET", f"/pages/{page_id}")
@@ -204,10 +232,84 @@ class Notion:
         return self.pages[_key(page_id)]
 
 
+def _matches(page, flt):
+    """A Notion query filter against a page: and/or, checkbox, select/status equals or is_not_empty, text equals or
+    contains. A filter shape it does not know matches.
+    """
+    if "and" in flt or "or" in flt:
+        return (all if "and" in flt else any)(_matches(page, f) for f in flt.get("and") or flt["or"])
+    prop = page["properties"].get(flt.get("property")) or {}
+    for kind, test in flt.items():
+        if kind == "property" or not isinstance(test, dict):
+            continue
+        inner = prop.get(prop.get("type"))
+        name = inner.get("name") if isinstance(inner, dict) else None
+        text = "".join(p.get("plain_text", "") for p in inner) if isinstance(inner, list) else name or inner
+        for op, want in test.items():
+            if op == "equals" and (text if kind != "checkbox" else inner) != want:
+                return False
+            if op == "does_not_equal" and text == want:
+                return False
+            if op == "contains" and want not in (text or ""):
+                return False
+            if op in ("is_not_empty", "is_empty") and bool(text) != (op == "is_not_empty"):
+                return False
+    return True
+
+
+class Ledger(Notion):
+    """Notion holding the Job Ledger data source `source` with its required schema, honouring query filters."""
+
+    filters = True
+
+    def __init__(self, source="ledger", **extra_schema):
+        from lifeos.jobs import ledger
+
+        super().__init__()
+        self.source = source
+        schema = {name: {"type": kind} for name, kind in ledger.REQUIRED.items()} | extra_schema
+        self.meta[_key(source)] = {"id": source, "properties": schema}
+
+
 class Db(JobsDB):
     """The real Jobs schema and the stages' own SQL over in-memory sqlite (tests.jobs.fakes_jobsdb); `rows` reads a
-    table back as dicts and `connect` is what `store.connect` returns.
+    table back as dicts, `job` seeds one job from tests/lean/data/jobs_row.json, `connect` is what `store.connect`
+    returns and `serve(test, *stores)` points those store modules at it. It answers MySQL's SHOW TABLES; with
+    `dates=True` a datetime that sqlite gives back as text (MAX of a DATETIME) comes back a datetime.
     """
+
+    def __init__(self, path=":memory:", dates=False):
+        self.dates, self.jobs = dates, 0  # set first: the base class builds the schema through cursor()
+        super().__init__(path)
+
+    def cursor(self):
+        cur = super().cursor()
+        run, fetchone = cur.execute, cur.fetchone
+        show = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE %s"
+        cur.execute = lambda sql, args=(): run(show if sql.lstrip().startswith("SHOW TABLES") else sql, args)
+        if self.dates:
+            cur.fetchone = lambda: tuple(
+                datetime.fromisoformat(v) if isinstance(v, str) and v[:4].isdigit() and len(v) > 10 else v
+                for v in fetchone() or ()
+            )
+        return cur
+
+    def job(self, **over):
+        """One v7_jobs row from the jobs_row defaults; ids and keys are numbered unless given. -> its id."""
+        from tests.lean.build import make
+
+        self.jobs += 1
+        row = make("jobs_row", id=self.jobs, dedupe_key=f"{self.jobs:064d}", **over)
+        self.insert("v7_jobs", **row)
+        return row["id"]
+
+    def serve(self, test, *stores):
+        """For the test's life, each store module's connect gives this database and ensure_schema does nothing."""
+        for store in stores:
+            test.enterContext(mock.patch.object(store, "connect", self.connect))
+            if hasattr(store, "ensure_schema"):
+                test.enterContext(mock.patch.object(store, "ensure_schema", lambda *a, **k: None))
+        return self
 
     def rows(self, table, where="1=1", *args):
         cur = self.raw.execute(f"SELECT * FROM {table} WHERE {where}", args)

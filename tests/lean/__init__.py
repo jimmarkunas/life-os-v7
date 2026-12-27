@@ -6,13 +6,14 @@ tests/hiring/lean are written on it.
 """
 
 from tests.lean.build import example, make, many, props
-from tests.lean.stand import Db, Http, Jira, Mail, Notion, Rows, clock, no_sleep
+from tests.lean.stand import Db, Http, Jira, Ledger, Mail, Notion, Rows, clock, no_sleep
 from tests.lean.table import rows
 
 __all__ = [
     "Db",
     "Http",
     "Jira",
+    "Ledger",
     "Mail",
     "Notion",
     "Rows",
