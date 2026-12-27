@@ -34,12 +34,8 @@ class HumanStateIsNeverDestroyed(unittest.TestCase):
         users = {p.name: p.read_text() for p in CODE if '"in_trash": True' in p.read_text()}
         self.assertEqual(
             sorted(users),
-            ["agent_inbox.py", "audit.py", "connections.py", "notion_fixer.py", "reset.py", "retention.py"],
-        )
-        self.assertLess(  # Notion fixer: protected and creative pages are dropped before any page is trashed
-            users["notion_fixer.py"].index('"protected_or_creative"'),
-            users["notion_fixer.py"].index('"in_trash": True'),
-        )
+            ["agent_inbox.py", "audit.py", "connections.py", "reset.py", "retention.py"],
+        )  # the Notion fixer trashes nothing: copies and empty pages are only listed for Jim
         self.assertLess(users["audit.py"].index("guard.protection"), users["audit.py"].index('"in_trash": True'))
         self.assertLess(
             users["reset.py"].index("_no_total(r)"), users["reset.py"].index('"in_trash": True')

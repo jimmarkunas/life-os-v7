@@ -1,29 +1,37 @@
-"""Notion fixer: four of the grooming scan's flags become changes (ARCH-P section 2a; Jim, Dec 26 2026, 5:08 PM CT).
+"""Notion fixer: four of the grooming scan's flags become changes or a list for Jim (ARCH-P section 2a; Jim, Dec 26 2026).
+
+The fixer never trashes a page. Copies and empty pages only go on a list for Jim, one entry per page with his yes
+left blank; it does nothing with that list. By itself it only repairs links, sets titles and splits long pages:
 
     broken_link      a mention of a page that is really in the trash points to its one replacement (a live page with
-                     the same title under the same parent, never a numbered section page), else becomes its plain words; in a paragraph, heading,
-                     callout, list item, to-do, toggle, quote or table cell. A mention in any other block, a link block,
-                     or a text piece over 1,900 characters is skipped
+                     the same title under the same parent, never a numbered section page), else becomes its plain words;
+                     in a paragraph, heading, callout, list item, to-do, toggle, quote or table cell. A mention in any
+                     other block, a link block, a link by web address or a text piece over 1,900 characters is skipped
     duplicate_title  of two pages under one parent that are the same in every block and its nesting (images, link
-                     targets, tick boxes, bookmarks, embeds), property, icon and cover, and have no comments, the copy no page links to goes
-                     to the trash
-    untitled         an empty page no page links to goes to the trash; any other takes its first heading as its title
+                     targets, tick boxes, bookmarks, embeds), property, icon and cover, and have no comments, the copy
+                     no page links to goes on Jim's list
+    untitled         an empty page (no blocks, cover or icon) that no page links to goes on Jim's list; any other takes
+                     its first heading as its title
     size             a page over 30,000 characters that starts with a heading, keeps no block in place, has no comments,
-                     no links to its own headings and no page linking to it, is split at its headings into subpages by
+                     no links to its own headings and no page linking to it (by mention, link block or Notion web
+                     address, once every page was scanned for web addresses), is split at its headings into subpages by
                      the existing block batch, which proves the text unchanged and puts the page back when the proof
-                     fails; the subpages and their index are then the whole page. LIMIT: a web link from another
-                     page to one of its headings is in no scan and is not checked; after a split it opens the page
-                     at its top, not at the heading. A page another page mentions is skipped.
+                     fails. LIMIT: a web link from another page to one of its headings opens the page at its top after
+                     the split; the scan records the page such a link opens, so a page linked that way is skipped.
+
+Nothing is changed unless the page's whole parent chain, through pages, databases, data sources, rows and blocks such
+as toggles, was read live up to the workspace and no step of it is protected, creative or a system page; any gap is a
+skip. A page holding any block Notion reports as "unsupported" is skipped.
 
 Preview is the default and reads only. A change needs `--apply` and NOTION_FIXER_SWITCH=on, which no unit, timer or
 workflow sets, so the switch stays off. Nothing runs without the policy file (protected and creative pages) and the
-system's own page ids (LIFEOS_NOTION_IDS: canon, rule pages, the Job Ledger and every page the code names): those
-pages and everything under them are never changed, and neither are database rows, databases and their views, or pages
-with a credential flag. Credentials and stale pages are only counted. Any doubt is a skip with a fixed reason; a
-skipped page is remembered in NOTION_FIXER_STATE until it changes, so later pages are reached. Before each change the
-page and its blocks (not its comments) are saved to a new file (mode 0600) in NOTION_FIXER_BACKUP_DIR, outside the
-repository. At most 10 pages change per day, counted in the state file. Output is counts and fixed reasons only; page
-ids go only to `--report FILE` (mode 0600), never to a log.
+system's own page ids (LIFEOS_NOTION_IDS: canon, rule pages, the Job Ledger and every page the code names). Database
+rows, databases and their views and pages with a credential flag are never changed; credentials and stale pages are
+only counted. Any doubt is a skip with a fixed reason; a skipped page is remembered in NOTION_FIXER_STATE until it
+changes. One run at a time holds a lock beside that file, and a damaged state file stops the run. Before each change
+the page and its blocks (not its comments) are saved to a new file (mode 0600) in NOTION_FIXER_BACKUP_DIR, outside the
+repository. At most 10 pages change per day, and a split counts as the number of pages it makes. Output is counts and
+fixed reasons only; page ids go only to `--report FILE` (mode 0600), never to a log.
 
     python -m lifeos.platform.notion.notion_fixer --manifest FILE [--report FILE]   # preview
 """
@@ -31,6 +39,7 @@ ids go only to `--report FILE` (mode 0600), never to a log.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -59,6 +68,9 @@ EDITABLE = ("paragraph", "heading_1", "heading_2", "heading_3", "callout")  # th
 MORE_TEXT = ("bulleted_list_item", "numbered_list_item", "to_do", "toggle", "quote")
 HEADINGS = ("heading_1", "heading_2", "heading_3")
 TITLE_MAX = 120
+CHAIN_MAX = 40  # parent steps read up to the workspace; a longer chain is a gap
+PARENT_PATHS = {"page_id": "pages", "database_id": "databases", "data_source_id": "data_sources", "block_id": "blocks"}
+FOR_JIM = ("for_jim_trash_copy", "for_jim_trash_empty")  # never done by the fixer: Jim says yes per page
 # Fields that differ between two copies of the same content; everything else (link targets, tick boxes, captions,
 # bookmark and embed addresses, external image addresses) must be equal. A Notion-hosted file's signed address changes
 # on every read, so only its address without the signature is compared.
@@ -67,7 +79,8 @@ VOLATILE = frozenset(
 )
 SAVED_COPY = "the page and its blocks; comments are not in it"
 LIMITS = (
-    "a web link from another page to a heading of a split page is not checked: it then opens the page at its top",
+    "the fixer trashes nothing: copies and empty pages are only listed for Jim's yes, page by page",
+    "a page linked by Notion web address is known only once every page was scanned for web addresses; splits wait",
 )
 REPO = Path(__file__).resolve().parents[3]
 
@@ -92,6 +105,10 @@ def system_ids(environ) -> set[str]:
     return {G._id(v) for v in values if isinstance(v, str) and len(G._id(v)) == 32}
 
 
+def _never(policy: dict | None, held: set[str]) -> set[str]:
+    return {G._id(k) for name in ("protected", "creative") for k in ((policy or {}).get(name) or {})} | set(held)
+
+
 def candidates(
     manifest: dict, policy: dict | None, now: datetime, held: set[str] = frozenset()
 ) -> tuple[list[tuple[str, list[str]]], dict, dict]:
@@ -99,7 +116,7 @@ def candidates(
     flags, _ = G.evaluate(manifest, now, policy)
     pages = {G._id(k): v for k, v in manifest["pages"].items() if isinstance(v, dict)}
     parents = {k: G._id(v.get("parent_page") or (v.get("parent") or ["", ""])[1]) for k, v in pages.items()}
-    never = {G._id(k) for name in ("protected", "creative") for k in ((policy or {}).get(name) or {})} | set(held)
+    never = _never(policy, held)
     doubt = {f.page for f in flags if f.check in DOUBT}
     listed: dict[str, int] = {}
     skipped: dict[str, int] = {}
@@ -132,14 +149,54 @@ def candidates(
     return out, listed, skipped
 
 
-def _fresh(client: Any, pid: str, rec: dict) -> dict:
-    """The live page, or a skip when it is gone or changed since the scan read it."""
+def _chain(client: Any, found: dict, never: set[str]) -> None:
+    """Read every parent live, through pages, databases, data sources, rows and blocks, up to the workspace. A step
+    that is protected, creative or a system page, or any step that cannot be read, is a skip."""
+    seen: set[str] = set()
+    parent = found.get("parent") or {}
+    for _ in range(CHAIN_MAX):
+        kind = parent.get("type") if isinstance(parent, dict) else None
+        if kind == "workspace":
+            return
+        if kind not in PARENT_PATHS or not isinstance(parent.get(kind), str):
+            raise Skip("parent_chain_incomplete")
+        steps = {G._id(v) for k, v in parent.items() if k.endswith("_id") and isinstance(v, str)}
+        if steps & never:
+            raise Skip("protected_or_creative")
+        ident = G._id(parent[kind])
+        if ident in seen:
+            raise Skip("parent_chain_incomplete")
+        seen.add(ident)
+        try:
+            above = client.call("GET", f"/{PARENT_PATHS[kind]}/{ident}")
+        except Exception:  # noqa: BLE001 - a step the login cannot read is a gap
+            raise Skip("parent_chain_incomplete") from None
+        if not isinstance(above, dict):
+            raise Skip("parent_chain_incomplete")
+        parent = above.get("parent") or {}
+    raise Skip("parent_chain_incomplete")
+
+
+def _fresh(client: Any, pid: str, rec: dict, never: set[str]) -> dict:
+    """The live page, or a skip when it is gone, changed since the scan read it, or not reached from the workspace by
+    a parent chain with no protected step."""
+    if G._id(pid) in never:
+        raise Skip("protected_or_creative")
     page = client.get_page(pid)
     if not isinstance(page, dict) or page.get("in_trash") or page.get("archived"):
         raise Skip("gone")
     if rec.get("edited") and str(page.get("last_edited_time") or "")[:30] != rec["edited"]:
         raise Skip("changed_since_scan")
+    _chain(client, page, never)
     return page
+
+
+def _read(client: Any, pid: str) -> dict:
+    """The page's blocks; a block Notion reports as unsupported hides content, so the page is a skip."""
+    read = B.read_page(client, pid)
+    if any(block.get("type") == "unsupported" for block in _blocks(read)):
+        raise Skip("unsupported_block")
+    return read
 
 
 def _blocks(read: dict) -> list[dict]:
@@ -230,8 +287,8 @@ def _relink(part: dict, to: dict[str, str]) -> dict:
     return out
 
 
-def _unlink(client: Any, pid: str, rec: dict, gone: set[str], recs: dict) -> dict:
-    page, read = _fresh(client, pid, rec), B.read_page(client, pid)
+def _unlink(client: Any, pid: str, rec: dict, gone: set[str], recs: dict, never: set[str]) -> dict:
+    page, read = _fresh(client, pid, rec, never), _read(client, pid)
     hits = []
     for block in _blocks(read):
         kind = block.get("type")
@@ -272,13 +329,13 @@ def _unlink(client: Any, pid: str, rec: dict, gone: set[str], recs: dict) -> dic
     return {"case": "broken_link", "action": action, "pages": [pid], "page": page, "read": read, "edits": edits}
 
 
-def _duplicate(client: Any, ids: list[str], recs: dict, inbound: dict[str, int]) -> dict:
+def _duplicate(client: Any, ids: list[str], recs: dict, inbound: dict[str, int], never: set[str]) -> dict:
     if len(ids) != 2:
         raise Skip("more_than_two")
     got = []
     for pid in ids:
-        page = _fresh(client, pid, recs.get(pid) or {})
-        got.append((pid, page, B.read_page(client, pid)))
+        page = _fresh(client, pid, recs.get(pid) or {}, never)
+        got.append((pid, page, _read(client, pid)))
     (a, pa, ra), (b, pb, rb) = got
     if not _same(pa, ra, pb, rb):
         raise Skip("pages_differ")
@@ -296,21 +353,21 @@ def _duplicate(client: Any, ids: list[str], recs: dict, inbound: dict[str, int])
     if any(_has_comments(client, pid, read) for pid, _, read in got):
         raise Skip("has_comments")
     drop, page, read = next((pid, p, r) for pid, p, r in got if pid != keep)
-    return {"case": "duplicate_title", "action": "trash_copy", "pages": [drop], "page": page, "read": read}
+    return {"case": "duplicate_title", "action": "for_jim_trash_copy", "pages": [drop], "page": page, "read": read}
 
 
-def _untitled(client: Any, pid: str, rec: dict, inbound: dict[str, int]) -> dict:
-    page = _fresh(client, pid, rec)
+def _untitled(client: Any, pid: str, rec: dict, inbound: dict[str, int], never: set[str]) -> dict:
+    page = _fresh(client, pid, rec, never)
     if audit.title_key(audit.page_title(page)):
         raise Skip("has_title_now")
-    read = B.read_page(client, pid)
+    read = _read(client, pid)
     plan = {"case": "untitled", "pages": [pid], "page": page, "read": read}
-    if not read["top"] and not read["ours"]:
+    if not read["top"] and not read["ours"] and not page.get("cover") and not page.get("icon"):
         if inbound.get(pid):
             raise Skip("linked_from_other_pages")
         if _has_comments(client, pid, read):
             raise Skip("has_comments")
-        return {**plan, "action": "trash_empty"}
+        return {**plan, "action": "for_jim_trash_empty"}
     heading = next((t for t in read["top"] if t["block"].get("type") in HEADINGS and t["lines"]), None)
     if heading is None:
         raise Skip("no_heading")
@@ -320,8 +377,10 @@ def _untitled(client: Any, pid: str, rec: dict, inbound: dict[str, int]) -> dict
     return {**plan, "action": "title_from_heading", "title": title}
 
 
-def _split(client: Any, pid: str, rec: dict, inbound: dict[str, int]) -> dict:
-    page, read = _fresh(client, pid, rec), B.read_page(client, pid)
+def _split(client: Any, pid: str, rec: dict, inbound: dict[str, int], never: set[str], addresses: bool) -> dict:
+    if not addresses:
+        raise Skip("links_by_address_not_scanned")  # a page linked by web address may not be counted yet
+    page, read = _fresh(client, pid, rec, never), _read(client, pid)
     if read["ours"]:
         raise Skip("already_split")
     if inbound.get(pid):
@@ -398,9 +457,8 @@ def _changed_as_planned(client: Any, plan: dict) -> bool:
 def _change(client: Any, plan: dict) -> str:
     """Make one planned change; -> a fixed outcome."""
     pid = plan["pages"][0]
-    if plan["action"] in ("trash_copy", "trash_empty"):
-        client.call_once("PATCH", f"/pages/{pid}", {"in_trash": True})
-        return "trashed"
+    if plan["action"] in FOR_JIM:
+        raise ValueError("for_jim")  # never reached: the run only lists these
     if plan["action"] == "title_from_heading":
         client.update_page_properties(pid, {"title": {"title": rich_text(plan["title"])}})
         return "titled"
@@ -430,6 +488,30 @@ def _print(case: str, ids: list[str], recs: dict) -> str:
 def _save(path: str, state: dict) -> None:
     if path:
         audit.save_state(path, state)
+
+
+class Damaged(Exception):
+    """The state file cannot be trusted: the day's count would be lost."""
+
+
+def _state(path: str) -> dict:
+    """The saved state; {} when there is no file yet. A file that is cut short or of the wrong shape is damaged."""
+    if not path or not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        raise Damaged from None
+    ok = isinstance(data, dict) and isinstance(data.get("day", ""), str) and isinstance(data.get("changed", 0), int)
+    if not ok or not isinstance(data.get("skipped", {}), dict):
+        raise Damaged
+    return data
+
+
+def _cost(plan: dict) -> int:
+    """Pages a change counts toward the day's limit: a split makes one page per part."""
+    return len(plan["item"]["parts"]) if plan["action"] == "split_at_headings" else 1
 
 
 def run(
@@ -462,12 +544,32 @@ def run(
             return {"mode": "refused", "reason": "backup_dir_missing_or_in_repo"}
         if not state_path:
             return {"mode": "refused", "reason": "state_path_missing"}  # the daily limit lives there
+    lock = None
+    if state_path:
+        lock = os.open(state_path + ".lock", os.O_WRONLY | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(lock)
+            return {"mode": "refused", "reason": "another_run_holds_the_lock"}
+    try:
+        return _run(manifest, policy, client, apply, now, report, held, folder, state_path)
+    except Damaged:
+        return {"mode": "refused", "reason": "state_damaged"}
+    finally:
+        if lock is not None:
+            os.close(lock)  # closing releases the lock
+
+
+def _run(manifest, policy, client, apply, now, report, held, folder, state_path) -> dict:
     today = now.astimezone(CT).strftime("%Y-%m-%d")
-    state = G.load(state_path) if state_path else {}
+    state = _state(state_path)
+    never = _never(policy, held)
     done_today = int(state.get("changed") or 0) if state.get("day") == today else 0
     found, listed, skipped = candidates(manifest, policy, now, held)
     recs = {G._id(k): v for k, v in manifest["pages"].items() if isinstance(v, dict)}
     gone = {k for k, v in recs.items() if v.get("trashed") or v.get("archived")}
+    addresses = all(int(v.get("links_v") or 0) >= audit.LINKS_VERSION for k, v in recs.items() if k not in gone)
     inbound: dict[str, int] = {}
     for pid, rec in recs.items():
         if pid not in gone:
@@ -480,6 +582,7 @@ def run(
     prints = {_print(case, ids, recs) for case, ids in found}
     remembered = {p: d for p, d in before.items() if p in prints}  # a fixed or edited page drops out
     would: dict[str, int] = {}
+    for_jim: dict[str, int] = {}
     changed: dict[str, int] = {}
     inspected = passed_over = 0
     for case, ids in found:
@@ -492,13 +595,13 @@ def run(
         inspected += 1
         try:
             if case == "broken_link":
-                plan = _unlink(client, ids[0], recs.get(ids[0]) or {}, gone, recs)
+                plan = _unlink(client, ids[0], recs.get(ids[0]) or {}, gone, recs, never)
             elif case == "duplicate_title":
-                plan = _duplicate(client, ids, recs, inbound)
+                plan = _duplicate(client, ids, recs, inbound, never)
             elif case == "untitled":
-                plan = _untitled(client, ids[0], recs.get(ids[0]) or {}, inbound)
+                plan = _untitled(client, ids[0], recs.get(ids[0]) or {}, inbound, never)
             else:
-                plan = _split(client, ids[0], recs.get(ids[0]) or {}, inbound)
+                plan = _split(client, ids[0], recs.get(ids[0]) or {}, inbound, never, addresses)
         except Skip as why:
             skipped[why.reason] = skipped.get(why.reason, 0) + 1
             remembered[mark] = today
@@ -508,6 +611,14 @@ def run(
         except (NotionError, B.BatchError):
             skipped["read_failed"] = skipped.get("read_failed", 0) + 1  # not remembered: tried again next run
             continue
+        if plan["action"] in FOR_JIM:  # listed only: Jim says yes or no to each page himself
+            for_jim[plan["action"]] = for_jim.get(plan["action"], 0) + 1
+            if report is not None:
+                report.append({"case": case, "pages": plan["pages"], "for_jim": plan["action"], "jim_yes": ""})
+            continue
+        if apply and done_today + _cost(plan) > MAX_PER_DAY:
+            skipped["day_limit"] = skipped.get("day_limit", 0) + 1  # not remembered: tried again another day
+            continue
         would[plan["action"]] = would.get(plan["action"], 0) + 1
         if apply:
             backup = _backup(folder, plan)
@@ -516,7 +627,7 @@ def run(
             except Exception as error:  # noqa: BLE001 - one page fails alone; the saved copy stays
                 outcome = f"failed_{type(error).__name__}"
             changed[outcome] = changed.get(outcome, 0) + 1
-            done_today += 1
+            done_today += _cost(plan)
             _save(state_path, {"day": today, "changed": done_today, "skipped": remembered})
             if report is not None:
                 report.append({"case": case, "pages": plan["pages"], "done": outcome, "backup": backup})
@@ -530,6 +641,7 @@ def run(
         "skipped_on_an_earlier_run": passed_over,
         "not_inspected": len(found) - inspected - passed_over,
         "would_change": would,
+        "for_jim": for_jim,
         "per_day_at_most": MAX_PER_DAY,
         "changed_today": done_today,
         "changed": changed,
