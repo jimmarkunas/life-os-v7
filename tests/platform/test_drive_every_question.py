@@ -1,0 +1,176 @@
+"""An ordinary question asks Drive too: by its own content words, one search and at most three reads, within the time the
+answer has, and a file that does not fit shows nothing. Every file here is made up."""
+
+import threading
+import time
+import unittest
+from unittest import mock
+
+from lifeos.platform import drive_text
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import graph_tools as gt
+from tests.platform.test_graph_tools import loaded, state
+
+FILES = [
+    ("Garden irrigation schedule", "The irrigation timer runs at six every morning except Sunday."),
+    ("Kite workshop plan", "Bring blue ripstop fabric and two spools of line to the kite workshop."),
+    ("Pantry inventory", "Flour, three bags. Rice, five bags. Lentils, two bags."),
+    ("Road trip itinerary", "Day two of the road trip ends in Duluth, after a stop at the lighthouse."),
+    ("Book club list", "The March pick for the book club is The Lantern Keeper."),
+    ("Bike service log", "The bike chain was replaced in October at twelve hundred miles."),
+    ("Piano practice plan", "Scales for ten minutes, then the new etude, then sight reading."),
+    ("Tomato seedlings notes", "Transplant the tomato seedlings after the last frost, around May tenth."),
+    ("Moving checklist", "Reserve the moving truck two weeks ahead of the move."),
+    ("Chili recipe", "Let the chili simmer for ninety minutes with the smoked paprika."),
+    ("Camping gear list", "The stove fuel canisters for camping are in the blue bin."),
+    ("Newsletter calendar", "The autumn newsletter issue goes out on October third."),
+    ("Garden notes", "The garden needs more mulch before winter."),  # shares one word with the first question
+]
+ASKED = [  # (question, the file that answers)
+    ("What does the irrigation schedule say about the timer?", "Garden irrigation schedule"),
+    ("What fabric should I bring to the kite workshop?", "Kite workshop plan"),
+    ("How many bags of rice are in the pantry?", "Pantry inventory"),
+    ("Where does day two of the road trip end?", "Road trip itinerary"),
+    ("Which book is the March pick for the book club?", "Book club list"),
+    ("When was the bike chain replaced?", "Bike service log"),
+    ("What comes after scales in the piano practice?", "Piano practice plan"),
+    ("When should the tomato seedlings be transplanted?", "Tomato seedlings notes"),
+    ("How far ahead should I reserve the moving truck?", "Moving checklist"),
+    ("How long should the chili simmer?", "Chili recipe"),
+    ("Where are the stove fuel canisters for camping?", "Camping gear list"),
+    ("When does the autumn newsletter issue go out?", "Newsletter calendar"),
+]
+NOT_ANSWERED = [
+    "What is the wingspan of the lighthouse drone?",
+    "Which garden gnome wears the blue hat?",
+    "How many bags of cement does the kite workshop need?",
+    "When does the piano truck arrive in Duluth?",
+]
+
+
+class Drive:
+    """A made-up Drive. Its search is looser than Google's: any file that holds one of the words, best match first."""
+
+    def __init__(self, files=FILES, pause=0.0):
+        self.files, self.pause = files, pause
+        self.searches, self.reads = [], []
+
+    def search(self, account, query, limit):
+        self.searches.append(query)
+        time.sleep(self.pause)
+        words = query.casefold().split()
+        found = sorted(
+            ((sum(w in f"{n} {t}".casefold() for w in words), n) for n, t in self.files), key=lambda x: -x[0]
+        )
+        return {
+            "results": [
+                {"id": f"f{i:08d}", "name": n, "web_view_link": f"https://drive.example/{i}", "modified": "2026-12-20"}
+                for hits, n in found[:limit]
+                if hits
+                for i in [[n for n, _ in self.files].index(n)]
+            ]
+        }
+
+    def read(self, account, file_id, find, question):
+        self.reads.append(file_id)
+        time.sleep(self.pause)
+        name, text = self.files[int(file_id[1:])]
+        return {
+            "name": name,
+            "web_view_link": f"https://drive.example/{file_id}",
+            "modified": "2026-12-20",
+            "text": text,
+        }
+
+
+class EveryQuestion(unittest.TestCase):
+    def ask(self, question, drive, client="mac-claude-code", **over):
+        graph, store = loaded()
+        st = {
+            **state(graph, store),
+            "access": mcp_access.load(),
+            "honcho": lambda _recall: {"items": []},
+            "drive_search": drive.search,
+            "drive_read": drive.read,
+            **over,
+        }
+        return gt.run("ask_sources", {"question": question, "_client": client}, st)
+
+    def shown(self, out):
+        return [f["subject"] for f in out["facts"] if f["source"] == "drive"]
+
+    def test_an_ordinary_question_asks_drive_and_shows_the_file_that_answers(self):
+        for question, name in ASKED:
+            drive = Drive()
+            out = self.ask(question, drive)
+            self.assertEqual(self.shown(out), [f"Drive file {name}"], question)
+            self.assertIn("drive", out["used"])
+            self.assertNotIn("drive", out["skipped"])
+
+    def test_the_search_uses_the_questions_content_words_not_the_sentence(self):
+        drive = Drive()
+        self.ask("What does the irrigation schedule say about the timer?", drive)
+        self.assertEqual(len(drive.searches), 1)
+        self.assertEqual(set(drive.searches[0].split()), {"irrigation", "timer", "schedule"})
+
+    def test_a_file_that_only_shares_a_word_shows_nothing_and_is_not_a_failure(self):
+        for question in NOT_ANSWERED:
+            drive = Drive()
+            out = self.ask(question, drive)
+            self.assertEqual(self.shown(out), [], question)
+            self.assertNotIn("drive", out["skipped"], question)
+            self.assertNotIn("unreadable_files", out)
+            self.assertNotIn("The files that were found do not state this", str(out["facts"]))
+
+    def test_one_search_and_at_most_three_reads_whatever_is_found(self):
+        drive = Drive([(f"Made-up list {n}", "One more made-up line about the garden.") for n in range(10)])
+        self.ask("What is the made-up garden line about the list?", drive)
+        self.assertEqual((len(drive.searches), len(drive.reads) <= 3), (1, True))
+
+    def test_a_question_that_names_an_id_still_makes_the_one_search_for_the_id(self):
+        drive = Drive([("Made-up tracker", "Header. | SAMPLE-42 | waiting on the made-up vendor |")])
+        out = self.ask("What is said of SAMPLE-42?", drive)
+        self.assertEqual((drive.searches, self.shown(out)), (["SAMPLE-42"], ["Drive file Made-up tracker"]))
+
+    def test_a_slow_drive_never_slows_the_answer_and_is_named_as_late(self):
+        release, drive = threading.Event(), Drive()
+        drive.search = lambda *_a: release.wait(5) or {"results": []}
+        with mock.patch.object(gt, "ANSWER_SECONDS", 1.0):
+            began = time.monotonic()
+            out = self.ask("What does the irrigation schedule say about the timer?", drive)
+            took = time.monotonic() - began
+        release.set()
+        self.assertLess(took, 1.5)
+        self.assertEqual((out["skipped"].get("drive"), out["status"]), ("could_not_be_read", "PARTIAL"))
+        self.assertEqual(self.shown(out), [])
+
+    def test_a_file_that_is_never_opened_is_neither_searched_for_nor_read(self):
+        drive = Drive()
+        with mock.patch.object(drive_text, "barred", lambda name: name == "Chili recipe"):
+            out = self.ask("How long should the chili simmer?", drive)
+        self.assertEqual((self.shown(out), drive.reads), ([], []))
+
+    def test_client_matter_and_secret_lines_in_a_file_never_show(self):
+        files = [
+            ("TGP kite notes", "The kite workshop for TGP needs blue ripstop fabric."),
+            ("Kite workshop plan", "Blue ripstop fabric for the kite workshop. Please contact the TPG office."),
+        ]
+        out = self.ask("What fabric does the kite workshop need?", Drive(files))
+        self.assertEqual(self.shown(out), [])
+        self.assertNotIn("ripstop", str(out["facts"]))
+
+    def test_a_caller_without_drive_grants_never_asks_drive(self):
+        drive = Drive()
+        out = self.ask("What does the irrigation schedule say about the timer?", drive, client="council-auditor")
+        self.assertEqual((drive.searches, drive.reads), ([], []))
+        self.assertNotIn("drive", out["plan"])
+        self.assertNotIn("drive", out["skipped"])
+
+    def test_a_jira_key_never_starts_a_drive_search(self):
+        drive = Drive()
+        self.ask("What is the status of LOS8-42?", drive)
+        self.assertEqual(drive.searches, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
