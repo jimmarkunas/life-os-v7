@@ -31,6 +31,8 @@ Sources, in order. **The repository source is built** (`lifeos/platform/graph/gr
 * **Limits:** 20,000 records and 40,000 links in the area, and 45,000 records and 90,000 links in the whole database, checked before each write of this loader. The older loaders keep their own limit per area.
 * **Check:** `python tools/graph_workspace.py` prints counts and sends nothing; with `--apply --live`, on Oracle, it loads the made-up records and tries both attacks on every step there.
 
+On Oracle, from a clean checkout with the existing graph-refresh environment loaded and `NOTION_AUDIT_MANIFEST` set to the current scan manifest, run `PYTHONPATH="$PWD:$PWD/deploy/buzz-mcp/vendor" /usr/bin/python3 tools/graph_workspace.py --real`. Do not use `-I`: isolated mode ignores `PYTHONPATH`, so the loader cannot import the repository's bundled PyMySQL driver.
+
 ## Rules of a load
 
 * **Namespaces:** only `gi1-fixture-v1` is allowed today (synthetic records). Any other namespace, or a namespace holding foreign content (another label, an unlisted property, an edge crossing out), stops with a non-zero exit **before any write**. Caps: 20,000 nodes and 40,000 relationships.
