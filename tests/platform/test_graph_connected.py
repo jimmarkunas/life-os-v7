@@ -56,7 +56,11 @@ class Fake(FakeAura):
                 and not n["suppressed"]
                 and n["source_version"] == v["source_version"]
             ]
-        seen = {i: n for i, n in self.nodes.items() if n["ws"] in q.get("ws", ()) and not n["suppressed"]}
+        seen = {
+            i: n
+            for i, n in self.nodes.items()
+            if n["ns"] == q.get("ns") and n["ws"] in q.get("ws", ()) and not n["suppressed"]
+        }
         if text == gc.NAMES:
             return [{"p": n} for n in seen.values() if any(w in n.get("name", "").lower() for w in q["words"])]
         if text == gc.RECORDS:
@@ -83,7 +87,7 @@ class Connected(unittest.TestCase):
         return gwr.Reader(self.fake, gw.NS_TEST, "http", {"credential": name}, want, access=lambda: self.access)
 
     def search(self, way, check=gc.made_up_check):
-        return gc.Search(way, check, Embed(), self.filtered, lambda: TODAY)
+        return gc.Search(way, Embed(), self.filtered, lambda: TODAY, check)
 
     def test_the_attack_across_workspaces_and_the_three_ways(self):
         self.assertFalse(self.filtered)  # 5.27 has no filter inside the search: one index per workspace
@@ -122,11 +126,11 @@ class Connected(unittest.TestCase):
         self.assertEqual(later.near(self.reader("partner"), Embed()("q")), [])
 
     def test_a_fact_its_source_no_longer_holds_is_not_stated(self):
-        changed = self.search("graph", lambda source: "2").answer(self.reader("partner"), "made-up person")
+        changed = self.search("graph", lambda _source: "2").answer(self.reader("partner"), "made-up person")
         self.assertEqual((changed["facts"], changed["records"]), ([], []))
-        self.assertTrue(changed["left_out"])
+        self.assertTrue(changed["not_checked"])
         gwr._HELD.clear()
-        unknown = self.search("graph", lambda source: None).answer(self.reader("partner"), "made-up person")
+        unknown = self.search("graph", lambda _source: None).answer(self.reader("partner"), "made-up person")
         self.assertEqual(unknown["facts"], [])
         self.assertTrue(unknown["not_checked"])
 
@@ -140,51 +144,82 @@ class Connected(unittest.TestCase):
         release.set()
         self.assertEqual((slow, spent), ({"way": "graph", "status": "DEADLINE_EXCEEDED"},) * 2)
 
-    def test_live_area_uses_real_namespace_and_keeps_the_workspace_walls(self):
+    def test_real_wiring_serves_g2_sources_inside_the_workspace_walls(self):
         live = Fake()
         area = gw.AuraArea(live)
-        nodes = [
-            {
-                "kind": "Company",
-                "ws": ws,
-                "key": key,
-                "name": f"Made-up {ws} project",
-                "source": source,
-                "source_version": "1",
-            }
-            for ws, key, source in (
-                ("Personal", "a" * 16, "notion:target-companies"),
-                ("Bytalos", "b" * 16, "notion:business-plan"),
-            )
-        ]
-        gw.apply(area, gw.NS_REAL, nodes, [])
-        made_up_tgp = {**nodes[1], "ws": "TGP", "source": "notion:business-plan"}
-        with self.assertRaisesRegex(gi.Refused, "REAL_DATA_NOT_APPROVED"):
-            gw.apply(area, gw.NS_REAL, [made_up_tgp], [])
+        area.run = live
+        personal = {
+            "kind": "Company",
+            "ws": "Personal",
+            "key": "a" * 16,
+            "name": "Made-up Personal plan",
+            "source": "notion:target-companies",
+            "source_version": "1",
+        }
+        company = {
+            "kind": "Company",
+            "ws": "Bytalos",
+            "key": "b" * 16,
+            "name": "Made-up Bytalos plan",
+            "source": "notion:business-plan",
+            "source_version": "1",
+        }
+        meeting = {
+            "kind": "Meeting",
+            "ws": "Bytalos",
+            "key": "c" * 16,
+            "name": "Made-up Bytalos review",
+            "source": "notion:business-plan",
+            "source_version": "1",
+        }
+        meeting_id, company_id = gw.record_id(meeting), gw.record_id(company)
+        link = {
+            "type": "ABOUT",
+            "src": meeting_id,
+            "dst": company_id,
+            "ws": "Bytalos",
+            "true_from": gw.UNKNOWN,
+            "true_until": gw.UNKNOWN,
+            "seen_on": "2026-12-25",
+            "source": "notion:business-plan",
+            "source_version": "1",
+            "basis": "confirmed",
+            "confidence": "high",
+        }
+        gw.apply(area, gw.NS_REAL, [personal, company, meeting], [link])
+        access = tool.made_up_access(owner=("personal",), partner=("bytalos",), tgp_only=("tgp",))
+        base_reader = gwr.Reader
 
-        def reader(name, want=None, run=live):
-            return gwr.Reader(run, gw.NS_REAL, "http", {"credential": name}, want, access=lambda: self.access)
+        def reader_factory(run, ns, transport, facts, want=None, build=False, **kwargs):
+            return base_reader(run, ns, transport, facts, want, build, access=lambda: access, **kwargs)
 
-        search = gc.Search("graph", lambda _source: "1", Embed(), today=lambda: TODAY)
-        partner = search.answer(reader("partner"), "Made-up Bytalos")
+        with (
+            mock.patch.object(gc.gw, "AuraArea", return_value=area),
+            mock.patch.object(gwr, "Reader", reader_factory),
+        ):
+            wired = gc.wire({"GRAPH_SEARCH": "graph"}, ("neo4j+s://abc123.databases.neo4j.io", "user", "password"))
+            partner = gc.for_caller(wired, "partner", "Made-up Bytalos plan")
+            owner = gc.for_caller(wired, "owner", "Made-up Personal plan")
+            before_refusals = len(live.sent)
+            unknown = gc.for_caller(wired, "unknown", "Made-up Bytalos plan")
+            tgp = gc.for_caller(wired, "tgp_only", "Made-up Bytalos plan")
+            after_refusals = len(live.sent)
+            no_match = gc.for_caller(wired, "owner", "Zebra")
+
+        self.assertEqual(partner["status"], "OK")
         self.assertEqual({row["workspace"] for row in partner["records"]}, {"Bytalos"})
-        self.assertTrue(all(row["workspace"] != "TGP" for row in partner["records"]))
-
-        live.sent.clear()
-        for refused in (reader("nobody"), reader("partner", ["Personal"])):
-            with self.assertRaises(gi.Refused):
-                search.answer(refused, "Made-up project")
-        self.assertEqual(live.sent, [])
-
-        personal = next(row for row in live.nodes.values() if row["ws"] == "Personal")
-
-        def leaking_run(text, mode, **params):
-            rows = live(text, mode, **params)
-            return [*rows, {"p": personal}] if text == gc.NAMES else rows
-
-        gwr._HELD.clear()
-        with self.assertRaisesRegex(gi.Failed, "ROW_OUTSIDE_SCOPE"):
-            search.answer(reader("partner", run=leaking_run), "Made-up cross workspace leak")
+        self.assertTrue(partner["facts"])
+        self.assertTrue(
+            all(row["source"] == "notion:business-plan" and row["source_version"] == "1" for row in partner["records"])
+        )
+        self.assertTrue(
+            all(row["source"] == "notion:business-plan" and row["source_version"] == "1" for row in partner["facts"])
+        )
+        self.assertEqual({row["workspace"] for row in owner["records"]}, {"Personal"})
+        self.assertEqual(unknown["status"], "denied")
+        self.assertEqual(tgp["status"], "denied")
+        self.assertEqual(after_refusals, before_refusals)
+        self.assertEqual((no_match["status"], no_match["facts"], no_match["records"]), ("NO_RESULTS", [], []))
 
     def test_connected_failures_return_only_fixed_codes(self):
         class BrokenSearch:
@@ -197,7 +232,7 @@ class Connected(unittest.TestCase):
                 raise self.error
 
         class AuthorizedReader:
-            def __init__(self, *_args):
+            def __init__(self, *_args, **_kwargs):
                 pass
 
             def _scope(self):

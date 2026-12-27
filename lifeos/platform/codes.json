@@ -314,6 +314,7 @@
   "EDGE_FIELDS_REQUIRED": ["platform", "blocked", false, "A link for the workspace graph lacked one of its required fields, so nothing was written.", "Fix the source record; an unknown date is written as unknown."],
   "NOT_ALLOWED": ["platform", "blocked", false, "The reader holds no live grant for any workspace the request named, so nothing was read.", "Ask for a workspace the reader may see; a new grant needs Jim's yes."],
   "NO_LOAD": ["platform", "retry", false, "The workspace graph area has not been loaded yet.", "Run the load first."],
+  "NO_RESULTS": ["platform", "state", false, "Connected search completed and found no matching records or links.", "None; try a different question if needed."],
   "PROPERTY_MISSING": ["platform", "blocked", false, "A workspace graph record lacked a field its kind must have, so nothing was written.", "Fix the source record; see docs/platform/graph-index-ontology.md."],
   "PROPERTY_NOT_ALLOWED": ["platform", "blocked", false, "A workspace graph record had a field its kind does not allow, such as a name on a kind that keeps none, so nothing was written.", "Fix the source record; see docs/platform/graph-index-ontology.md."],
   "READER_UNKNOWN": ["platform", "blocked", false, "The caller of a workspace graph read could not be identified, so nothing was read.", "Sign in as a registered client."],
