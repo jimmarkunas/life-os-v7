@@ -95,10 +95,36 @@ class AskJiraAndDrive(unittest.TestCase):
                 self.assertTrue(drive_text.barred(variant), variant)
             self.assertFalse(drive_text.barred("Zeta Plan"))
 
-    def test_a_client_name_late_in_a_long_ticket_keeps_the_whole_ticket_out(self):
-        late = {**ROWS[0], "key": "LOS8-903", "text": ROWS[0]["text"] + " filler" * 2000 + " TGP"}
-        out = self.ask("When is the staging window?", jira_text=lambda words, n: [late])
-        self.assertFalse([f for f in out["facts"] if f["source"] == "jira"])
+    def shown(self, row):
+        out = self.ask(
+            "When is the staging window?", jira_text=lambda words, n: [{**ROWS[0], "summary": "Notes", **row}]
+        )
+        return [f for f in out["facts"] if f["source"] == "jira"]
+
+    def test_only_what_is_shown_is_checked_for_a_client_name_and_a_title_with_one_keeps_the_ticket_out(self):
+        base = ROWS[0]["text"]
+        self.assertTrue(
+            self.shown({"text": base + "\n" + "filler " * 2000 + "\nTGP"})
+        )  # elsewhere in the ticket: shown
+        self.assertFalse(self.shown({"text": "The staging window is Friday for TGP."}))  # in the passage: out
+        self.assertFalse(self.shown({"summary": "Staging window for TPG", "text": base}))  # in the title: out whole
+        self.assertTrue(self.shown({"text": "The staging window is Friday, set in ChatGPT1 and chat-gpt."}))
+
+    def test_a_passage_that_may_not_be_shown_gives_way_to_the_next_best_one_once(self):
+        two = "The staging window is Friday for TGP.\nThe staging window is Tuesday evening."
+        got = self.shown({"text": two})
+        self.assertTrue(got and "Tuesday" in got[0]["value"] and "TGP" not in got[0]["value"])
+
+    def test_words_like_credential_secret_and_restricted_pass_but_a_secret_value_a_card_and_email_text_do_not(self):
+        word = "The staging window is Tuesday; the credential list and the restricted secret rows are checked."
+        self.assertTrue(self.shown({"text": word}))
+        for line in (
+            "The staging window password: hunter2value",
+            "The staging window card 4012 8888 8888 1881 is Tuesday",
+            "Re: the staging window is Tuesday",
+            "From: someone@example.com the staging window is Tuesday",
+        ):
+            self.assertFalse(self.shown({"text": line}), line)
 
     def test_two_shared_words_do_not_make_an_answer_to_a_longer_question(self):
         out = self.ask(
