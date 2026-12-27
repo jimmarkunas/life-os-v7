@@ -38,7 +38,7 @@ class Fake:
         self.accounts, self.item, self.institution, self.at = list(accounts), item, institution, at
         self.pages = pages if pages is not None else [[txn("t1"), txn("t2", B)]]
         self.total = total if total is not None else sum(len(p) for p in self.pages)
-        self.calls = []
+        self.calls, self.times, self.price_as_of, self.updated = [], {}, None, None
 
     def __call__(self, path, body):
         self.calls.append((path, body))
@@ -48,11 +48,16 @@ class Fake:
                 {
                     "account_id": a,
                     "type": "investment",
-                    "balances": {"current": 100, "available": None, "iso_currency_code": "USD"},
+                    "balances": {
+                        "current": 100,
+                        "available": None,
+                        "iso_currency_code": "USD",
+                        "last_updated_datetime": self.updated,
+                    },
                 }
                 for a in self.accounts
             ]
-            return F.Answer({**head, "accounts": rows}, self.at)
+            return F.Answer({**head, "accounts": rows}, self.times.get(path, self.at))
         if path == "/investments/holdings/get":
             return F.Answer(
                 {
@@ -66,16 +71,20 @@ class Fake:
                             "institution_value": 50,
                             "cost_basis": 40,
                             "iso_currency_code": "USD",
+                            "institution_price_as_of": self.price_as_of,
                         }
                         for a in self.accounts
                     ],
                     "securities": [{"security_id": "s1", "ticker_symbol": "MADE"}],
                 },
-                self.at,
+                self.times.get(path, self.at),
             )
         page = body["options"]["offset"] // F.PAGE if F.PAGE else 0
         rows = self.pages[page] if page < len(self.pages) else []
-        return F.Answer({**head, "investment_transactions": rows, "total_investment_transactions": self.total}, self.at)
+        return F.Answer(
+            {**head, "investment_transactions": rows, "total_investment_transactions": self.total},
+            self.times.get(path, self.at),
+        )
 
 
 def consent(*granted, revoked=()):
@@ -233,6 +242,61 @@ class Freshness(unittest.TestCase):
         self.assertEqual(
             (out["status"], out["transaction_counts"]["removed"], len(out["transactions"])), ("partial", 0, 2)
         )
+
+
+class ReviewFixes(unittest.TestCase):
+    """VSC-CX1's review of 44714c1d (LOS8-31 comment 19691): one test per blocking point."""
+
+    def test_a_consent_withdrawn_mid_read_stops_the_next_call_and_clears_what_was_held(self):
+        grants = consent(A)
+        fake = Fake(accounts=(A,), pages=[[txn("t1")]])
+        r = reader(fake)
+        r.read(grants, now=NOW)
+        self.assertEqual(list(r.held(grants)), ["account_1"])
+
+        class Withdraw(Fake):
+            def __call__(self, path, body):
+                if path == "/accounts/balance/get":
+                    grants[0] = F.AccountConsent(A, True, revoked=True)
+                return super().__call__(path, body)
+
+        r._transport = withdraw = Withdraw(accounts=(A,), pages=[[txn("t1")]])
+        self.assertEqual(r.read(grants, now=NOW), {"status": "unavailable", "reason": "consent_changed"})
+        self.assertEqual(
+            [path for path, _ in withdraw.calls], ["/accounts/balance/get"]
+        )  # holdings and transactions never asked
+        self.assertEqual(r._held, {})
+
+    def test_no_private_value_in_a_repr_or_an_error(self):
+        self.assertNotIn(A, repr(F.AccountConsent(A, True)))
+        self.assertNotIn(
+            "item-made-up-1", repr(F.Answer({"item": {"item_id": "item-made-up-1"}, "amount": 123.45}, NOW))
+        )
+        self.assertNotIn("123.45", repr(F.Answer({"amount": 123.45}, NOW)))
+
+        def smuggle(path, body):
+            raise F.ReadFailed(body["secret"])
+
+        out = reader(smuggle).read(consent(A), now=NOW)
+        self.assertEqual(out, {"status": "unavailable", "reason": "provider_unreachable"})
+        self.assertEqual(str(F.ReadFailed("made-up-secret-value")), "provider_unreachable")
+        self.assertEqual(str(F.ReadFailed("reference_missing:made-up-secret-value")), "provider_unreachable")
+        self.assertEqual(str(F.ReadFailed("reference_missing:PLAID_CLIENT_ID")), "reference_missing:PLAID_CLIENT_ID")
+
+    def test_stale_source_dates_and_mixed_answer_times_are_never_a_good_picture(self):
+        fake = Fake(accounts=(A,), pages=[[txn("t1")]])
+        fake.price_as_of, fake.updated = "2026-12-20", "2027-01-03T12:00:00+00:00"
+        out = reader(fake).read(consent(A), now=NOW)
+        self.assertEqual((out["status"], out["partial"]), ("partial", ["balances_stale", "holdings_stale"]))
+        self.assertEqual((out["holdings"][0]["stale"], out["balances"][0]["stale"]), (True, True))
+        fake = Fake(accounts=(A,), pages=[[txn("t1")]])
+        fake.price_as_of = "2027-01-04"
+        self.assertEqual(reader(fake).read(consent(A), now=NOW)["status"], "ok")
+        fake.times = {"/accounts/balance/get": "2027-01-04T11:59:00+00:00"}  # a minute before the others
+        out = reader(fake).read(consent(A), now=NOW, started="2027-01-04T11:59:00+00:00")
+        self.assertEqual((out["status"], out["partial"]), ("partial", ["mixed_times"]))
+        self.assertEqual(out["retrieved_at"], "2027-01-04T11:59:00+00:00")
+        self.assertEqual(out["received"]["holdings"], NOW)
 
 
 if __name__ == "__main__":

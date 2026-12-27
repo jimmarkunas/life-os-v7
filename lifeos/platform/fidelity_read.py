@@ -19,7 +19,7 @@ Rules it keeps:
 import json
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -35,6 +35,20 @@ PAGE = 500  # Plaid's largest page of investment transactions
 MAX_PAGES = 40
 WINDOW_DAYS = 90  # the transaction window; it overlaps the last read, so a late-posted row is still caught, once
 TIMEOUT = 20
+PRICE_DAYS = 4  # a holding priced more than four days ago (a long weekend) is stale
+CODES = frozenset(
+    {
+        "operation_not_allowed",
+        "provider_refused",
+        "provider_unreachable",
+        "response_invalid",
+        "late",
+        "stale",
+        "not_fidelity",
+        "second_item_refused",
+        "consent_changed",
+    }
+)  # the only words a failure may carry; anything else becomes provider_unreachable
 
 
 def _refused(reason, **more):
@@ -45,7 +59,7 @@ def _refused(reason, **more):
 class AccountConsent:
     """Jim's explicit consent for one Fidelity account. `revoked` wins over `granted`."""
 
-    account_id: str
+    account_id: str = field(repr=False)  # a provider id: never in a repr, a log line or an error
     granted: bool
     revoked: bool = False
 
@@ -54,12 +68,21 @@ class AccountConsent:
 class Answer:
     """What a transport hands back: the parsed body and when it arrived (UTC ISO). A real transport fills `received_at` itself."""
 
-    body: dict
+    body: dict = field(repr=False)  # raw provider data: never in a repr
     received_at: str
 
 
 class ReadFailed(Exception):
-    """A fixed word only; never provider text."""
+    """A fixed word only; never provider text. Whatever text it is given, it carries only a word from CODES or a
+    `reference_missing:<NAME>` for a NAME in REFERENCES, so a transport cannot smuggle a value out through it."""
+
+    def __init__(self, code=""):
+        name = str(code).removeprefix("reference_missing:")
+        safe = code in CODES or (str(code).startswith("reference_missing:") and name in REFERENCES)
+        super().__init__(code if safe else "provider_unreachable")
+
+    def __repr__(self):
+        return f"ReadFailed({self})"
 
 
 def _when(value):
@@ -113,11 +136,13 @@ class FidelityReader:
         approved=APPROVED_REFERENCES,
         max_age_seconds=900,
         max_read_seconds=60,
+        max_spread_seconds=30,
     ):
         self._transport, self._resolve = transport, resolve
         self._enabled = enabled is True
         self._approved = frozenset(approved)
-        self._max_age, self._max_read = max_age_seconds, max_read_seconds
+        self._max_age, self._max_read, self._max_spread = max_age_seconds, max_read_seconds, max_spread_seconds
+        self._consents, self._granted = (), ()  # the consent list of the read under way, and what it allowed
         self._item = None  # the one Item this reader may ever read, pinned at its first answer
         self._held = {}  # account_id -> {"alias", "transactions": {id: row}}; memory only
 
@@ -172,7 +197,13 @@ class FidelityReader:
             values[name] = value.strip()
         return values
 
+    def _still_granted(self):
+        if set(self._allowed(self._consents) or []) != set(self._granted):
+            raise ReadFailed("consent_changed")
+
     def _call(self, path, secrets, accounts, started, now, **extra):
+        """-> (body, received). Consent is checked again right before and right after every provider call."""
+        self._still_granted()
         body = {
             "client_id": secrets["PLAID_CLIENT_ID"],
             "secret": secrets["PLAID_PRODUCTION_SECRET"],
@@ -186,6 +217,7 @@ class FidelityReader:
             raise
         except Exception:  # noqa: BLE001 - provider exceptions can contain tokens or account data
             raise ReadFailed("provider_unreachable") from None
+        self._still_granted()
         if not isinstance(answer, Answer) or not isinstance(answer.body, dict):
             raise ReadFailed("response_invalid")
         if answer.body.get("error_code") or answer.body.get("error"):
@@ -204,7 +236,7 @@ class FidelityReader:
             self._item = item["item_id"]
         elif item["item_id"] != self._item:
             raise ReadFailed("second_item_refused")
-        return answer.body
+        return answer.body, received
 
     def read(self, consents, *, now, started=None):
         """-> {"status": "ok" | "partial", ...} for the consented accounts, or {"status": "unavailable", "reason": word}.
@@ -217,20 +249,22 @@ class FidelityReader:
         self.forget(consents)
         if not allowed:
             return _refused("no_consented_account")
+        self._consents, self._granted = consents, tuple(allowed)
         try:
             current = _when(now)
             begun = _when(started or now)
             secrets = self._secrets()
             result = self._read(allowed, consents, secrets, begun, current)
+            self._still_granted()  # consent changed during the read: nothing from it is used
         except ReadFailed as failed:
-            return _refused(str(failed))
+            return _refused(str(ReadFailed(str(failed))))
         except (KeyError, TypeError, ValueError, InvalidOperation):
             return _refused("response_invalid")
-        if set(self._allowed(consents) or []) != set(
-            allowed
-        ):  # consent changed during the read: nothing from it is used
-            self.forget(consents)
-            return _refused("consent_changed")
+        finally:
+            self.forget(
+                consents
+            )  # every way out, a withdrawal included, drops what is held for an account no longer consented
+            self._consents, self._granted = (), ()
         return result
 
     def _read(self, allowed, consents, secrets, started, now):
@@ -242,12 +276,19 @@ class FidelityReader:
                 used.add(number)
                 aliases[account] = f"account_{number}"
         partial = []
-        balance_body = self._call("/accounts/balance/get", secrets, allowed, started, now)
+        balance_body, received_balances = self._call("/accounts/balance/get", secrets, allowed, started, now)
         balances = []
         for row in balance_body.get("accounts") or []:
             if row.get("account_id") not in aliases:
                 continue  # an account Jim did not consent to is never returned
             values = row.get("balances") if isinstance(row.get("balances"), dict) else {}
+            updated = values.get("last_updated_datetime")
+            try:
+                stale = isinstance(updated, str) and (now - _when(updated)).total_seconds() > self._max_age
+            except ValueError:
+                updated, stale = None, False
+            if stale:
+                partial.append("balances_stale")
             balances.append(
                 {
                     "account": aliases[row["account_id"]],
@@ -255,15 +296,14 @@ class FidelityReader:
                     "currency": _currency(values),
                     "current": _amount(values.get("current")),
                     "available": _amount(values.get("available")),
-                    "as_of": values.get("last_updated_datetime")
-                    if isinstance(values.get("last_updated_datetime"), str)
-                    else MISSING,
+                    "as_of": updated if isinstance(updated, str) else MISSING,
+                    "stale": stale,
                 }
             )
         if len(balances) != len(allowed):
             partial.append("balances")
 
-        holdings_body = self._call("/investments/holdings/get", secrets, allowed, started, now)
+        holdings_body, received_holdings = self._call("/investments/holdings/get", secrets, allowed, started, now)
         tickers = {
             s.get("security_id"): s.get("ticker_symbol")
             for s in holdings_body.get("securities") or []
@@ -274,6 +314,13 @@ class FidelityReader:
             if row.get("account_id") not in aliases:
                 continue
             covered.add(row["account_id"])
+            priced = row.get("institution_price_as_of")
+            try:
+                stale = isinstance(priced, str) and (now.date() - date.fromisoformat(priced[:10])).days > PRICE_DAYS
+            except ValueError:
+                priced, stale = None, False
+            if stale and "holdings_stale" not in partial:
+                partial.append("holdings_stale")
             holdings.append(
                 {
                     "account": aliases[row["account_id"]],
@@ -284,25 +331,30 @@ class FidelityReader:
                     "value": _amount(row.get("institution_value")),
                     "cost_basis": _amount(row.get("cost_basis")),
                     "currency": _currency(row),
-                    "price_as_of": row.get("institution_price_as_of")
-                    if isinstance(row.get("institution_price_as_of"), str)
-                    else MISSING,
+                    "price_as_of": priced if isinstance(priced, str) else MISSING,
+                    "stale": stale,
                 }
             )
         listed = {row.get("account_id") for row in holdings_body.get("accounts") or [] if isinstance(row, dict)}
         if not set(allowed) <= listed:
             partial.append("holdings")
 
-        transactions, counts, complete = self._transactions(allowed, aliases, secrets, started, now)
+        transactions, counts, complete, received_transactions = self._transactions(
+            allowed, aliases, secrets, started, now
+        )
         if not complete:
             partial.append("transactions")
-        if set(self._allowed(consents) or []) != set(allowed):
-            raise ReadFailed("consent_changed")
+        self._still_granted()
+        received = {"balances": received_balances, "holdings": received_holdings, "transactions": received_transactions}
+        if (max(received.values()) - min(received.values())).total_seconds() > self._max_spread:
+            partial.append("mixed_times")  # the three answers are too far apart to be one picture
+        partial = list(dict.fromkeys(partial))
         return {
             "status": "partial" if partial else "ok",
             **({"partial": partial} if partial else {}),
             "source": "Plaid (Fidelity)",
-            "retrieved_at": now.isoformat(),
+            "retrieved_at": min(received.values()).isoformat(),  # the picture is as old as its oldest part
+            "received": {name: when.isoformat() for name, when in received.items()},
             "accounts": len(allowed),
             "balances": balances,
             "holdings": holdings,
@@ -313,9 +365,9 @@ class FidelityReader:
     def _transactions(self, allowed, aliases, secrets, started, now):
         end = now.date()
         start = end - timedelta(days=WINDOW_DAYS)
-        rows, total, offset = {}, None, 0
+        rows, total, offset, last = {}, None, 0, None
         for _ in range(MAX_PAGES):
-            body = self._call(
+            body, last = self._call(
                 "/investments/transactions/get",
                 secrets,
                 allowed,
@@ -373,4 +425,4 @@ class FidelityReader:
                     del entry["transactions"][ident]
                     counts["removed"] += 1
         listed = [r for account in allowed for r in window[account]["transactions"].values()]
-        return sorted(listed, key=lambda r: (r["account"], r["date"])), counts, complete
+        return sorted(listed, key=lambda r: (r["account"], r["date"])), counts, complete, last
