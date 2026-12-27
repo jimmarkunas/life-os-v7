@@ -22,10 +22,11 @@ WORD = re.compile(r"^[a-z_]{3,30}$")
 SSH = "/usr/bin/ssh"
 CONTRACT = "1"  # the version of what this file and the Mac's connector say to each other (CONTRACT in life-os-v8 connector/agents.py)
 WAIT = 25
-FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen", "project", "last_line_at")
-SCREEN = ("working", "idle", "finished", "unknown", "unreadable")
+FIELDS = ("agent", "ticket", "surface", "key", "id", "started", "screen", "project", "seen", "last_line_at")
+# on_screen and hidden come only from a layout reading of the Claude app (`seen` is its UTC time); a live process alone is never idle there
+SCREEN = ("working", "idle", "finished", "unknown", "unreadable", "on_screen", "hidden")
 LINE = re.compile(
-    r"^([a-z0-9][a-z0-9_.-]{0,39}) ((?:LIFE|LOS8)-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable))?(?: project=(life-os-v[0-9]{1,2}))?(?: last=(.{1,30}))?$"
+    r"^([a-z0-9][a-z0-9_.-]{0,39}) ((?:LIFE|LOS8)-[0-9]{1,6}|-) (orca|vscode|claude-app|other) ([A-Za-z0-9_.:@-]{1,128}) ([A-Za-z0-9_.-]{1,80}) (.{1,40}?)(?: state=(working|idle|finished|unknown|unreadable|on_screen|hidden))?(?: project=(life-os-v[0-9]{1,2}))?(?: seen=([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z))?(?: last=(.{1,30}))?$"
 )
 CANCELLED = re.compile(r"^cancelled ([a-z0-9][a-z0-9_.-]{0,39}) (orca|vscode|claude-app) ([A-Za-z0-9_.-]{1,80}) gone$")
 FAILED_CANCEL = re.compile(
@@ -138,7 +139,7 @@ def make(environ, run=subprocess.run):
                     **(
                         {
                             "rerouted_from": moved[1],
-                            "reroute_why": moved[2] if len(moved) > 2 and WORD.match(moved[2]) else "no_checkout",
+                            "reroute_why": moved[2] if len(moved) > 2 and WORD.match(moved[2]) else "not_given",
                         }
                         if len(moved) >= 2 and moved[0] == "rerouted_from" and NAME.match(moved[1])
                         else {}
