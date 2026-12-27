@@ -33,7 +33,7 @@ def _day(text):
 def _scope(allowed):
     """Build is a view of its own: never mixed with the life workspaces."""
     allowed = set(allowed or ())
-    return {BUILD} if allowed == {BUILD} else allowed - {BUILD}
+    return {BUILD} if allowed == {BUILD} else allowed - {BUILD, "TGP"}  # TGP never comes out, whatever is asked
 
 
 def _sourced(item):
@@ -220,7 +220,23 @@ def hints(fn, nodes, links, allowed, today):
         found = fn(nodes, links, allowed, today) if fn else None
     except Exception:  # analytics must never stop the briefing
         return []
-    return [s for s in (found or []) if isinstance(s, dict) and s.get("key") and s.get("kind") in WEIGHT]
+    scope = _scope(allowed)
+    return [s for s in (found or []) if _fit(s, scope)]
+
+
+def _fit(s, scope):
+    """A hint is kept only if it has the shape of a signal, a source on every evidence item, and only allowed workspaces."""
+    if not (isinstance(s, dict) and s.get("key") and s.get("kind") in WEIGHT and type(s.get("score")) in (int, float)):
+        return False
+    proof, spaces = s.get("evidence"), s.get("workspaces")
+    return (
+        isinstance(proof, list)
+        and bool(proof)
+        and all(isinstance(e, dict) and e.get("source") for e in proof)
+        and isinstance(spaces, list)
+        and bool(spaces)
+        and set(spaces) <= scope
+    )
 
 
 def _print(signal):

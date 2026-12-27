@@ -132,6 +132,31 @@ class Proactive(unittest.TestCase):
         self.assertEqual(gp.hints(lambda *a: 1 / 0, n, k, ("Personal",), TODAY), [])
         self.assertEqual(gp.hints(lambda *a: [{"x": 1}], n, k, ("Personal",), TODAY), [])
 
+    def test_tgp_never_comes_out_whatever_is_asked_for(self):
+        n, k = world()
+        self.assertEqual(gp.detect(n, k, ("TGP",), TODAY), [])
+        self.assertFalse([s for s in gp.detect(n, k, ("TGP", "Personal"), TODAY) if "TGP" in s["workspaces"]])
+
+    def test_analytics_hints_without_a_source_or_from_a_workspace_not_allowed_are_dropped(self):
+        n, k = world()
+        good = {
+            "key": "x",
+            "kind": "risk",
+            "score": 5,
+            "evidence": [{"source": "s", "seen": "2026-12-01"}],
+            "workspaces": ["Personal"],
+        }
+        bad = [
+            {**good, "evidence": []},
+            {**good, "evidence": [{"source": "", "seen": "2026-12-01"}]},
+            {**good, "workspaces": ["TGP"]},
+            {**good, "workspaces": ["Personal", "Bytalos", "TGP"]},
+            {**good, "workspaces": []},
+            {**good, "workspaces": ["Bytalos"]},
+        ]
+        kept = gp.hints(lambda *a: [good, *bad], n, k, ("Personal",), TODAY)
+        self.assertEqual(kept, [good])
+
     def test_off_by_default(self):
         self.assertFalse(gp.enabled(None))
         self.assertTrue(gp.enabled("on"))
