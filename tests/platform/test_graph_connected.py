@@ -61,16 +61,48 @@ class Fake(FakeAura):
             for i, n in self.nodes.items()
             if n["ns"] == q.get("ns") and n["ws"] in q.get("ws", ()) and not n["suppressed"]
         }
-        if text == gc.NAMES:
-            return [{"p": n} for n in seen.values() if any(w in n.get("name", "").lower() for w in q["words"])]
-        if text == gc.RECORDS:
-            return [{"p": seen[i]} for i in q["ids"] if i in seen]
-        if text == gc.LINKS:
-            return [
-                {"type": e["t"], "p": e["p"], "src": e["src"], "dst": e["dst"]}
-                for i, e in self.links.items()
-                if i in q["ids"] and e["src"] in seen and e["dst"] in seen
+        if text == gc.TRAVERSE:
+            named = [
+                n["id"]
+                for n in sorted(seen.values(), key=lambda row: row["id"])
+                if any(word in n.get("name", "").lower() for word in q["words"])
+            ][: gc.MAX_STARTS]
+            starts = list(dict.fromkeys([*q["vector_starts"], *named]))[: gc.MAX_STARTS]
+
+            def adjacent(frontier):
+                found = []
+                for at in frontier:
+                    for link_id, edge in self.links.items():
+                        a, b = edge["src"], edge["dst"]
+                        if at not in (a, b) or a not in seen or b not in seen or edge["t"] == "MAY_RELATE_TO":
+                            continue
+                        found.append({"at": at, "link": link_id, "to": b if at == a else a})
+                return sorted(found, key=lambda row: (row["link"], row["at"]))[: gwr.MAX_ROWS]
+
+            first = adjacent(starts)
+            frontier = list(dict.fromkeys(row["to"] for row in first if row["to"] not in starts))
+            second = adjacent(frontier)
+            ids = list(dict.fromkeys([*starts, *(row["to"] for row in first), *(row["to"] for row in second)]))
+            link_ids = {row["link"] for row in (*first, *second)}
+            rows = [
+                {"kind": "record", "p": seen[i], "ws": seen[i]["ws"], "selected_starts": starts}
+                for i in ids
+                if i in seen
             ]
+            rows.extend(
+                {
+                    "kind": "link",
+                    "p": edge["p"],
+                    "ws": edge["p"]["ws"],
+                    "selected_starts": starts,
+                    "type": edge["t"],
+                    "src": edge["src"],
+                    "dst": edge["dst"],
+                }
+                for i, edge in self.links.items()
+                if i in link_ids and edge["src"] in seen and edge["dst"] in seen
+            )
+            return rows
         return self._rows(text, q)
 
 
@@ -101,6 +133,14 @@ class Connected(unittest.TestCase):
             with self.assertRaises(gi.Refused):
                 self.search("vectors").answer(who, "made-up idea")
         self.assertEqual(self.fake.sent, [])
+
+    def test_search_uses_one_guarded_graph_read_for_names_paths_and_results(self):
+        self.fake.sent.clear()
+        out = self.search("graph").answer(self.reader("owner"), "made-up idea")
+        graph_reads = [statement for statement in self.fake.sent if statement in gc.READS | gwr.STATEMENTS]
+        self.assertTrue(out["facts"])
+        self.assertEqual(graph_reads.count(gc.TRAVERSE), 1)
+        self.assertEqual(len(graph_reads), 1)
 
     def test_a_grant_that_ended_is_not_served_from_the_held_answer(self):
         self.search("graph").answer(self.reader("partner"), "made-up idea")
