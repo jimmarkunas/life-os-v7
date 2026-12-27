@@ -1,11 +1,4 @@
 {
-  "company": "Fabrikam Retail",
-  "role": "Senior Manager, Operations",
-  "applied": true,
-  "stage": null,
-  "applied_on": "2026-10-02",
-  "stable_job_key": "key-fab-001",
-  "saturn": "Submitted",
-  "decision": null,
-  "history": ""
+  "company": "Fabrikam Retail", "role": "Senior Manager, Operations", "applied": true, "stage": null,
+  "applied_on": "2026-10-02", "stable_job_key": "key-fab-001", "saturn": "Submitted", "decision": null, "history": ""
 }

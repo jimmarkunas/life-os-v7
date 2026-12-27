@@ -31,7 +31,7 @@ class Notion:
     `log` is every (method, path, body); `writes()` the non-GET ones.
     """
 
-    filters, per_page, before = False, None, None
+    filters, per_page, before, calls = False, None, None, 0
 
     def __init__(self):
         self.pages, self.sources, self.meta, self.blocks, self.kids = {}, {}, {}, {}, {}
@@ -174,7 +174,7 @@ class Notion:
     def value(self, page_id, name):
         """A page property's plain value: text, select or status name, number, checkbox or date start."""
         prop = self.pages[_key(page_id)]["properties"].get(name) or {}
-        inner = prop.get(prop.get("type"))
+        inner = prop.get(prop.get("type") or next(iter(prop), None))  # a property the code wrote carries no "type"
         if isinstance(inner, list):
             return "".join(p.get("plain_text") or p.get("text", {}).get("content", "") for p in inner)
         return (inner or {}).get("name", (inner or {}).get("start")) if isinstance(inner, dict) else inner
@@ -284,14 +284,19 @@ class Db(JobsDB):
 
     def cursor(self):
         cur = super().cursor()
-        run, fetchone = cur.execute, cur.fetchone
+        run, fetchone, fetchall = cur.execute, cur.fetchone, cur.fetchall
         show = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE %s"
         cur.execute = lambda sql, args=(): run(show if sql.lstrip().startswith("SHOW TABLES") else sql, args)
         if self.dates:
-            cur.fetchone = lambda: tuple(
-                datetime.fromisoformat(v) if isinstance(v, str) and v[:4].isdigit() and len(v) > 10 else v
-                for v in fetchone() or ()
-            )
+
+            def when(row):
+                return tuple(
+                    datetime.fromisoformat(v) if isinstance(v, str) and v[:4].isdigit() and len(v) > 10 else v
+                    for v in row
+                )
+
+            cur.fetchone = lambda: when(fetchone() or ())
+            cur.fetchall = lambda: [when(row) for row in fetchall()]
         return cur
 
     def job(self, **over):
@@ -299,7 +304,7 @@ class Db(JobsDB):
         from tests.lean.build import make
 
         self.jobs += 1
-        row = make("jobs_row", id=self.jobs, dedupe_key=f"{self.jobs:064d}", **over)
+        row = make("jobs_row", **{"id": self.jobs, "dedupe_key": f"{self.jobs:064d}", **over})
         self.insert("v7_jobs", **row)
         return row["id"]
 

@@ -1,10 +1,5 @@
 {
-  "company": "ExampleCo",
-  "role": "Senior Technical Program Manager",
-  "stable_job_key": "recruiter-exampleco-stpm",
-  "requisition": null,
-  "ledger_page_id": null,
-  "ledger": "not_linked",
-  "request_url": "https://mail.google.com/mail/u/0/#all/synthetic-1",
-  "pipeline_id": "root"
+  "company": "ExampleCo", "role": "Senior Technical Program Manager", "stable_job_key": "recruiter-exampleco-stpm",
+  "requisition": null, "ledger_page_id": null, "ledger": "not_linked", "pipeline_id": "root",
+  "request_url": "https://mail.google.com/mail/u/0/#all/synthetic-1"
 }

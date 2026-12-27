@@ -1,139 +1,90 @@
-"""The Hiring Pipeline: the compiler's holds and retired pages, the floating region other writers protect, and the
-hourly stage reading the Ledger, the pipeline pages and the outcome-mail record into one saved snapshot.
-"""
+"""The Hiring Pipeline: the compiler's holds and retired pages, the region others protect, and the hourly stage."""
 
 import unittest
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from lifeos.hiring import compile as C, models as M, outcomes, render, snapshot
 from lifeos.platform import router
 from lifeos.platform.notion import report_region as R
 from lifeos.sources.pipeline import hiring as stage
-from tests.hiring.lean.ledger import SIBLING, TARGET, Ledger, Store, pipeline
-from tests.lean import Notion, make
+from tests.hiring.lean.ledger import SIBLING, TARGET, ledger, pipeline
+from tests.lean import Db, Notion, make
 
 NOW = datetime(2026, 10, 6, 14, 0, tzinfo=ZoneInfo("America/Chicago"))
-OK = {"ledger": True, "parents": True, "calendar": True}
 PAUSED = M.hold_line(M.PAUSED, "2026-10-05T19:00:00-05:00", "0123456789abcdef")
-EVENT = {"id": "e1", "title": "Interview Acme", "start": "2026-10-08T10:00:00-05:00"}
+EVENT = {"id": "e1", "title": "Interview Acme", "start": "2026-10-08T10:00:00-05:00", "updated": NOW.isoformat()}
 
 
-def applied(**over):
-    return make("hiring_applied_row", **over)
-
-
-def held(hand=(PAUSED,), **over):
-    return {**applied(**over), "id": TARGET, "hand": hand}
+def held(hand=(PAUSED,), page=TARGET):
+    return make("hiring_applied_row", id=page, hand=hand)
 
 
 def compiled(rows, parents=(), events=(), prior=None, now=NOW):
-    return C.compile_rows(list(rows), list(parents), list(events), prior, OK, now)
+    ok = dict.fromkeys(("ledger", "parents", "calendar"), True)
+    return C.compile_rows(rows, list(parents), list(events), prior, ok, now)
 
 
-def cells(row, now=NOW):
-    return [text for text, _ in render.row_cells(row, now)]
-
-
-class Holds(unittest.TestCase):
+class HiringPipeline(unittest.TestCase):
     def test_a_cleared_hold_stays_cleared_after_its_evidence_leaves_the_window_until_jim_sets_a_new_one(self):
-        first = compiled([held()], events=[{**EVENT, "updated": "2026-10-06T09:00:00-05:00"}])
-        later = NOW + timedelta(days=40)
+        first, later = compiled([held()], events=[EVENT]), NOW + timedelta(days=40)
         again = compiled([held()], prior=first, now=later)["rows"][0]
-        self.assertNotIn("hold", again)
-        self.assertNotIn("cleared", cells(again, later)[2])  # the note shows for a week only
+        cleared = "cleared" in render.row_cells(again, later)[2][0]  # the note shows for a week only
+        self.assertEqual(("hold" in again, cleared), (False, False))
         fresh = held((M.hold_line(M.PAUSED, "2026-11-10T09:00:00-06:00", "e" * 16),))
         self.assertEqual(compiled([fresh], prior=first, now=later)["rows"][0]["hold"]["state"], M.PAUSED)
 
     def test_two_ledger_rows_for_one_pursuit_carry_no_hold(self):
-        got = compiled([held(), {**applied(), "id": SIBLING}])
-        self.assertNotIn("hold", got["rows"][0])
+        self.assertNotIn("hold", compiled([held(), held((), SIBLING)])["rows"][0])
 
-
-class RetiredPages(unittest.TestCase):
     def test_a_retired_page_closes_the_pursuit_it_names_and_only_that_one(self):
-        rows = [applied(company="Fabrikam", role=r) for r in ("Senior Manager", "Director")]
-        retired = {"id": "r1", "company": "Fabrikam", "role": "Senior Manager", "rounds": 1, "retired": True}
-        got = compiled(rows + [applied(role="PM")], [retired])
-        self.assertEqual(
-            sorted((r["company"], r["role"]) for r in got["rows"]), [("Acme", "PM"), ("Fabrikam", "Director")]
-        )
-        self.assertEqual(got["closed"], 1)
-
-
-class ProtectedRegion(unittest.TestCase):
-    HEADING, TABLE, JIRA = "0" * 28 + "a001", "0" * 28 + "a003", "0" * 28 + "a004"
+        rows = [make("hiring_applied_row", company="Fabrikam", role=r) for r in ("Senior Manager", "Director")]
+        retired = {"id": "r1", "company": "Fabrikam", "role": "Senior Manager", "retired": True}
+        got = compiled(rows + [make("hiring_applied_row", role="PM")], [retired])
+        pursuits = sorted((r["company"], r["role"]) for r in got["rows"])
+        self.assertEqual((pursuits, got["closed"]), ([("Acme", "PM"), ("Fabrikam", "Director")], 1))
 
     def test_other_writers_digest_the_hiring_region_and_notice_a_change_to_it(self):
-        notion = Notion()
+        notion, cell = Notion(), lambda text: [{"plain_text": text, "text": {"content": text}}]
         right = notion.block(notion.block(notion.page(), "column_list"), "column")
-        heading = notion.block(right, "heading_3", M.TITLE, block_id=self.HEADING)
-        table = notion.block(right, "table", block_id=self.TABLE, table_width=4)
-        cell = lambda text: [{"plain_text": text, "text": {"content": text}}]  # noqa: E731
-        notion.block(table, "table_row", cells=[cell(h) for h in M.HEADERS])
-        row = notion.block(table, "table_row", cells=[cell("old 0"), cell("s"), cell("a"), cell("Needs Notes")])
-        jira = notion.block(right, "callout", block_id=self.JIRA)
-        notion.block(jira, "heading_3", "JIRA Execution")
+        heading = notion.block(right, "heading_3", M.TITLE)
+        table = notion.block(right, "table", table_width=4)
+        row = [notion.block(table, "table_row", cells=[*map(cell, r)]) for r in (M.HEADERS, ("old", "s", "a", "N"))][1]
+        notion.block(jira := notion.block(right, "callout"), "heading_3", "JIRA Execution")
         after = notion.block(notion.block(right, "callout"), "heading_3", "Clients & Projects")
-        ids = {router.JIRA_REGION: self.JIRA, router.HIRING_REGION: self.HEADING}
+        ids = {router.JIRA_REGION: jira, router.HIRING_REGION: heading}
+        self.assertEqual(set(before := R.protected(notion, ids, RuntimeError)), set(ids))
 
-        def digest():
-            return R.protected(notion, ids, RuntimeError)
+        def intact(part=None, text=""):  # after `part` (a block's rich text or cell) is changed to `text`
+            if part is not None:
+                part[:] = cell(text)
+            return router.protected_intact("v7-mail-alerts", before, R.protected(notion, ids, RuntimeError))
 
-        before = digest()
-        self.assertEqual(set(before), set(ids))
-        self.assertTrue(router.protected_intact("v7-mail-alerts", before, digest()))
-        notion.blocks[row]["table_row"]["cells"][0][0]["plain_text"] = "edited"
-        self.assertFalse(router.protected_intact("v7-mail-alerts", before, digest()))
-        before = digest()
-        notion.blocks[after]["heading_3"]["rich_text"] = cell("the block after the table is not part of the region")
-        self.assertTrue(router.protected_intact("v7-mail-alerts", before, digest()))
-        notion.blocks[heading]["heading_3"]["rich_text"] = cell("another heading")
-        self.assertFalse(router.protected_intact("v7-mail-alerts", before, digest()))
+        self.assertTrue(intact())
+        self.assertFalse(intact(notion.blocks[row]["table_row"]["cells"][0], "edited"))
+        before = R.protected(notion, ids, RuntimeError)
+        self.assertTrue(
+            intact(notion.blocks[after]["heading_3"]["rich_text"], "the block after the table is not in the region")
+        )
+        self.assertFalse(intact(notion.blocks[heading]["heading_3"]["rich_text"], "another heading"))
 
+    def test_the_ledger_is_read_only_and_a_stale_partial_outcome_record_is_reported(self):
+        notion, db = ledger((TARGET, {"company": "Acme", "role": "Senior Program Manager"})), Db()
+        root, _ = pipeline(notion, "Acme — Senior Program Manager")
+        found = {"acme|manager|program|senior": {"kind": "REJECTED", "received": NOW.isoformat(), "match": "role"}}
 
-class Calendar:
-    def list_events(self, *window, **kw):
-        return []
+        def hourly(found=None, hours_ago=2, unread=()):
+            if found is not None:
+                at = (NOW - timedelta(hours=hours_ago)).astimezone(timezone.utc).isoformat()
+                record = {"schema": 1, "taken_at": at, "scanned_at": at, "outcomes": found, "unread": list(unread)}
+                outcomes.STORE.save_verified(db, outcomes.KEY, record, outcomes.fail)
+            environ = {"HIRING_PIPELINE_PAGE_ID": root, "HIRING_AUTO_CLOSE": "off"}
+            calendar = SimpleNamespace(list_events=lambda *a, **k: [])
+            return stage.run(0, True, environ, notion, notion, calendar, db, None, NOW)
 
-
-class HourlyStage(unittest.TestCase):
-    """The stage end to end: the Ledger and the pipeline pages in Notion, the snapshot and outcome mail in the
-    database."""
-
-    KEY = "acme|manager|program|senior"
-    FOUND = {KEY: {"kind": "REJECTED", "received": (NOW - timedelta(days=1)).isoformat(), "match": "role"}}
-
-    def setUp(self):
-        self.notion, self.db = Ledger(), Store()
-        self.notion.row(TARGET, company="Acme", role="Senior Program Manager")
-        self.root, _ = pipeline(self.notion, "Acme — Senior Program Manager")
-
-    def outcome_mail(self, found, hours_ago, unread=()):
-        scanned = (NOW - timedelta(hours=hours_ago)).astimezone(timezone.utc).isoformat()
-        record = {"schema": 1, "taken_at": scanned, "scanned_at": scanned, "outcomes": found, "unread": list(unread)}
-        outcomes.STORE.save_verified(self.db, outcomes.KEY, record, outcomes.fail)
-
-    def hourly(self):
-        environ = {"HIRING_PIPELINE_PAGE_ID": self.root, "HIRING_AUTO_CLOSE": "off"}
-        return stage.run(0, True, environ, self.notion, self.notion, Calendar(), self.db, None, NOW)
-
-    def test_the_ledger_is_only_ever_read_and_the_applied_state_is_never_written(self):
-        self.outcome_mail(self.FOUND, 2)
-        counts = self.hourly()
-        self.assertEqual((counts["applied"], counts["mail_outcomes"], counts["saved"]), (1, 1, 1))
-        self.assertEqual(self.notion.writes(), [])
-
-    def test_a_pipeline_with_no_accepted_state_yet_is_not_degraded_by_a_scan_that_has_nothing_to_look_for(self):
-        self.assertEqual(self.hourly()["status"], "fresh")
-
-    def test_an_old_partial_record_is_both_partial_and_stale(self):
-        self.outcome_mail({}, 2)
-        self.hourly()  # a first fresh run saves the accepted state
-        self.assertEqual(len(self.db.rows(snapshot.STORE.table)), 1)
-        self.outcome_mail(self.FOUND, 19, unread=["Outlook work"])
-        self.assertEqual(self.hourly()["reasons"], ["OUTCOME_MAIL_PARTIAL", "OUTCOME_MAIL_STALE"])
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(hourly()["status"], "fresh")  # no accepted state yet and nothing for the scan to look for
+        counts = hourly(found)
+        self.assertEqual((counts["applied"], counts["mail_outcomes"], counts["saved"], notion.writes()), (1, 1, 1, []))
+        self.assertEqual(len(db.rows(snapshot.STORE.table)), 1)
+        self.assertEqual(hourly(found, 19, ["Outlook work"])["reasons"], ["OUTCOME_MAIL_PARTIAL", "OUTCOME_MAIL_STALE"])

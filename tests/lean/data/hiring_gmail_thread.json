@@ -1,14 +1,4 @@
-{
-  "messages": [
-    {
-      "labelIds": ["INBOX"],
-      "internalDate": "1791000000000",
-      "payload": {"headers": [{"name": "Subject", "value": "Interview"}]}
-    },
-    {
-      "labelIds": ["SENT"],
-      "internalDate": "1791100000000",
-      "payload": {"headers": [{"name": "Subject", "value": "Re:  Interview"}]}
-    }
-  ]
-}
+{"messages": [
+  {"labelIds": ["INBOX"], "internalDate": "1791000000000", "payload": {"headers": [{"name": "Subject", "value": "Interview"}]}},
+  {"labelIds": ["SENT"], "internalDate": "1791100000000", "payload": {"headers": [{"name": "Subject", "value": "Re:  Interview"}]}}
+]}
