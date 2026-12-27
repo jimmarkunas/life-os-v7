@@ -254,7 +254,7 @@ class Start(unittest.TestCase):
             class FailedWrite:
                 calls = 0
 
-                def __call__(self, argv, **_kwargs):
+                def __call__(self, argv, message=message, **_kwargs):
                     self.calls += 1
                     return subprocess.CompletedProcess(argv, 255, b"", message)
 
