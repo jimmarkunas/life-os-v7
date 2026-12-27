@@ -67,6 +67,10 @@ class Notion:
         some.sort(key=lambda i: self.times[i], reverse=True)
         return {"results": [self.item(i) for i in some], "has_more": False}
 
+    def query_data_source(self, ident, body):
+        rows = [i for i, (_, above) in self.nodes.items() if above == ("data_source_id", ident)]
+        return {"results": [self.item(i) for i in rows], "has_more": False}
+
     def fetch(self, ident):
         self.read.append(ident)
         if ident not in self.nodes:
@@ -227,6 +231,35 @@ class Pages(unittest.TestCase):
         self.notion.hidden.add(RULES)
         self.every(search)
         self.assertEqual(search.counts()["pages"], 3)
+
+    def test_a_table_can_be_a_root_and_neither_what_is_beside_it_nor_a_test_with_its_answers_comes_in(self):
+        self.notion.nodes[TABLE][1] = ("page_id", OUTSIDE)
+        self.notion.nodes["8" * 32] = ["Colors, questions", ("data_source_id", TABLE)]
+        self.notion.edit("8" * 32, block("table", "# | Question | Right answer", "1 | Which tail? | A blue one"))
+        with mock.patch.object(canon, "ROOTS", (canon.mark(TABLE),)):
+            search = self.search()
+            self.assertEqual({f["title"] for f in search.ask("a blue tail, launching", {})["facts"]}, {"Tail"})
+            with search._open() as db:  # a file from before this rule
+                db.execute("UPDATE words SET text = 'Question | Expected answer | a blue tail'")
+            self.assertEqual(self.search().ask("a blue tail", {})["facts"], [])
+
+    def test_a_row_the_listing_never_shows_comes_in_and_a_broken_chain_is_counted_and_asked_for_again(self):
+        block_above = "7" * 32
+        self.notion.hidden.add(ROW)
+        self.notion.nodes[RULES][1] = ("block_id", block_above)
+        search = self.search()
+        self.assertEqual((search.counts()["pages"], search.counts()["left_out"]["broken"]), (2, 1))
+        self.notion.nodes[block_above] = ["", ("page_id", ROOT)]
+        self.notion.edit(block_above)
+        self.notion.hidden.add(block_above)
+        search.refresh()
+        self.assertEqual((search.counts()["pages"], search.counts()["left_out"].get("broken", 0)), (3, 0))
+        with mock.patch.object(canon, "ADVERTS", (canon.mark(TABLE),)):
+            self.notion.nodes["8" * 32] = ["Kite wanted", ("data_source_id", TABLE)]
+            self.notion.edit("8" * 32, block("paragraph", "Buy a kite."))
+            self.notion.hidden.add("8" * 32)
+            self.every(search)
+        self.assertEqual((search.counts()["pages"], search.counts()["left_out"]["adverts"]), (3, 1))
 
     def test_only_an_edited_page_is_read_and_only_its_changed_passage_measured(self):
         search = self.search()
