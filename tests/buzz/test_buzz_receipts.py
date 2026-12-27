@@ -53,8 +53,12 @@ class ReceiptTests(unittest.TestCase):
         self.ledger.seen("chatgpt", (self.event(), None))
         self.build()
         self.assertEqual(self.ledger.seen("claude-code", (self.event(), None))[0]["delivery"], "read")
-        for i in range(br.MAX + 5):
-            self.ledger.record({**POST, "id": f"{i:016x}"})
+        self.ledger.rows = {
+            f"{i:016x}": {"to": "chatgpt", "from": "claude-code", "at": 100.0, "read_at": None}
+            for i in range(br.MAX + 5)
+        }
+        self.ledger.record({**POST, "id": "c" * 16})
+        self.build()
         self.assertLessEqual(len(self.ledger.rows), br.MAX)
 
     def test_off_means_a_read_is_unchanged(self):

@@ -4,15 +4,20 @@
 # It first formats and lints exactly like the `lint` job of pr-tests.yml (tools/test.sh --lint).
 # Prints the line to paste into a pull request description: `Local tests: <count> tests, <seconds> s`.
 #   sh scripts/test-local        run the selection (commit first; CI sees commits only)
-#   sh scripts/test-local --list print the selection without running it
+#   sh scripts/test-local --list print the quick selection without running it
+#   sh scripts/test-local --small-set run tests/small_set.txt after lint
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 3
 case "${1:-}" in
-  ''|--list) ;;
-  *) echo "test-local: no options but --list: the full suite is CI's job" >&2; exit 4 ;;
+  ''|--list|--small-set) ;;
+  *) echo "test-local: unsupported option; the full suite is CI's job (supported options are --list and --small-set)" >&2; exit 4 ;;
 esac
 if [ "${1:-}" = --list ]; then exec bash "$ROOT/tools/test.sh" --quick --list; fi
+if [ "${1:-}" = --small-set ]; then
+  bash "$ROOT/tools/test.sh" --lint || exit $?
+  exec bash "$ROOT/tools/test.sh" --small-set
+fi
 start="$(date +%s)"
 bash "$ROOT/tools/test.sh" --lint || exit $?   # LIFE-1110: format and CI's blocking lint first, so a lint failure never costs a second push
 out="$(mktemp "${TMPDIR:-/tmp}/lifeos-test-local.XXXXXX")" || { echo "test-local: mktemp failed; set TMPDIR to a folder you can write to" >&2; exit 3; }
