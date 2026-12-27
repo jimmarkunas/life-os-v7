@@ -68,7 +68,7 @@ class AskJiraAndDrive(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-            def read(self, n):
+            def read1(self, n):
                 if self.sent:
                     return b""
                 self.sent = True
@@ -156,7 +156,7 @@ def _issue(key, summary, text=""):
     return {"key": key, "fields": {"summary": summary, "description": body}}
 
 
-def _search(by_field, seen, wait=0):
+def _search(by_field, seen, wait=0, slow=None):
     """A Jira that answers the title search, the text search and the whole-text read differently, and records what was asked."""
     import json as _json
     import time as _time
@@ -172,7 +172,7 @@ def _search(by_field, seen, wait=0):
         def __exit__(self, *a):
             return False
 
-        def read(self, n):
+        def read1(self, n):
             if self.sent:
                 return b""
             self.sent = True
@@ -184,7 +184,7 @@ def _search(by_field, seen, wait=0):
         field = "full" if jql.startswith("key in") else "summary" if 'summary ~ "' in jql else "text"
         seen.append((field, jql, query["fields"][0]))
         LIMITS[field] = query["maxResults"][0]
-        if wait and field != "full":
+        if wait and field != "full" and slow in (None, field):
             _time.sleep(wait)
         answer = by_field[field]
         if isinstance(answer, Exception):
@@ -258,6 +258,45 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
             with self.assertRaises(jira_ticket.TicketError):
                 _search({"summary": [one], "text": [one], "full": _full([one])}, [], wait=1.0)(self.WORDS, 8)
         self.assertLess(time.monotonic() - began, 0.8)  # not 1 s of waiting, not a second round after it
+
+    def test_one_slow_first_request_still_gives_the_tickets_of_the_other(self):
+        import time
+
+        one = _issue("LOS8-7", "Weekly Mac backup", "a")
+        other = _issue("LOS8-9", "Other", "b")
+        began = time.monotonic()
+        with mock.patch.object(jira_ticket, "TEXT_FIRST", 0.3):
+            got = _search(
+                {"summary": [one], "text": [other], "full": _full([one, other])}, [], wait=1.5, slow="summary"
+            )(self.WORDS, 8)
+        self.assertEqual([r["key"] for r in got], ["LOS8-9"])
+        self.assertLess(time.monotonic() - began, 1.0)
+
+    def test_a_dripping_reply_leaves_no_thread_alive_after_the_deadline_plus_a_second(self):
+        import threading
+        import time
+
+        class Drip:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read1(self, n):
+                time.sleep(0.1)
+                return b" "  # one byte at a time, for ever
+
+        before = threading.active_count()
+        search = jira_ticket.text_searcher(
+            "https://jira.example", "a@example.com", "t", lambda request, timeout: Drip()
+        )
+        with mock.patch.object(jira_ticket, "TEXT_DEADLINE", 0.4):
+            for _ in range(3):
+                with self.assertRaises(jira_ticket.TicketError):
+                    search(self.WORDS, 8)
+        time.sleep(1.4)
+        self.assertLessEqual(threading.active_count(), before)
 
 
 if __name__ == "__main__":

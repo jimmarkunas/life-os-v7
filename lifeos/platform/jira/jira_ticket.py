@@ -141,6 +141,7 @@ LIGHT_FIELDS = "summary,status,updated"  # the first round: no bodies, so 25 can
 TEXT_DEADLINE = (
     3.0  # seconds for everything Jira does for one question (both rounds), inside the 4.8 an answer is given
 )
+TEXT_FIRST = 2.0  # seconds round one may take: later, the search goes on with what has arrived
 TEXT_READ = 2_000_000  # bytes of one answer; a longer one is a failed read, never cut JSON (an answer takes about 20 times its size in memory)
 TEXT_HITS = 25  # candidates the text request brings, by title, status and day only (the title request brings `limit`)
 TEXT_FULL = 5  # the best candidates whose whole text is read, in one second request: only these can be shown
@@ -203,7 +204,7 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
         chunks, size = [], 0
         with opener(request, timeout=left) as reply:
             while True:
-                chunk = reply.read(65536)
+                chunk = reply.read1(65536)  # what has arrived, at most: the deadline is checked between pieces
                 if not chunk:
                     break
                 size += len(chunk)
@@ -250,8 +251,11 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
         ]
         pool_ = concurrent.futures.ThreadPoolExecutor(max_workers=2)
         try:
-            futures = [pool_.submit(get, jql, size, LIGHT_FIELDS, until) for jql, size in jobs]
-            done, _ = concurrent.futures.wait(futures, timeout=max(until - time.monotonic(), 0))
+            first = min(
+                until, time.monotonic() + TEXT_FIRST
+            )  # a slow first request ends there and never costs the other its rows
+            futures = [pool_.submit(get, jql, size, LIGHT_FIELDS, first) for jql, size in jobs]
+            done, _ = concurrent.futures.wait(futures, timeout=max(first - time.monotonic(), 0))
             found = [f.result() if f in done and not f.exception() else None for f in futures]
             if all(r is None for r in found):
                 raise TicketError("source_unavailable")
