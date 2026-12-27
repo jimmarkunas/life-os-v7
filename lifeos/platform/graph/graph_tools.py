@@ -1808,7 +1808,11 @@ def _ask_sources(args, state):
         )  # before any read or cache, and again after
 
     out = memory_router.reason(question, providers, authorized, sources=order)
-    out = graph_canon_search.canonical_memory_wins(out, note.get("canon_terms", set()))
+    if note.get("canon_warm") and out["skipped"].get("notion") != "denied":
+        state["canon_search"].start_warm(lambda: authorized("notion", "before"))
+    if note.get("canon_partial") and "notion" in out["used"]:
+        out["status"], out["skipped"]["notion"] = "PARTIAL", "could_not_be_read"
+    out = graph_canon_search.canonical_memory_wins(out, note.get("canon_text", []))
     if note.get("canon_no_match") and not out["facts"]:
         out["status"] = "UNKNOWN"
     if note.get("memory_links"):  # the answer says which part is missing

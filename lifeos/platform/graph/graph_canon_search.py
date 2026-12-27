@@ -1,6 +1,6 @@
 """In-memory retrieval over the current canonical Notion pages."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import re
 import threading
 import time
@@ -20,18 +20,23 @@ _STOP = frozenset(
     "about after again all also and are did does for from had has have how its jim our tell than that the their them "
     "there these they this was were what when where which who whom why with you your".split()
 )
-_ROUTE = re.compile(
-    r"canon|rule|decision|requirement|v8|people|correct|policy|develop|knowledge|scope|access", re.I
-)
+_ROUTE = re.compile(r"canon|rule|decision|requirement|v8|people|correct|policy|develop|knowledge|scope|access", re.I)
 _TITLE = re.compile(r"v8|people|rule|correct", re.I)
 _NOT_SOURCE = re.compile(r"test|question|baseline|data check", re.I)
+_QUESTION_FIELD = re.compile(r"\b(?:question|prompt)\b", re.I)
+_ANSWER_FIELD = re.compile(r"\b(?:expected answer|correct answer|scoring rule|expected evidence)\b", re.I)
 _NEGATIVE = frozenset(("not", "never", "cannot", "without", "prohibited", "forbidden", "denied"))
 _POSITIVE = frozenset(("must", "require", "required", "always", "allow", "allowed", "may", "should", "can"))
+_NUMBERED = re.compile(r"\b\d+(?:\.\d+)?\s*(?:days?|weeks?|months?|years?|hours?|minutes?)?\b", re.I)
 _MAX_PAGES, _MAX_PASSAGES, _MAX_DEPTH = 80, 1400, 3
 
 
 def _words(text):
     return [w for w in re.findall(r"[a-z0-9]{3,}", str(text).casefold()) if w not in _STOP]
+
+
+def _test_artifact(title, text):
+    return bool(_NOT_SOURCE.search(title) or (_QUESTION_FIELD.search(text) and _ANSWER_FIELD.search(text)))
 
 
 def _split(text):
@@ -100,9 +105,11 @@ def _cosine(left, right):
 
 def provider(search, question, note):
     got = search.search(question)
+    note["canon_warm"] = search.consume_warm_request() if hasattr(search, "consume_warm_request") else False
     if got:
+        note["canon_partial"] = bool(got.get("partial"))
         if got["facts"]:
-            note["canon_terms"] = set(_words(" ".join(f["value"] for f in got["facts"])))
+            note["canon_text"] = [f["value"] for f in got["facts"]]
         else:
             note["canon_no_match"] = True
     return got
@@ -127,25 +134,36 @@ def provider_map(order, canon_query, question, state, args, now, note, fallback)
     }
 
 
-def canonical_memory_wins(result, terms):
-    """Remove a recalled claim when current canon overlaps and explicitly reverses its polarity."""
-    if not terms or "notion" not in result["used"]:
+def canonical_memory_wins(result, canon_texts):
+    """Let a matching canon passage own overlapping recalled claims."""
+    if not canon_texts or "notion" not in result["used"]:
         return result
-    kept, removed = [], []
+    kept, conflicts = [], []
     for fact in result["facts"]:
-        words = set(_words(f"{fact.get('subject', '')} {fact.get('value', '')}"))
-        canon_stance, memory_stance = _stance(terms), _stance(words)
-        opposite = canon_stance is not None and memory_stance is not None and canon_stance != memory_stance
-        if fact.get("source") == "honcho" and len(terms & words) >= 2 and opposite:
-            removed.append(fact)
+        text = f"{fact.get('subject', '')} {fact.get('value', '')}"
+        words = set(_words(text))
+        matches = []
+        for canonical in canon_texts:
+            terms = set(_words(canonical))
+            if len(terms & words) >= 2:
+                c_numbers, m_numbers = set(_NUMBERED.findall(canonical)), set(_NUMBERED.findall(text))
+                c_stance, m_stance = _stance(terms), _stance(words)
+                differs = (c_stance and m_stance and c_stance != m_stance) or (
+                    c_numbers and m_numbers and c_numbers != m_numbers
+                )
+                matches.append(bool(differs))
+        if fact.get("source") == "honcho" and matches:
+            if any(matches):
+                conflicts.append(fact)
         else:
             kept.append(fact)
-    if removed:
+    if conflicts:
         result["facts"] = kept
         result["conflicts"].extend(
-            {"subject": fact["subject"], "derived_source": "honcho", "canonical_source": "notion"}
-            for fact in removed
+            {"subject": fact["subject"], "derived_source": "honcho", "canonical_source": "notion"} for fact in conflicts
         )
+    elif len(kept) != len(result["facts"]):
+        result["facts"] = kept
     return result
 
 
@@ -167,15 +185,29 @@ class CanonSearch:
         self._warming = False
         self._semantic_available = None
         self._last_warm = float("-inf")
+        self._warm_requested = False
 
-    def _discover(self):
+    def consume_warm_request(self):
+        with self._lock:
+            requested, self._warm_requested = self._warm_requested, False
+            return requested
+
+    def _discover(self, permitted):
+        def check():
+            if permitted and not permitted():
+                raise PermissionError("source_read_denied")
+
+        check()
         client, fetch, index, _ = canon_pages._current_index(self.environ)
+        check()
         roots = set()
         for route in index.get("routes", []):
             if not isinstance(route, dict) or not _ROUTE.search(str(route.get("key", ""))):
                 continue
             try:
+                check()
                 resolved = canon_pages.resolve_page("route:" + str(route.get("key", "")), self.environ)
+                check()
             except canon_pages.CanonReadError:
                 continue
             if resolved.get("source") == "notion":
@@ -183,19 +215,23 @@ class CanonSearch:
         for role in index.get("role_pages", []):
             if isinstance(role, dict) and _ROUTE.search(str(role.get("role", ""))):
                 try:
+                    check()
                     resolved = canon_pages.resolve_page("role:" + str(role.get("role", "")), self.environ)
+                    check()
                 except canon_pages.CanonReadError:
                     continue
                 if resolved.get("source") == "notion":
                     roots.add(resolved["page_id"])
         for topic in ("v8", "people", "correction"):
             try:
+                check()
                 hits = self.search_pages(
                     client,
                     topic,
                     "page",
                     lambda _code: RuntimeError("source_unavailable"),
                 )
+                check()
             except Exception:  # noqa: BLE001  routed pages remain usable when discovery is partial
                 hits = []
             for hit in hits:
@@ -212,11 +248,13 @@ class CanonSearch:
                 continue
             seen.add(page_id)
             try:
+                check()
                 got = fetch(page_id)
+                check()
             except Exception:  # noqa: BLE001  one unreadable page cannot empty other sources
                 continue
             title, text = str(got.get("title") or ""), str(got.get("text") or "")
-            if _NOT_SOURCE.search(title):
+            if _test_artifact(title, text):
                 continue
             pages[page_id] = got
             if depth >= _MAX_DEPTH:
@@ -227,14 +265,14 @@ class CanonSearch:
             todo.extend((match.group(1), depth + 1) for match in _LINK.finditer(text))
         return pages
 
-    def warm(self):
+    def warm(self, permitted=None):
         """Refresh the process-local corpus; safe to call at startup or after a question."""
         if not self._refresh_lock.acquire(blocking=False):
             return
         try:
             if time.monotonic() - self._last_warm < 30:
                 return
-            pages = self._discover()
+            pages = self._discover(permitted)
             passages = []
             with self._lock:
                 old_vectors = {
@@ -274,7 +312,7 @@ class CanonSearch:
         finally:
             self._refresh_lock.release()
 
-    def start_warm(self):
+    def start_warm(self, permitted=None):
         with self._lock:
             if self._warming:
                 return
@@ -282,7 +320,7 @@ class CanonSearch:
 
         def run():
             try:
-                self.warm()
+                self.warm(permitted)
             except Exception:  # noqa: BLE001  the reader remains unavailable without a thread traceback
                 pass
             finally:
@@ -295,7 +333,8 @@ class CanonSearch:
         with self._lock:
             passages = list(self._passages)
         if not passages:
-            self.start_warm()
+            with self._lock:
+                self._warm_requested = True
             return None
         query_terms = set(_words(question))
         query_vector = None
@@ -320,7 +359,8 @@ class CanonSearch:
             if len(candidates) == 3:
                 break
         if not candidates:
-            self.start_warm()
+            with self._lock:
+                self._warm_requested = True
             return {
                 "facts": [],
                 "freshness": "fresh",
@@ -337,8 +377,11 @@ class CanonSearch:
             except Exception:  # noqa: BLE001
                 return None
 
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            refreshed = list(pool.map(current, candidates))
+        pool = ThreadPoolExecutor(max_workers=3)
+        futures = [pool.submit(current, row) for row in candidates]
+        done, pending = wait(futures, timeout=4)
+        refreshed = [future.result() if future in done else None for future in futures]
+        pool.shutdown(wait=False, cancel_futures=True)
         valid = []
         for row, page in zip(candidates, refreshed):
             if not page:
@@ -374,22 +417,21 @@ class CanonSearch:
             else:
                 valid.append(row)
         if not valid:
-            self.start_warm()
+            if any(page is None for page in refreshed):
+                return None
+            with self._lock:
+                self._warm_requested = True
             return {"facts": [], "freshness": "fresh", "revision": {"source": "notion", "pages": []}}
         selected = valid[:2]
-        facts = [
-            {"subject": f"{row['title']} — {row['section'] or 'page'}", "value": row["text"]}
-            for row in selected
-        ]
+        facts = [{"subject": f"{row['title']} — {row['section'] or 'page'}", "value": row["text"]} for row in selected]
         revision = {
             "source": "notion",
             "pages": [{"page": r["title"], "last_edited_time": r["revision"]} for r in selected],
         }
-        self.start_warm()
-        return {"facts": facts, "freshness": "fresh", "revision": revision}
+        with self._lock:
+            self._warm_requested = True
+        return {"facts": facts, "freshness": "fresh", "revision": revision, "partial": bool(pending)}
 
 
 def wire(environ, fetch):
-    search = CanonSearch(environ, fetch)
-    search.start_warm()
-    return search
+    return CanonSearch(environ, fetch)

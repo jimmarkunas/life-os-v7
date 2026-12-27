@@ -43,15 +43,15 @@ class _Search(unittest.TestCase):
                 "id": PAGE_A,
                 "title": "Fixture A",
                 "modified": NOW,
-                "text": f"# Access\nCanonical access rule.\n[child_page {PAGE_B} More rules]\n"
-                f"[child_page {PAGE_TEST} Test questions]",
+                "text": f"# Access\nCanonical access rule.\n[child_page {PAGE_B} Fixture B]\n"
+                f"[child_page {PAGE_TEST} Fixture C]",
             },
             PAGE_B: {"id": PAGE_B, "title": "Fixture B", "modified": NOW, "text": "# Section B\nSynthetic content."},
             PAGE_TEST: {
                 "id": PAGE_TEST,
-                "title": "Test questions",
+                "title": "Fixture C",
                 "modified": NOW,
-                "text": "# Answers\nDo not index.",
+                "text": "| question | expected answer |",
             },
         }
         fetch = lambda ident: pages[ident]
@@ -114,6 +114,28 @@ class _Search(unittest.TestCase):
         self.assertEqual(result["facts"], [])
         self.assertEqual(result["freshness"], "fresh")
 
+    def test_failed_candidate_revalidation_is_unavailable_not_empty(self):
+        instance = canon.CanonSearch({}, lambda _ident: None, embed=lambda *_a, **_k: None)
+        instance._passages = [
+            {
+                "page_id": PAGE_A,
+                "title": "Fixture A",
+                "revision": NOW.isoformat(),
+                "section": "Access",
+                "text": "records access",
+                "terms": {"records", "access"},
+                "vector": None,
+            }
+        ]
+        self.assertIsNone(instance.search("records access"))
+
+    def test_warm_requires_a_live_grant_before_reading_pages(self):
+        calls = []
+        instance = canon.CanonSearch({}, lambda _ident: calls.append("page"), embed=lambda *_a, **_k: None)
+        with self.assertRaises(PermissionError):
+            instance.warm(lambda: False)
+        self.assertEqual(calls, [])
+
     def test_current_canon_removes_a_conflicting_recalled_memory(self):
         result = {
             "used": ["notion", "honcho"],
@@ -123,9 +145,22 @@ class _Search(unittest.TestCase):
             ],
             "conflicts": [],
         }
-        out = canon.canonical_memory_wins(result, set(canon._words("records must not be retained")))
+        out = canon.canonical_memory_wins(result, ["records must not be retained"])
         self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
         self.assertEqual(out["conflicts"][0]["canonical_source"], "notion")
+
+    def test_current_canon_wins_when_same_polarity_values_differ(self):
+        result = {
+            "used": ["notion", "honcho"],
+            "facts": [
+                {"source": "notion", "subject": "fixture", "value": "Retain records for 30 days."},
+                {"source": "honcho", "subject": "memory 2", "value": "Retain records for 90 days."},
+            ],
+            "conflicts": [],
+        }
+        out = canon.canonical_memory_wins(result, ["Retain records for 30 days."])
+        self.assertEqual([fact["source"] for fact in out["facts"]], ["notion"])
+        self.assertEqual(out["conflicts"][0]["derived_source"], "honcho")
 
 
 if __name__ == "__main__":

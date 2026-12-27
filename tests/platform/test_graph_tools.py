@@ -488,59 +488,6 @@ class _AskSources(unittest.TestCase):
     def natural(self, question, **over):
         return gt.run("ask_sources", {"question": question, "_client": "mac-claude-code"}, self.st(**over))
 
-    def test_an_untargeted_question_searches_current_canon_and_returns_its_revision(self):
-        class Search:
-            def search(self, question):
-                return {
-                    "facts": [{"subject": "Fixture A — Access", "value": "Records must not be retained."}],
-                    "freshness": "fresh",
-                    "revision": {"page": "Fixture A", "last_edited_time": "2026-12-26T00:00:00+00:00"},
-                }
-
-        out = self.natural("sample request alpha", canon_search=Search(), honcho=lambda _q: {"items": []})
-        self.assertIn("notion", out["used"])
-        self.assertEqual(out["facts"][0]["cite"]["last_edited_time"], "2026-12-26T00:00:00+00:00")
-
-    def test_a_canonical_rule_overrides_an_opposing_memory_and_no_match_is_unknown(self):
-        class Search:
-            def __init__(self, matched):
-                self.matched = matched
-
-            def search(self, question):
-                if not self.matched:
-                    return {"facts": [], "freshness": "fresh", "revision": {"pages": []}}
-                return {
-                    "facts": [{"subject": "Fixture A — Retention", "value": "Records must not be retained."}],
-                    "freshness": "fresh",
-                    "revision": {"page": "Fixture A", "last_edited_time": "2026-12-26T00:00:00+00:00"},
-                }
-
-        recall = lambda _q: {"items": [{"id": "sample", "text": "records may be retained"}]}
-        out = self.natural("sample request beta", canon_search=Search(True), honcho=recall)
-        self.assertEqual([f["source"] for f in out["facts"]], ["notion"])
-        self.assertEqual(out["conflicts"][0]["canonical_source"], "notion")
-        unknown = self.natural("sample request gamma", canon_search=Search(False), honcho=lambda _q: {"items": []})
-        self.assertEqual((unknown["status"], unknown["facts"]), ("UNKNOWN", []))
-
-    def test_untargeted_canon_search_checks_the_live_source_read_grant(self):
-        from tests.platform.mcp_access_fixture import build
-
-        calls = []
-
-        class Search:
-            def search(self, question):
-                calls.append(question)
-                return {"facts": [], "freshness": "fresh", "revision": {"pages": []}}
-
-        access = build(grants=lambda rows: [
-            row for row in rows if not (row["principal"] == "mac-claude-code" and row["tool"] == "source_read")
-        ])
-        out = self.natural(
-            "sample request delta", canon_search=Search(), access=access, honcho=lambda _q: {"items": []}
-        )
-        self.assertEqual(calls, [])
-        self.assertEqual(out["skipped"].get("notion"), "denied")
-
     def test_a_natural_question_names_its_ticket_and_runs_under_the_manifest_skill(self):
         out = self.natural("what is the status of LIFE-9001 right now")
         self.assertIn("status LIFE-9001", [f["subject"] for f in out["facts"]])

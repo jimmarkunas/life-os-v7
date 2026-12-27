@@ -47,6 +47,7 @@ lifeos/platform/google_write.py
 lifeos/platform/granola_read.py
 lifeos/platform/graph/auradb_tools.py
 lifeos/platform/graph/graph_aura.py
+lifeos/platform/graph/graph_canon_search.py
 lifeos/platform/graph/graph_canonical.py
 lifeos/platform/graph/graph_connected.py
 lifeos/platform/graph/graph_index.py
