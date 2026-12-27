@@ -143,5 +143,73 @@ class AskJiraAndDrive(unittest.TestCase):
         self.assertIn("Tuesday evening", next(f for f in out["facts"] if f["source"] == "drive")["value"])
 
 
+def _issue(key, summary):
+    return {"key": key, "fields": {"summary": summary, "description": {"type": "doc", "content": []}}}
+
+
+def _search(by_field, seen):
+    """A Jira that answers the title search and the text search differently, and records what was asked."""
+    import json as _json
+    import urllib.parse as _up
+
+    class Reply:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return self.body
+
+    def opener(request, timeout):
+        jql = _up.parse_qs(_up.urlparse(request.full_url).query)["jql"][0]
+        field = "summary" if 'summary ~ "' in jql else "text"
+        seen.append((field, jql))
+        answer = by_field[field]
+        if isinstance(answer, Exception):
+            raise answer
+        return Reply(_json.dumps({"issues": answer}).encode())
+
+    return jira_ticket.text_searcher("https://jira.example", "a@example.com", "t", opener)
+
+
+class JiraAsksForTicketsThatFit(unittest.TestCase):
+    WORDS = ["backup", "weekly", "folders", "left", "mac", "runs"]
+
+    def test_it_asks_for_tickets_holding_most_words_together_and_drops_words_that_say_little(self):
+        seen = []
+        _search({"summary": [], "text": []}, seen)(self.WORDS, 8)
+        self.assertEqual(sorted(f for f, _ in seen), ["summary", "text"])
+        for field, jql in seen:
+            self.assertNotIn(" left", jql)  # a word that says little is not asked
+            clauses = [c.split("~")[1].strip().strip('"') for c in jql.split("AND (", 1)[1].rstrip(")").split(" OR ")]
+            self.assertTrue(all(len(c.split()) >= 3 for c in clauses), clauses)  # never one word alone
+        text = next(j for f, j in seen if f == "text")
+        self.assertTrue(all(len(c.split('"')[1].split()) == 4 for c in text.split(" OR ")))  # 5 words: all but one
+
+    def test_a_ticket_whose_title_holds_the_words_comes_before_one_that_only_mentions_them(self):
+        seen = []
+        got = _search(
+            {
+                "summary": [_issue("LOS8-7", "Weekly Mac backup")],
+                "text": [_issue("LOS8-9", "Other"), _issue("LOS8-7", "Weekly Mac backup")],
+            },
+            seen,
+        )(self.WORDS, 8)
+        self.assertEqual([r["key"] for r in got], ["LOS8-7", "LOS8-9"])
+
+    def test_a_late_or_failed_request_never_costs_the_other_its_rows(self):
+        both = {"summary": OSError("down"), "text": [_issue("LOS8-9", "Other")]}
+        self.assertEqual([r["key"] for r in _search(both, [])(self.WORDS, 8)], ["LOS8-9"])
+        both = {"summary": [_issue("LOS8-7", "Weekly Mac backup")], "text": OSError("down")}
+        self.assertEqual([r["key"] for r in _search(both, [])(self.WORDS, 8)], ["LOS8-7"])
+        with self.assertRaises(jira_ticket.TicketError):
+            _search({"summary": OSError("a"), "text": OSError("b")}, [])(self.WORDS, 8)
+
+
 if __name__ == "__main__":
     unittest.main()

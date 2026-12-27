@@ -8,7 +8,9 @@ not a plain LIFE-n or LOS8-n, a ticket that does not exist, or an unreadable sit
 the ticket lookup as their canonical source."""
 
 import base64
+import concurrent.futures
 from datetime import datetime, timezone
+import itertools
 import json
 import re
 import urllib.error
@@ -155,28 +157,41 @@ def _plain(node, out):
     return out
 
 
+LOW = frozenset(
+    "out left run day days week time set get got make made use used new old one two also each ticket tickets covers see "
+    "says find found often every gets".split()
+)
+CLAUSES, TERMS = 15, 6  # the word groups one search may ask for, and the 6 longest words they are made of
+
+
+def needed(count):
+    """How many of a question's words one ticket must hold: all of a short question, three in five of a longer one."""
+    return count if count <= 4 else min(count, max(2, -(-count * 3 // 5)))
+
+
+def _clauses(field, terms, need):
+    """One JQL clause per group of `need` words, each read by Jira as all of its words: `text ~ "a b c"`."""
+    groups = itertools.combinations(terms, need)
+    return " OR ".join(f'{field} ~ "{" ".join(g)}"' for g in itertools.islice(groups, CLAUSES))
+
+
 def text_searcher(base, email, token, opener=urllib.request.urlopen):
-    """-> search(words, limit): one read-only text search over title, description and comments of the tickets in
-    TEXT_PROJECTS, with the same login as `reader`. Each row: key, summary, status, updated day, and `text`, the
+    """-> search(words, limit): read-only text searches over the tickets of TEXT_PROJECTS, with the same login as `reader`.
+    Jira does not rank by fit, so it is asked for the tickets that hold as many of the words as an answer needs (not any
+    one of them), twice at the same time: once by title, once by title, description and comments. Title hits come first;
+    one that is late or fails never costs the other its rows. Each row: key, summary, status, updated day, and `text`, the
     ticket's own words (description, then comments newest first, each with its day). Never writes."""
     auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
 
-    def search(words, limit):
-        terms = [w for w in dict.fromkeys(re.sub(r"[^\w-]", "", str(w)) for w in words) if len(w) >= 3][:8]
-        if not terms:
-            return []
-        jql = f"project in ({TEXT_PROJECTS}) AND (" + " OR ".join(f'text ~ "{w}"' for w in terms) + ")"
-        query = urllib.parse.urlencode({"jql": jql, "fields": TEXT_FIELDS, "maxResults": min(max(limit, 1), 10)})
+    def get(jql, limit):
+        query = urllib.parse.urlencode({"jql": jql, "fields": TEXT_FIELDS, "maxResults": limit})
         request = urllib.request.Request(
             f"{base.rstrip('/')}/rest/api/3/search/jql?{query}",
             headers={"Authorization": auth, "Accept": "application/json"},
             method="GET",
         )
-        try:
-            with opener(request, timeout=TEXT_TIMEOUT) as reply:
-                data = json.loads(reply.read(2_000_000))
-        except (OSError, ValueError):
-            raise TicketError("source_unavailable") from None
+        with opener(request, timeout=TEXT_TIMEOUT) as reply:
+            data = json.loads(reply.read(2_000_000))
         rows = []
         for item in (data.get("issues") if isinstance(data, dict) else None) or []:
             key, fields = item.get("key"), item.get("fields") or {}
@@ -196,6 +211,35 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
                 }
             )
         return rows
+
+    def search(words, limit):
+        pool = [w for w in dict.fromkeys(re.sub(r"[^\w-]", "", str(w)) for w in words) if len(w) >= 3]
+        terms = ([w for w in pool if w not in LOW] or pool)[:TERMS]
+        if not terms:
+            return []
+        limit = min(max(limit, 1), 10)
+        where = f"project in ({TEXT_PROJECTS}) AND ("
+        # short titles hold few words, so a title needs only as many as an answer does; long texts hold most common words,
+        # so a text needs all but one (every one of a short question), or any recent long ticket would fill the page
+        n = len(terms)
+        jobs = [
+            (where + _clauses("summary", terms, needed(n)) + ")", limit),
+            (where + _clauses("text", terms, n if n <= 4 else n - 1) + ")", limit),
+        ]
+        pool_ = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        futures = [pool_.submit(get, *job) for job in jobs]
+        done, _ = concurrent.futures.wait(futures, timeout=TEXT_TIMEOUT)
+        pool_.shutdown(wait=False, cancel_futures=True)
+        found = [f.result() if f in done and not f.exception() else None for f in futures]
+        if all(r is None for r in found):
+            raise TicketError("source_unavailable")
+        titled, body = (r or [] for r in found)
+        half, rows, seen = limit // 2 + 1, [], set()
+        for row in titled[:half] + body + titled[half:]:
+            if row["key"] not in seen:
+                seen.add(row["key"])
+                rows.append(row)
+        return rows[:limit]
 
     return search
 
