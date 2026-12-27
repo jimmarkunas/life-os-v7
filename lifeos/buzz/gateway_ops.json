@@ -712,13 +712,21 @@
     {
       "name": "agent_cancel",
       "kind": "read",
-      "summary": "Stop one agent's live session (optional window: the id agent_sessions shows, when the agent has several) on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed.",
+      "summary": "Stop one agent's live session (optional window: the id agent_sessions shows, when the agent has several) on the surface it runs on, then ask the Mac again; answers cancelled only when the session is truly gone, else cancel_failed. A Claude app chat stops only with jim_asked (Jim's own words, quoted) and jira_comment (the id of the Jira comment that holds them), and never while it works on a turn or a task.",
       "parameters": {
         "agent": {
           "type": "str",
           "required": true
         },
         "window": {
+          "type": "str",
+          "required": false
+        },
+        "jim_asked": {
+          "type": "str",
+          "required": false
+        },
+        "jira_comment": {
           "type": "str",
           "required": false
         }
