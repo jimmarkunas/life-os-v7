@@ -218,7 +218,10 @@ class SelfStartedWindows(unittest.TestCase):
 
     def test_no_mac_or_a_failed_ask_is_windows_error_never_a_silent_empty_list(self):
         self.assertEqual(self.asked("agent_status", Ssh(), mac=False)["windows_error"], "mac_unavailable")
-        failed = self.asked("agent_status", Ssh({"list": (255, "")}))
+        failed = self.asked(
+            "agent_status",
+            Ssh({"list": (255, "", "ssh: connect to host example port 22: Operation timed out")}),
+        )
         self.assertEqual(failed["agents"], [])
         self.assertRegex(failed["windows_error"], r"^Mac offline since .+ CT$")
         partial = self.asked("agent_status", Ssh({"list": (10, VSC)}))

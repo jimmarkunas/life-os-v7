@@ -45,6 +45,7 @@ MAC_OFFLINE = re.compile(
     r"^Mac offline since (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{1,2} 20[0-9]{2}, "
     r"(?:[1-9]|1[0-2]):[0-5][0-9] (?:AM|PM) CT$"
 )
+ERROR_MAX = 80
 
 
 class _Label:
@@ -564,10 +565,12 @@ def _deliver_live(agent, ticket, text, key, args, state, window, out=None):
             return "started", None
         return "failed", "not_confirmed"
     if began["state"] == "refused":
-        reason = str(began.get("reason") or "refused")[:40]
+        reason = str(began.get("reason") or "refused")[:ERROR_MAX]
         return ("held_until_idle", None) if reason == "window_busy" else ("refused", reason)
     return "failed", (
-        "not_confirmed" if began["state"] in ("unconfirmed", "started") else str(began.get("reason") or "failed")[:40]
+        "not_confirmed"
+        if began["state"] in ("unconfirmed", "started")
+        else str(began.get("reason") or "failed")[:ERROR_MAX]
     )
 
 
@@ -1111,7 +1114,7 @@ def run(op, args, state):
         out["acknowledged"] = data.get("state") == "acknowledged"
     else:
         out["delivered"] = False
-        out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
+        out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:ERROR_MAX]
         if out["not_delivered"] == "agent_offline":
             began = prebegan or _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
@@ -1240,7 +1243,7 @@ def _state_of(out):
         state = "failed"
     out["state"] = state
     if state == "failed":
-        out["reason"], out["delivered"] = str(reason)[:40], False
+        out["reason"], out["delivered"] = str(reason)[:ERROR_MAX], False
         out.pop("started", None)
         if (
             out.get("not_delivered") != out["reason"]

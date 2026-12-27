@@ -58,6 +58,11 @@ REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
 # gateway's tool-order preface (under 2,000). 8,000 always holds both, and is what the Mac's hold keeps, so nothing on the way cuts the task.
 DISPATCH_TEXT_MAX = 8000
 STARTED = re.compile(r"^started ([a-z0-9][a-z0-9_.-]{0,39}) orca$")
+OFFLINE_SSH_ERROR = re.compile(
+    r"(?:could not resolve hostname|connection timed out|operation timed out|no route to host|network is unreachable|connection refused)",
+    re.I,
+)
+DELIVERY_UNKNOWN_SSH_ERROR = re.compile(r"(?:broken pipe|connection reset by peer|connection closed by remote host)", re.I)
 
 
 def _row(found):
@@ -93,7 +98,7 @@ def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp):
             "-o",
             "UserKnownHostsFile=" + known,
             "-o",
-            "ConnectTimeout=6",
+            "ConnectTimeout=4",  # two connection attempts plus the retry pause stay below the 10 s gateway budget
             "-o",
             "LogLevel=ERROR",
             f"{user}@{host}",
@@ -116,12 +121,18 @@ def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp):
                 return None, "ssh_unavailable"
             said = done.stdout.decode("utf-8", "replace").strip()
             if done.returncode == 255:
-                if offline_since is None:
+                ssh_error = done.stderr.decode("utf-8", "replace")
+                unreachable = bool(OFFLINE_SSH_ERROR.search(ssh_error))
+                if unreachable and offline_since is None:
                     offline_since = now()
+                elif not unreachable:
+                    offline_since = None
                 if read and attempt == 0:
                     sleep(0.2)
                     continue
-                return None, f"Mac offline since {offline_since}"
+                if unreachable:
+                    return None, f"Mac offline since {offline_since}"
+                return None, "delivery_unknown" if DELIVERY_UNKNOWN_SSH_ERROR.search(ssh_error) else "ssh_failed"
             offline_since = None
             break
         if said.startswith("refused contract "):  # the Mac speaks another version, and did nothing

@@ -37,8 +37,10 @@ class Ssh:
             # a window the Mac just started is on its live list, readable (the dispatch confirms a start there)
             said = self.answers.get("start", default)[1].split()
             default = (0, f"{said[1]} {self.began[2]} orca {self.began[3]} 4242 Nov 29, 05:00 AM CT state=working")
-        code, out = self.answers.get(words[0], default)
-        return subprocess.CompletedProcess(argv, code, out.encode(), b"")
+        answer = self.answers.get(words[0], default)
+        code, out = answer[:2]
+        err = answer[2] if len(answer) > 2 else ""
+        return subprocess.CompletedProcess(argv, code, out.encode(), err.encode())
 
 
 def wired(ssh, **extra):
@@ -197,9 +199,11 @@ class Start(unittest.TestCase):
     def test_a_read_retries_one_ssh_failure_and_recovers(self):
         class Once:
             calls = 0
+            argvs = []
 
             def __call__(self, argv, **_kwargs):
                 self.calls += 1
+                self.argvs.append(argv)
                 if self.calls == 1:
                     return subprocess.CompletedProcess(argv, 255, b"", b"")
                 return subprocess.CompletedProcess(argv, 0, b"none_live", b"")
@@ -208,6 +212,7 @@ class Start(unittest.TestCase):
         mac = A.make(ENV, run=ssh, sleep=delays.append, now=lambda: "Dec 27 1:00 AM CT")
         self.assertEqual(mac.sessions()["sessions"], [])
         self.assertEqual((ssh.calls, delays), (2, [0.2]))
+        self.assertIn("ConnectTimeout=4", ssh.argvs[0])
 
     def test_a_read_reports_the_first_offline_time_after_one_retry(self):
         class Offline:
@@ -215,7 +220,7 @@ class Start(unittest.TestCase):
 
             def __call__(self, argv, **_kwargs):
                 self.calls += 1
-                return subprocess.CompletedProcess(argv, 255, b"", b"")
+                return subprocess.CompletedProcess(argv, 255, b"", b"ssh: connect to host example port 22: Operation timed out")
 
         ssh, delays = Offline(), []
         mac = A.make(ENV, run=ssh, sleep=delays.append, now=lambda: "Dec 27 1:00 AM CT")
@@ -228,13 +233,50 @@ class Start(unittest.TestCase):
 
             def __call__(self, argv, **_kwargs):
                 self.calls += 1
-                return subprocess.CompletedProcess(argv, 255, b"", b"")
+                return subprocess.CompletedProcess(argv, 255, b"", b"ssh: connect to host example port 22: Operation timed out")
 
         ssh = Offline()
         mac = A.make(ENV, run=ssh, now=lambda: "Dec 27 1:00 AM CT")
         result = mac.start("claude", "LIFE-987", "dispatch-key", "test task")
         self.assertEqual(result, {"state": "failed", "reason": "Mac offline since Dec 27 1:00 AM CT"})
         self.assertEqual(ssh.calls, 1)
+
+    def test_non_network_ssh_failure_is_not_called_offline_and_a_lost_write_is_uncertain(self):
+        for message, expected in (
+            (b"Permission denied (publickey)", "ssh_failed"),
+            (b"client_loop: send disconnect: Broken pipe", "delivery_unknown"),
+        ):
+            class FailedWrite:
+                calls = 0
+
+                def __call__(self, argv, **_kwargs):
+                    self.calls += 1
+                    return subprocess.CompletedProcess(argv, 255, b"", message)
+
+            ssh = FailedWrite()
+            mac = A.make(ENV, run=ssh)
+            self.assertEqual(
+                mac.start("claude", "LIFE-987", "dispatch-key", "test task"),
+                {"state": "failed", "reason": expected},
+            )
+            self.assertEqual(ssh.calls, 1)
+
+    def test_network_error_reaches_the_dispatch_answer_without_truncating_its_timestamp(self):
+        class Offline:
+            calls = 0
+
+            def __call__(self, argv, **_kwargs):
+                self.calls += 1
+                return subprocess.CompletedProcess(
+                    argv, 255, b"", b"ssh: connect to host example port 22: Operation timed out"
+                )
+
+        expected = "Mac offline since Dec 27 2026, 2:30 AM CT"
+        ssh = Offline()
+        st = wired(ssh)
+        st["mac"] = A.make(ENV, run=ssh, now=lambda: "Dec 27 2026, 2:30 AM CT")
+        out = dispatch(st)
+        self.assertEqual(out["start_failed"], expected)
 
     def test_without_a_placed_mac_it_is_the_inbox_item_only(self):
         st = wired(Ssh())
@@ -364,7 +406,10 @@ class SeeAndCancel(unittest.TestCase):
         out = self.run_op("agent_sessions", Ssh({"list": (10, ROW)}))
         self.assertTrue(out["partial"])
         with self.assertRaises(O.OrchestratorError) as raised:
-            self.run_op("agent_sessions", Ssh({"list": (255, "")}))
+            self.run_op(
+                "agent_sessions",
+                Ssh({"list": (255, "", "ssh: connect to host example port 22: Operation timed out")}),
+            )
         self.assertRegex(raised.exception.reason, r"^Mac offline since .+ CT$")
 
     def test_each_request_names_its_version_and_a_mac_that_speaks_another_is_said_plainly(self):
