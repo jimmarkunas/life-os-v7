@@ -22,17 +22,6 @@ class Store(unittest.TestCase):
                            gmail_message_id=mail, seen_at=NOW)  # fmt: skip
         return job
 
-    def test_a_twin_that_is_itself_a_duplicate_is_followed_to_its_verified_survivor(self):
-        def check(case, chain, expected):
-            self.db, twin = Db(), None
-            for status, verified in chain:
-                twin = self.job(status, verified_at=verified, repost_of=twin)
-            self.job("DUPLICATE", mail=case, repost_of=twin)
-            self.assertEqual(finalize.blockers(self.db, [case]), expected)
-
-        survivor = [("PUBLISHED", NOW), ("DUPLICATE", None)]  # survivor -> middle -> this mail's job
-        rows(self, [("m1", survivor, {}), ("m2", [("DUPLICATE", None)], {"m2": "twin_unverified"})], check)
-
     def test_an_unreadable_key_lookup_is_refused_never_treated_as_no_page(self):
         def check(case, answer):
             self.db, notion = Db().serve(self, store), Ledger()

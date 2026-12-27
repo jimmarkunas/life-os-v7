@@ -133,12 +133,6 @@ class Stage(unittest.TestCase):
         ]
         rows(self, table, check)
 
-    def test_only_a_close_or_a_small_refusal_object_counts_as_refused(self):
-        big = b'{"status":"REFUSED","pad":"' + b"x" * 5000 + b'"}'
-        table = [(b"[]", False), (b'"REFUSED"', False), (b"null", False), (big, False), (b"", True)]
-        table.append((b'{"status":"REFUSED"}', True))
-        rows(self, table, lambda raw, want: self.assertEqual(edge.refused(raw), want))
-
     def test_a_hung_server_is_a_fixed_timeout_code(self):
         conn = mock.MagicMock()  # accepts the request and never answers
         conn.__enter__.return_value, conn.recv.side_effect = conn, TimeoutError

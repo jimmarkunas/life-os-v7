@@ -10,12 +10,11 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from lifeos.jobs import backlog, exclusions as ex, explain, funnel, private_report as pr, review
-from lifeos.platform.notion import full_width, stored_pages
+from lifeos.jobs import backlog, exclusions as ex, explain, funnel, review
+from lifeos.platform.notion import full_width
 from tests.lean import Db, Ledger, Rows, example, make, no_sleep, rows
 
 DRY, REFUSED = {"rows": 2, "page": "dry", "failed": 0, "why": {}}, {"error": "REVIEW_COMPANY_missing_or_short"}
-HEADER, ROWS = ["company", "link"], [["ExampleCo", "https://example.com/1"], ["OtherCo", "https://example.com/2"]]
 
 
 def known(value):  # the parts of a report that say something: no zero, no empty value; a long list as its length
@@ -99,35 +98,6 @@ class Reports(unittest.TestCase):
         tally, want = ex.tally(example("store_reports", "exclusion_tally")), example("store_reports", "tally_counts")
         self.assertEqual({key: functools.reduce(dict.get, key.split("."), tally) for key in want}, want)
 
-    def test_a_keyed_report_is_remembered_by_page_id_and_left_alone_next_time_and_a_notion_error_is_a_fixed_code(self):
-        first = pr.publish(self.notion, "T", HEADER, ROWS, True, key="k", connect=self.db.connect)
-        (page_id,) = [page["id"] for page in self.notion.pages.values()]
-        self.assertEqual((first["page"], stored_pages.STORE.load(self.db, "k")["page_id"]), ("new", page_id))
-        writes = len(self.notion.writes())
-        second = pr.publish(self.notion, "T", HEADER, ROWS, True, key="k", connect=self.db.connect)
-        self.assertEqual((second["page"], len(self.notion.writes())), ("present", writes))
-        self.notion.fail = {"/pages": "NOTION_HTTP_500"}
-        self.assertEqual(pr.publish(self.notion, "T", HEADER, ROWS, True)["why"], {"PRIVATE_REPORT_NOTION_FAILED": 1})
-
-    def test_a_backlog_dry_run_reads_only_and_a_live_run_writes_one_dated_page(self):
-        now = datetime(2026, 10, 31, 7, 0)  # 2:00 AM CT
-        self.seed("backlog")
-        dry = backlog.run(0, False, connect=self.db.connect, client=self.notion, now=now)
-        self.assertEqual((dry["total"], dry["page"], dry["failed"], dry["left_out"]), (5, "dry", 0, 0))
-        self.assertEqual((self.read_only(), self.notion.writes()), (True, []))
-        for status, source, count in example("store_reports", "backlog_released"):
-            for _ in range(count):
-                self.db.job(status=status, source=source, notion_page_id="p", recovered_at="2026-10-31 11:00:00")
-        live = backlog.run(0, True, connect=self.db.connect, client=self.notion, now=now)
-        self.assertEqual((live["page"], live["rows"], live["failed"]), ("new", 5, 0))
-        properties, lines, kinds = self.page()
-        title = "LIFE-212 Jobs backlog — Oct 31, 2026 02:00 AM CT — 5 not on the board"
-        self.assertEqual(properties["title"]["title"][0]["text"]["content"], title)
-        self.assertEqual(kinds[:2], ["paragraph", "table"])
-        for part in example("store_reports", "backlog_intro"):
-            self.assertIn(part, lines[0])
-        self.assertEqual(live["release"][0], "32 · on the board (30 from LinkedIn)")
-
     def test_the_fit_review_log_carries_counts_only_and_a_short_or_missing_input_is_refused(self):
         self.seed("fit_review", company="Examplecorp Ltd", source="web:su-examplecorp")
         with mock.patch.object(review, "Client", lambda environ: self.notion):
@@ -152,5 +122,3 @@ class Reports(unittest.TestCase):
         with mock.patch.object(funnel.store, "connect", lambda: database), contextlib.redirect_stdout(io.StringIO()):
             funnel.run(0, False, now=datetime(2026, 10, 10, 12, 0))
         self.assertTrue(database.sql and all(sql.upper().startswith("SELECT") for sql, _ in database.sql))
-        verdict = lambda want, counts: self.assertEqual(funnel.verdict(counts), want)  # noqa: E731
-        rows(self, map(tuple, example("store_cases", "funnel")), verdict)

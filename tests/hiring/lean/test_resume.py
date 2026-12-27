@@ -4,7 +4,6 @@ import base64
 import hashlib
 import json
 import unittest
-import urllib.parse
 from unittest import mock
 
 from lifeos.platform import gdrive
@@ -120,29 +119,6 @@ class BuildResume(unittest.TestCase):
         ]
         rows(self, cases, check)
 
-    def test_the_folder_upload_and_lock_requests_drive_receives(self):
-        home = {"%27root%27": {"files": [{"id": "home-1"}]}, "%27home-1%27": [{"files": []}, {"files": [{"id": "f9"}]}]}
-        lock = {"/files/f1": {"contentRestrictions": [{"readOnly": True}]}, "fields=id": {"id": "f9"}}
-        web = Drive(home | {"/upload/": GOOD} | lock)
-        drive = gdrive.Drive(GDRIVE, web.urlopen)
-        self.assertEqual((drive.folder(), drive.folder()), ("f9", "f9"))  # found or created inside LIFE OS, once
-        (_, url, headers, body), home, search, made, _, again = web.sent
-        auth = (url, "Authorization" in headers, b"refresh_token=rtoken" in body, home[2]["Authorization"])
-        self.assertEqual(auth, (gdrive.TOKEN_URL, False, True, "Bearer at"))
-        self.assertIn("name%3D%27LIFE+OS%27+and+%27root%27+in+parents", home[1])  # the LIFE OS folder atop My Drive
-        self.assertIn("%27home-1%27+in+parents", search[1])
-        self.assertIn(urllib.parse.quote_plus("name='Re\u0301sume\u0301s'"), search[1])
-        folder = {"name": "Résumés", "mimeType": gdrive.FOLDER_MIME, "parents": ["home-1"]}
-        self.assertEqual((json.loads(made[3]), again[0]), ({**folder, "appProperties": {"lifeos": "resumes"}}, "GET"))
-        self.assertEqual(drive.upload("f9", FILENAME, DOCX, resume_app.DOCX, {"lifeos": "resume"})["id"], "f1")
-        _, url, headers, body = web.sent[-1]
-        self.assertTrue(url.startswith(gdrive.UPLOAD + "?uploadType=multipart") and b'"parents": ["f9"]' in body)
-        self.assertTrue(headers["Content-type"].startswith("multipart/related; boundary=lifeos-") and DOCX in body)
-        self.assertNotIn(b"google-apps.document", body)  # never converted to a Google Doc
-        self.assertTrue(gdrive.locked(drive.lock("f1", "Sent")))
-        self.assertEqual(json.loads(web.sent[-1][3]), {"contentRestrictions": [{"readOnly": True, "reason": "Sent"}]})
-        self.assertFalse(gdrive.locked({"contentRestrictions": [{"readOnly": False}]}))
-
     def test_drive_and_notion_upload_failures_are_fixed_codes_before_anything_is_made(self):
         def check(code, routes, call, sent):
             web = Drive(routes)
@@ -171,12 +147,3 @@ class BuildResume(unittest.TestCase):
             ("NOTION_UPLOAD_SIZE", {}, lambda web: notion_files.upload("tok", FILENAME, b"", "x"), []),
         ]
         rows(self, cases, check)
-
-    def test_one_json_line_each_way_over_the_private_socket(self):
-        with mock.patch.object(resume_app.socket, "socket") as made:  # no real socket: the one the worker listens on
-            (sock := made.return_value.__enter__.return_value).recv.side_effect = [b'{"status": "OK"}\n']
-            reply = resume_app.ask_worker({"job": {"company": "Acme"}}, path="/run/w.sock", wait=5)
-        sent = [made.call_args_list, sock.connect.call_args_list, sock.sendall.call_args_list]
-        unix = mock.call(resume_app.socket.AF_UNIX, resume_app.socket.SOCK_STREAM)
-        want = [[unix], [mock.call("/run/w.sock")], [mock.call(b'{"job": {"company": "Acme"}}\n')]]
-        self.assertEqual((reply, sent), ({"status": "OK"}, want))

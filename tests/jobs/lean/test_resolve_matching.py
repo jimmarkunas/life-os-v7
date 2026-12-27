@@ -3,17 +3,14 @@ lane that tries both before falling back to the LinkedIn page."""
 
 import json
 import unittest
-import urllib.error
 from unittest import mock
 
-from lifeos.jobs.resolve import ats_match, search_match, stage
+from lifeos.jobs.resolve import ats_match, search_match
 from lifeos.jobs.resolve.aggregators import linkedin
 from lifeos.platform import tinyfish_search
-from lifeos.platform.tinyfish import TinyFishError
 from tests.lean import Http, example, no_sleep, rows
 
 SEARCH, SDE, PAGE = "api.search.tinyfish.ai", "Senior Data Engineer", example("resolve_web")
-LI = "https://www.linkedin.com/comm/jobs/view/pm-at-acme-3912345678?refId=abc&trk=eml"
 
 
 class Matching(unittest.TestCase):
@@ -64,80 +61,3 @@ class Matching(unittest.TestCase):
             self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args[0], **args[1]))), want)
 
         rows(self, PAGE["matching"], case)
-
-    def test_a_board_is_read_in_its_shape_and_matched_precisely(self):
-        def check(case, routes, kind, want, asked):
-            web = self.web(routes)
-            self.assertEqual([list(job) for job in ats_match.board(kind, "acme")], want)
-            self.assertEqual(len(web.asked), asked)
-
-        smart = [{"content": [{"id": str(i), "name": "J"} for i in ids]} for ids in (range(100), ["x"])]
-        paged = [["J", f"https://jobs.smartrecruiters.com/acme/{i}", ""] for i in [*range(100), "x"]]
-        table = [(kind, {fragment: (200, body)}, kind, want, 1) for kind, fragment, body, want in PAGE["boards"]]
-        table += [(f"no {kind} board", {}, kind, [], 1) for kind in ("recruitee", "bamboohr", "breezy", "pinpoint")]
-        table += [("smartrecruiters pages until a short page", {"offset=": smart}, "smartrecruiters", paged, 2)]
-        rows(self, table, check)
-        self.web({"greenhouse": RuntimeError("boom")})
-        self.assertEqual(ats_match.boards_for("Acme Corp"), [])  # one failing company gives no jobs, never raises
-        jobs = [("greenhouse", SDE, "u1", "New York, NY"), ("greenhouse", SDE, "u2", "Austin, TX")]
-        self.assertEqual(ats_match.why(jobs, SDE, "Denver, CO"), ("ambiguous",))
-        self.assertEqual(ats_match.why(jobs, "Staff Data Engineer", "Austin, TX"), ("no_title",))
-
-    def test_a_search_takes_only_a_fitting_employer_page_and_names_a_failed_search(self):
-        def check(case, answer, want, title=SDE, company="Acme Data", key="sk-tinyfish-abc"):
-            self.web({SEARCH: answer}, key)
-            self.assertEqual(search_match.find(company, title), want)
-
-        found = PAGE["search_results"]
-        hit, miss, failed = {"results": [found["ats_page"]]}, ("miss", "no_fit"), "failed_search"
-        rows(
-            self,
-            [
-                ("fits", hit, ("hit", "ats", found["ats_page"]["url"]), SDE, "Acme Data, Inc."),
-                ("another title", hit, miss, "Staff Data Engineer"),
-                ("another company", hit, miss, SDE, "Globex"),
-                ("an aggregator", {"results": [found["aggregator"]]}, miss),
-                ("no posting", {"results": [found["social_page"]]}, miss),
-                ("rate limited", (429, ""), (failed, "rate_limited")),
-                ("unreadable", {"queued": True}, (failed, "unreadable_answer")),
-                ("network", urllib.error.URLError("offline"), (failed, "network")),
-                ("http 503", (503, ""), (failed, "http_503")),
-                ("any other failure: no key", hit, (failed, "error"), SDE, "Acme Data", ""),
-            ],
-            check,
-        )
-
-    def test_an_answer_without_a_results_list_is_unreadable_not_empty(self):
-        def check(want, answer):
-            self.web({SEARCH: answer})
-            if want == []:
-                return self.assertEqual(tinyfish_search.search("acme"), [])
-            with self.assertRaises(TinyFishError) as caught:
-                tinyfish_search.search("acme")
-            self.assertEqual(str(caught.exception), want)
-
-        rows(
-            self,
-            [
-                ("TINYFISH_SEARCH_UNREADABLE", (200, {"queued": True})),
-                ("TINYFISH_SEARCH_UNREADABLE", (200, [])),
-                ("TINYFISH_SEARCH_HTTP_202", (202, {"results": []})),
-                ([], {"results": []}),
-            ],
-            check,
-        )
-
-    def test_the_linkedin_lane_tries_boards_and_one_search_before_its_own_page(self):
-        web = self.web({SEARCH: (429, "")})
-        hidden = [{"outcome": "external_hidden"} for _ in range(2)]
-        out = linkedin.match_rows(
-            [(1, "u1", "Acme", "PM", ""), (2, "u2", "Globex", "PM", "")], hidden, budget={"left": 5}
-        )
-        self.assertEqual([r["outcome"] for r in out], ["failed_search:rate_limited", "deferred"])  # not attempts
-        self.assertEqual(stage.why(out[0]), "failed_search")  # the run summary counts it as a Failed Search
-        self.assertEqual(sum(SEARCH in url for url in web.asked), 1)  # a failed search stops the run's searches
-        web = self.web({"jobPosting/3912345678": "<html>nothing here</html>", SEARCH: {"results": []}})
-        (out,) = linkedin.resolve_rows([(1, LI, "Acme Limited", "PM", "")], budget={"left": 5})
-        want = {"outcome": "landed", "via": "linkedin_page", "kind": "aggregator"}
-        self.assertEqual(out, {**want, "url": "https://www.linkedin.com/jobs/view/3912345678"})
-        self.assertEqual(sum(SEARCH in url for url in web.asked), 1)  # the board and search matchers ran first

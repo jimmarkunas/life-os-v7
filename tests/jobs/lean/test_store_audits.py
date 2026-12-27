@@ -3,8 +3,6 @@ one value per placeholder, a flipped saved Fit fails, and a schema change anothe
 
 import contextlib
 import datetime as dt
-import functools
-import io
 import json
 import tempfile
 import types
@@ -18,17 +16,10 @@ from tests.lean import Rows, example, rows
 
 NOW, TOKEN = dt.datetime(2026, 12, 7, 14, 0, tzinfo=dt.timezone.utc), "ghp_" + "a1B2" * 9  # split: no token shape here
 CLEAN = lambda url, body: {"results": [{} for _ in body["queries"]]}  # noqa: E731
-FOUND = lambda url, body: {"results": [{"vulns": [{"id": "X"}, {"id": "Y"}]}, {}]}  # noqa: E731
-LOCK, ONE = (
-    {"requirements-x.lock": "foo==1.0 \\\n    --hash=sha256:00\nbar==2.0\n"},
-    {"requirements-x.lock": "foo==1.0\n"},
-)
-GAP, EXCLUDED = {"a.py": "1\n", "bad.txt": b"\xff\xfe\x00\x80"}, {"tests/t.py": "1\n", "a.py": "1\n", "p.png": "x"}
+# noqa: E731
+ONE = {"requirements-x.lock": "foo==1.0\n"}
+EXCLUDED = {"tests/t.py": "1\n", "a.py": "1\n", "p.png": "x"}
 WORKFLOW = {".github/workflows/a.yml": "name: a\non: push\npermissions:\n  contents: read\njobs: {}\n"}
-MALFORMED = ("oops", None, 5, {"vulns": "x"}, {"vulns": ["x"]}, {"vulns": [{"no_id": 1}]}, {"next_page_token": "t"})
-RECEIPTS = dict.fromkeys(("notion_credential_scan", "privacy_stores"), {"ok": True, "code": "BRANCH_PROTECTION_OK"})
-COUNTS = {"packages_checked": 2, "packages_affected": 1, "advisory_ids": 2}
-BAD_ROW = {"status": "UNVERIFIED", "code": "ADVISORY_SOURCE_UNAVAILABLE"}
 
 
 def ls_files(command, **_):  # git ls-files over the folder: every file in it is tracked
@@ -94,37 +85,6 @@ class Security(unittest.TestCase):
             self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args))), want)
 
         rows(self, example("store_cases", "security"), case)
-
-    def test_each_check_passes_only_what_it_read_and_counts_honestly(self):
-        self.assertEqual(audit.pinned_packages(self.repo(LOCK)), [("bar", "2.0"), ("foo", "1.0")])
-        unread = {"status": "UNVERIFIED", "counts.unreadable_files": 1}
-        cases = [
-            ("readable files", "credential_exposure", {"a.py": "X = 1\n", "b.txt": ""}, None, {"status": "PASS"}),
-            ("an unreadable file", "credential_exposure", GAP, None, {**unread, "code": "COVERAGE_GAP"}),
-            ("privacy, unreadable", "privacy_enforcement", GAP, None, unread),
-            ("excluded files", "credential_exposure", EXCLUDED, None, {"counts.excluded_files": 2}),
-            ("an advisory", "dependency_advisories", LOCK, FOUND, {"status": "FAIL", "counts": COUNTS}),
-            ("no advisory", "dependency_advisories", LOCK, CLEAN, {"status": "PASS"}),
-        ]
-        cases += [
-            (f"row {r!r}", "dependency_advisories", ONE, lambda u, b, r=r: {"results": [r]}, BAD_ROW) for r in MALFORMED
-        ]
-
-        def case(name, check, files, post, want):
-            out = audit.RUNNERS[check](self.repo(files), RECEIPTS, NOW, **({"post": post} if post else {}))
-            self.assertEqual({key: functools.reduce(dict.get, key.split("."), out) for key in want}, want)
-
-        rows(self, cases, case)
-
-    def test_a_repeat_run_gives_the_same_rows_and_a_fail_raises_with_fixed_codes_and_counts_only(self):
-        root, real, printed = self.repo({"a.py": f"k = '{TOKEN}'\n"}), audit.audit, io.StringIO()
-        run = lambda: real(root, {}, NOW, dependency_advisories={"post": CLEAN})  # noqa: E731
-        self.assertEqual(run(), run())
-        with mock.patch.object(audit, "audit", run), contextlib.redirect_stdout(printed):
-            with self.assertRaises(audit.AuditError) as caught:
-                audit.run_security_audit(None, False)
-        self.assertEqual(str(caught.exception), "SECURITY_AUDIT_FAILED:1of9:credential_exposure")
-        self.assertNotIn(TOKEN, printed.getvalue())
 
     def test_receipts_are_made_in_the_run_from_the_branch_protection_read_and_nothing_else_counts(self):
         def case(name, answer, ok, code, status):

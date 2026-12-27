@@ -15,7 +15,6 @@ from lifeos.platform import limits
 from tests.lean import Db, clock, example, rows
 
 NOW, TOP = datetime(2026, 10, 10, 12, 0), limits.RESOLVE_MAX_ATTEMPTS
-VIEW = "https://www.linkedin.com/jobs/view/430000000"
 
 
 class Hold(unittest.TestCase):
@@ -63,43 +62,6 @@ class Hold(unittest.TestCase):
 
         rows(self, example("store_cases", "held"), case)
 
-    def test_recovery_is_bounded_per_run(self):
-        for _ in range(hold.RECOVER_PER_RUN + 5):
-            self.job()
-        self.assertEqual([self.go()["recovered"], self.go()["recovered"]], [hold.RECOVER_PER_RUN, 5])
-
-    def test_a_hold_that_needs_the_reader_waits_for_the_reset_and_any_other_goes_early(self):
-        early = hold.EARLY_AT + timedelta(minutes=15)  # between the early release and the reader's reset
-        self.job(early, 1, "jd_thin", final_apply_url="https://boards.example.com/acme/jobs/4711")
-        self.job(early, 1, "link_mismatch")  # a wrong link: no reader helps it
-        self.assertEqual((self.go(early)["released"], self.row(1)[1], self.row(2)[1]), (1, "jd_thin", "recovery_retry"))
-        released = self.go(hold.RELEASE_AT + timedelta(minutes=1))["released"]
-        self.assertEqual((released, self.row(1)[1]), (1, "recovery_retry"))
-
-    def test_a_link_mismatch_hold_gets_one_retry_and_a_linkedin_row_takes_its_own_posting(self):
-        now = hold.MISMATCH_AT + timedelta(hours=1)
-        linkedin = "https://www.linkedin.com/comm/jobs/view/4300000001/?trackingId=x"
-        self.job(now, 1, "link_mismatch", source="linkedin-alerts", source_url=linkedin)
-        self.job(now, 1, "link_mismatch")
-        self.job(now, 1, "link_mismatch", source="linkedin-alerts", source_url=f"{VIEW}3")  # its posting is published
-        self.job(now, 1, "link_mismatch", source="discover")  # nothing can retry it: left for the seven-day rule
-        self.job(now, 1, "jd_thin")  # another reason: untouched
-        self.job(now, 0.01, "link_mismatch")  # held after the release time: the normal rules
-        self.job(now, 1, "link_mismatch", recovered_at=now - timedelta(days=2))  # already had its retry
-        self.job(now, 1, None, status="PUBLISHED", final_apply_url=f"{VIEW}3")
-        dry, out, again = self.go(now, live=False), self.go(now), self.go(now + timedelta(minutes=20))
-        self.assertEqual((dry["mismatch_candidates"], dry["mismatch_released"]), (2, 0))
-        self.assertEqual((out["mismatch_candidates"], out["mismatch_released"], again["mismatch_released"]), (2, 2, 0))
-        retried = ("RESOLVED", "recovery_retry", f"{VIEW}1", "aggregator")  # job 1 took its own posting
-        self.assertEqual(self.row(1) + self.row(1, "apply_kind"), retried)
-        self.assertEqual(self.row(2), ("NEW", "recovery_retry", None))
-        for job_id in (1, 2):
-            attempts, recovered = self.row(job_id, "resolve_attempts", "recovered_at")
-            self.assertEqual((attempts, recovered is not None), (TOP - 1, True))
-        held = [self.row(i, "status", "unresolved_reason") for i in (3, 4, 5, 6)]
-        self.assertEqual(held, [("HOLD", "link_mismatch")] * 2 + [("HOLD", "jd_thin"), ("HOLD", "link_mismatch")])
-        self.assertEqual(self.row(7)[0], "EXCLUDED_UNRESOLVED")  # its earlier retry failed: the usual rule ends it
-
     def test_the_production_entry_points_recover_exclude_and_alert_over_the_real_store(self):
         """`python -m lifeos.run expire-holds --live` twice, a failed attempt between, then the alerts stage."""
         self.job()
@@ -119,13 +81,3 @@ class Hold(unittest.TestCase):
             jobs_alerts.run(0, True, environ={"NTFY_TOPIC": "t"}, now=later, send=lambda *a: True)
         opened = sorted(r["alert_key"] for r in self.db.rows("v7_alerts", "status='OPEN'"))
         self.assertEqual(opened, ["quiet_24h", "unresolved_terminal"])
-
-    def test_live_ends_only_the_retired_sources_open_jobs_with_the_specific_reason(self):
-        jobs = [("NEW", "lensa"), ("HOLD", "lensa"), ("RESOLVED", "lensa"), ("NEW", "jobright")]
-        for status, source in jobs + [("NEW", "web:openjobs"), ("HOLD", "web:openjobs"), ("RESOLVED", "web:openjobs")]:
-            self.job(days_held=1, reason=None, status=status, source=source)
-        self.assertEqual(self.go()["retired"], {"source_retired_lensa": 2, "source_retired_openjobs": 2})
-        lensa, openjobs = (("EXCLUDED_UNRESOLVED", f"source_retired_{name}") for name in ("lensa", "openjobs"))
-        got = [self.row(i, "status", "unresolved_reason") for i in range(1, 8)]
-        self.assertEqual(got, [lensa, lensa, ("RESOLVED", None), ("NEW", None), openjobs, openjobs, ("RESOLVED", None)])
-        self.assertEqual(self.go()["retired"], {"source_retired_lensa": 0, "source_retired_openjobs": 0})

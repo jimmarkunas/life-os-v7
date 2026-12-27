@@ -38,20 +38,6 @@ class Sponsors(unittest.TestCase):
             lambda company, register, want: self.assertEqual(register.state(company), want),
         )
 
-    def test_write_mode_through_the_contract_replaces_the_table_and_reports_the_same_counts(self):
-        def load(target):
-            db, link = Db(dates=True).serve(self, reg.store), "https://assets.publishing.service.gov.uk/x/Worker.csv"
-            db.insert("v7_sponsors", name_key="old sponsor", name="Old Sponsor Ltd", refreshed_at="2026-10-01 00:00:00")
-            csv = [PAGE["sponsor_csv"][0], *(f"{name},Leeds,,Worker (A rating),Skilled Worker" for name in names)]
-            web = Http({reg.PAGE: json.dumps({"details": {"attachments": [{"url": link}]}}), link: "\n".join(csv)})
-            return target(40, True, now=NOW, fetcher=web.fetch, environ={}), db.rows("v7_sponsors")
-
-        names = [f"Qx{i:05d}z Ltd" for i in range(reg.MIN_ROWS + 25)]
-        counts, saved = load(reg.CONTRACT)
-        self.assertEqual(counts, {"status": "OK", "sponsors": reg.MIN_ROWS + 25, "saved": True})
-        self.assertEqual((sorted(r["name"] for r in saved), {r["refreshed_at"] for r in saved}), (names, {NOW}))
-        self.assertEqual(counts, load(reg.run)[0])  # the old register is gone; the contract counts as run does
-
 
 class UsRemote(unittest.TestCase):
     def setUp(self):

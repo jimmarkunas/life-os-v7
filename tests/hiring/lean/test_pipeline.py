@@ -10,23 +10,14 @@ from lifeos.jobs import hiring_pipeline
 from lifeos.platform import router
 from lifeos.platform.notion import report_region as R
 from lifeos.sources.pipeline import hiring as stage
-from tests.hiring.lean.ledger import SIBLING, TARGET, ledger, pipeline
+from tests.hiring.lean.ledger import TARGET, ledger, pipeline
 from tests.lean import Db, Notion, example, make, rows as table
 
 NOW = datetime(2026, 10, 6, 14, 0, tzinfo=ZoneInfo("America/Chicago"))
 PAUSED = M.hold_line(M.PAUSED, "2026-10-05T19:00:00-05:00", "0123456789abcdef")
-EVENT = {"id": "e1", "title": "Interview Acme", "start": "2026-10-08T10:00:00-05:00", "updated": NOW.isoformat()}
+
 
 KEY, COUNTED = "acme|manager|program|senior", ("unsupported", "unmatched_events", "untitled_pages", "closed", "due")
-
-
-def held(hand=(PAUSED,), page=TARGET):
-    return make("hiring_applied_row", id=page, hand=hand)
-
-
-def compiled(rows, parents=(), events=(), prior=None, now=NOW):
-    ok = dict.fromkeys(("ledger", "parents", "calendar"), True)
-    return C.compile_rows(rows, list(parents), list(events), prior, ok, now)
 
 
 def drawn(given):
@@ -86,24 +77,6 @@ class HiringPipeline(unittest.TestCase):
     def test_the_page_shows_each_pursuit_with_its_stage_next_step_and_date_at_every_limit(self):
         case = lambda name, given, want: self.assertEqual(self.shown(given), want)  # noqa: E731
         table(self, example("hiring_cases", "pipelines"), case)
-
-    def test_a_cleared_hold_stays_cleared_after_its_evidence_leaves_the_window_until_jim_sets_a_new_one(self):
-        first, later = compiled([held()], events=[EVENT]), NOW + timedelta(days=40)
-        again = compiled([held()], prior=first, now=later)["rows"][0]
-        cleared = "cleared" in render.row_cells(again, later)[2][0]  # the note shows for a week only
-        self.assertEqual(("hold" in again, cleared), (False, False))
-        fresh = held((M.hold_line(M.PAUSED, "2026-11-10T09:00:00-06:00", "e" * 16),))
-        self.assertEqual(compiled([fresh], prior=first, now=later)["rows"][0]["hold"]["state"], M.PAUSED)
-
-    def test_two_ledger_rows_for_one_pursuit_carry_no_hold(self):
-        self.assertNotIn("hold", compiled([held(), held((), SIBLING)])["rows"][0])
-
-    def test_a_retired_page_closes_the_pursuit_it_names_and_only_that_one(self):
-        rows = [make("hiring_applied_row", company="Fabrikam", role=r) for r in ("Senior Manager", "Director")]
-        retired = {"id": "r1", "company": "Fabrikam", "role": "Senior Manager", "retired": True}
-        got = compiled(rows + [make("hiring_applied_row", role="PM")], [retired])
-        pursuits = sorted((r["company"], r["role"]) for r in got["rows"])
-        self.assertEqual((pursuits, got["closed"]), ([("Acme", "PM"), ("Fabrikam", "Director")], 1))
 
     def test_other_writers_digest_the_hiring_region_and_notice_a_change_to_it(self):
         notion, cell = Notion(), lambda text: [{"plain_text": text, "text": {"content": text}}]

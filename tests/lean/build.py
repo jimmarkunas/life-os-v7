@@ -33,19 +33,13 @@ def make(kind, **over):
     return record
 
 
-def many(kind, count, key="id", **over):
-    """`count` records of `kind`, each with its own `key` ("<default>-1", "<default>-2", ...)."""
-    base = make(kind, **over)
-    return [{**copy.deepcopy(base), key: f"{base.get(key, kind)}-{n}"} for n in range(1, count + 1)]
-
-
 def _text(value):
     return [{"type": "text", "plain_text": value, "text": {"content": value, "link": None}}]
 
 
 def props(title=None, title_name="Name", **values):
     """Notion page properties from plain values: str -> rich_text, int/float -> number, bool -> checkbox, date ->
-    date, list -> multi_select, ("select", v) / ("status", v) / ("url", v) / ("relation", [ids]) for the rest, and a
+    date, ("select", v) / ("status", v) / ("url", v) for the rest, and a
     dict is passed through as the raw property. Spaces in names: props(**{"Next Step": "x"}).
     """
     out = {}
@@ -58,8 +52,6 @@ def props(title=None, title_name="Name", **values):
             kind, inner = value
             if kind in ("select", "status"):
                 out[name] = {"type": kind, kind: None if inner is None else {"name": inner}}
-            elif kind == "relation":
-                out[name] = {"type": "relation", "relation": [{"id": i} for i in inner], "has_more": False}
             else:
                 out[name] = {"type": kind, kind: inner}
         elif isinstance(value, bool):
@@ -68,8 +60,6 @@ def props(title=None, title_name="Name", **values):
             out[name] = {"type": "number", "number": value}
         elif isinstance(value, (date, datetime)):
             out[name] = {"type": "date", "date": {"start": value.isoformat()}}
-        elif isinstance(value, list):
-            out[name] = {"type": "multi_select", "multi_select": [{"name": v} for v in value]}
         elif value is None:
             out[name] = {"type": "rich_text", "rich_text": []}
         else:

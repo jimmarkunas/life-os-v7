@@ -13,7 +13,7 @@ from lifeos.platform import gdrive
 from lifeos.sources.apps import close_app, manage_app, resume_app
 from tests.lean import Ledger, clock, make, props
 
-TARGET, SIBLING, STAGED = "a1" * 16, "b2" * 16, "ee" * 16
+TARGET = "a1" * 16
 NOW = datetime(2026, 10, 6, 14, 0, tzinfo=close_app.TZ)
 GDRIVE = b'{"client_id": "cid", "client_secret": "csecret", "refresh_token": "rtoken"}'
 ROW = make("hiring_ledger_row")

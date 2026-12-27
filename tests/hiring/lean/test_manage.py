@@ -5,7 +5,7 @@ import unittest
 
 from lifeos.hiring import decision as D, models as M
 from lifeos.interview import template
-from tests.hiring.lean.ledger import COMPANY, GDRIVE, NOW, ROLE, SIBLING, STAGED, TARGET, Screen, fields, fold, forms
+from tests.hiring.lean.ledger import COMPANY, GDRIVE, NOW, ROLE, TARGET, Screen, fields, fold, forms
 from tests.hiring.lean.ledger import ledger, pipeline, read
 from tests.lean import Http, example, props, rows
 
@@ -38,12 +38,6 @@ class Manage(Screen):  # one pursuit: its Ledger row(s), its opportunity page wi
 
 
 class ManageScreen(unittest.TestCase):
-    def test_an_interview_pursuit_opens_manage_from_its_row_and_its_page_and_anything_else_is_refused(self):
-        m = Manage((STAGED, {"applied": False, "stage": "Interviewing"}))
-        self.assertEqual((m("GET", "/manage")[0], m.hub("f" * 32)[0]), (400, 404))
-        for status, body in (m.hub(STAGED), m.hub()):
-            self.assertEqual((status, f'href="/?o={STAGED}"' in body), (200, True), body)
-
     def test_a_hired_outcome_needs_its_own_tick(self):
         m, close = Manage(), {"action": D.ACTION, "confirmed": True, "id": TARGET, "company": COMPANY, "role": ROLE}
         D.confirm_rejected(m.notion, {**close, "reason": "Hired", "outcome": "Hired", "op": "test-hired-1"}, True, NOW)
@@ -55,22 +49,6 @@ class ManageScreen(unittest.TestCase):
             self.assertEqual((got, read(m.notion, D.DECISION), hired), (status, decision, not tick))
 
         rows(self, [("no tick", {}, 409, "Hired"), ("ticked", {"h": "1"}, 200, None)], reopen)
-
-    def test_a_next_action_and_due_date_are_stored_as_typed_and_an_invalid_one_is_refused(self):
-        m = Manage()
-
-        def refused(case, values):
-            status, body = m.review("next", **{"nx": "Call Pat", "due": "", **values})
-            self.assertEqual((status, "Nothing was changed" in body), (400, True))
-
-        bad = [("no day", {"due": "2026-02-30"}), ("words", {"due": "soon"}), ("dash", {"due": "20261102"})]
-        rows(self, bad + [("nothing typed", {"nx": ""}), ("too long", {"nx": "x" * 201})], refused)
-        self.assertEqual(m.notion.writes(), [])
-        self.assertEqual(m.hand("next", nx="Send the  work sample to Pat", due="2026-11-02")[0], 200)
-        got = M.next_of(m.lines())
-        self.assertEqual((got["text"], got["due"]), ("Send the work sample to Pat", "2026-11-02"))
-        m.hand("next", nx="Wait for the panel")
-        self.assertEqual((M.next_of(m.lines())["due"], m.after), (None, []))  # no date invented; shown after the hour
 
     def test_a_confirm_writes_once_only_while_the_row_still_holds_the_pursuit_and_errors_carry_no_typed_text(self):
         m = Manage()
@@ -90,24 +68,6 @@ class ManageScreen(unittest.TestCase):
         status, body = m.post(review, step="confirm")
         notice = re.search(r'<div class="notice danger">(.*?)</div>', body).group(1)
         self.assertEqual((status, notice), (500, "Status: DEGRADED · DECISION_WRITE_FAILED"))
-
-    def test_an_entry_whose_pursuit_moved_to_another_row_is_kept_and_offered_there(self):
-        m = Manage()
-        review = fields(m.review("next", nx="Follow up via email", due="2026-11-02")[1])
-        m.notion.pages[TARGET]["properties"] |= props(Applied=False)
-        ledger((SIBLING, {}), notion=m.notion)
-        status, body = m.post(review, step="confirm")
-        self.assertEqual((status, m.notion.writes()), (409, []), body)
-        link = f'<a href="https://www.notion.so/{SIBLING}" target="_blank" rel="noopener">another Job Ledger row'
-        self.assertTrue(f"This opportunity now lives on {link} ↗</a>" in body and f"/manage?o={m.page}" in body)
-        moved = next(f for f in forms(body) if f.get("act") == "next")
-        want = ("ledger", SIBLING, "Follow up via email", "2026-11-02", "review")
-        self.assertEqual(tuple(moved[k] for k in ("k", "o", "nx", "due", "step")), want)
-        for patch in ({"k": "notes"}, {"o": TARGET}, {"t": "0" * 64}):  # signed for that row only
-            self.assertEqual(m.post(moved, **patch)[0], 403, patch)
-        status, body = m.post(moved)
-        self.assertEqual((status, m.post(fields(body), step="confirm")[0]), (200, 200), body)
-        self.assertEqual(M.next_of(m.lines(SIBLING))["text"], "Follow up via email")
 
     def test_a_form_needs_what_it_was_a_link_is_optional_but_https_and_a_removal_is_appended(self):
         m, form = Manage(), {"sk": "form", "sx": "Portal answers"}

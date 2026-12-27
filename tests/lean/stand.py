@@ -14,7 +14,6 @@ from unittest import mock
 from lifeos.jobs import store as jobs_store
 from lifeos.platform.http import Fetched
 from lifeos.platform.notion.notion_client import NotionError
-from tests.fakes.gmail import FakeGmail
 from tests.fakes.jira import FakeJira
 from tests.jobs.fakes_jobsdb import JobsDB
 from tests.kit.http import Response, http_error
@@ -35,7 +34,7 @@ def _answered(properties):
 
 
 class Notion:
-    """In-memory Notion over its REST paths: pages with properties (rows of data sources too), block trees, search.
+    """In-memory Notion over its REST paths: pages with properties (rows of data sources too), block trees.
 
     `fail` maps a path fragment to the NotionError code any write on it raises (`fail_reads` for reads too); a write
     whose path holds a fragment in `lose` is answered but never lands. `before(method, path)` runs ahead of every call.
@@ -47,7 +46,7 @@ class Notion:
 
     def __init__(self):
         self.pages, self.sources, self.meta, self.blocks, self.kids = {}, {}, {}, {}, {}
-        self.found, self.log, self.fail, self.fail_reads, self.lose, self.n = [], [], {}, {}, set(), 0
+        self.log, self.fail, self.fail_reads, self.lose, self.n = [], {}, {}, set(), 0
 
     # building -------------------------------------------------------------------------------------------------------
     def new_id(self):
@@ -127,8 +126,6 @@ class Notion:
                 raise NotionError(code)
         route = path.split("?")[0].strip("/").split("/")
         head, ident, rest = route[0], _key(route[1]) if len(route) > 1 else None, route[2:]
-        if head == "search":
-            return {"results": copy.deepcopy(self.found), "has_more": False}
         if head == "pages":
             if method == "POST":
                 return copy.deepcopy(self._create(body))
@@ -146,21 +143,9 @@ class Notion:
         if head == "blocks" and rest == ["children"]:
             if method == "GET":
                 return {"results": [self._view(k) for k in self._live(ident)], "has_more": False, "next_cursor": None}
-            return {
-                "results": [self._view(self._append(ident, child, body.get("after"))) for child in body["children"]]
-            }
+            return {"results": [self._view(self._append(ident, child)) for child in body["children"]]}
         if head == "blocks":
-            block = self.blocks.get(ident) or self._missing()
-            if method == "DELETE" or (method == "PATCH" and (body or {}).get("in_trash") is True):
-                block["in_trash"] = True
-                return {}
-            if method == "PATCH":
-                for key, value in (body or {}).items():
-                    if key == "in_trash":
-                        block["in_trash"] = value
-                    elif key == block["type"]:
-                        block[key] = {**block[key], **copy.deepcopy(value)}
-            return self._view(ident)
+            return self._view(ident if ident in self.blocks else self._missing())
         raise AssertionError(f"the Notion stand-in has no route for {method} {path}")
 
     call_once = call
@@ -215,7 +200,7 @@ class Notion:
         block["has_children"] = bool(self._live(ident))
         return block
 
-    def _append(self, parent, child, after=None):
+    def _append(self, parent, child):
         kind = child["type"]
         content = copy.deepcopy(child.get(kind) or {})
         grandchildren = content.pop("children", None) or child.get("children") or []
@@ -225,10 +210,6 @@ class Notion:
             for part in cell:
                 part.setdefault("plain_text", part.get("text", {}).get("content", ""))
         made = _key(self.block(parent, kind, **content))
-        if after:
-            siblings = self.kids[parent]
-            siblings.remove(made)
-            siblings.insert(siblings.index(_key(after)) + 1, made)
         for grandchild in grandchildren:
             self._append(made, grandchild)
         return made
@@ -378,15 +359,6 @@ class Rows:
     def fetchone(self):
         return self._last[0] if self._last else None
 
-    def commit(self):
-        self.sql.append(("COMMIT", ()))
-
-    def rollback(self):
-        self.sql.append(("ROLLBACK", ()))
-
-    def close(self):
-        pass
-
     def __enter__(self):
         return self
 
@@ -427,34 +399,12 @@ class Http:
         return Response(body if isinstance(body, bytes) else body.encode(), status)
 
 
-class Mail(FakeGmail):
-    """Gmail: `messages` maps an id to its record ({"from", "to", "subject", "date", "labels", "thread", "body"});
-    `query_ids` maps a search fragment to ids (default: every id). Other calls take handlers as in FakeGmail.
-    """
-
-    def __init__(self, messages=None, query_ids=None, **handlers):
-        super().__init__(handlers)
-        self.messages, self.query_ids, self.relabeled = dict(messages or {}), dict(query_ids or {}), []
-
-    def _default_list_ids(self, query, limit=5000):
-        for fragment, ids in self.query_ids.items():
-            if fragment in query:
-                return list(ids)[:limit]
-        return list(self.messages)[:limit]
-
-    def _default_message(self, message_id):
-        return copy.deepcopy(self.messages[message_id])
-
-    def _default_relabel(self, ids, add=(), remove=()):
-        self.relabeled.append((tuple(ids), tuple(add), tuple(remove)))
-
-
 Jira = FakeJira
 
 
 @contextmanager
 def clock(at, *modules):
-    """Freeze `datetime.now`/`utcnow`/`today` at `at` (ISO text or datetime, UTC when naive) in each module that
+    """Freeze `datetime.now` at `at` (ISO text or datetime, UTC when naive) in each module that
     imported `datetime`; sleeping there is skipped. Yields the frozen moment.
     """
     moment = at if isinstance(at, datetime) else datetime.fromisoformat(at)
@@ -464,14 +414,6 @@ def clock(at, *modules):
         @classmethod
         def now(cls, tz=None):
             return moment.astimezone(tz) if tz else moment.replace(tzinfo=None)
-
-        @classmethod
-        def utcnow(cls):
-            return moment.astimezone(timezone.utc).replace(tzinfo=None)
-
-        @classmethod
-        def today(cls):
-            return cls.now()
 
     with ExitStack() as stack:
         for module in modules:

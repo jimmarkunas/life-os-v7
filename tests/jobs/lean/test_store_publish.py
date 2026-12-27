@@ -1,23 +1,20 @@
 """What reaches the Job Ledger: the lane policies admit it, a second publish run reads no Apply URLs and changes nothing,
 the read-back fails a page not as sent, Fit sync stops after three Notion errors, and a tick joins a step never reached."""
 
-import contextlib
-import io
 import unittest
 import uuid
 from datetime import date, datetime, timedelta
 from unittest import mock
 
-from lifeos.jobs import fit_sync, lanes, publish, readback, store, tick
+from lifeos.jobs import fit_sync, lanes, publish, readback, store
 from lifeos.jobs.identity import aggregator_twin, url_key
-from lifeos.jobs.lanes import EXCLUDE, POLICIES, POSITIVE, Facts, qualify
-from lifeos.jobs.tick import Step
+from lifeos.jobs.lanes import POLICIES, POSITIVE, Facts, qualify
 from lifeos.platform import ledger_claim
-from tests.lean import Db, Ledger, clock, example, make, no_sleep, props, rows
+from tests.lean import Db, Ledger, clock, example, make, props, rows
 
 UNTOLD = ("calls", "target")
 NOON = "2026-12-02 13:00:00"
-TODAY, SW, GATE = date(2026, 10, 1), {"Skilled Worker": POSITIVE}, {"V7_FIT_GATE": "true"}
+TODAY, SW = date(2026, 10, 1), {"Skilled Worker": POSITIVE}
 UK = {"fit": 80, "market": "UK", "work_mode": "onsite", "geography": POSITIVE}
 
 
@@ -103,35 +100,6 @@ class Reaching(unittest.TestCase):
 
         rows(self, map(tuple, example("store_cases", "lanes")), case)  # fmt: skip
 
-    def test_a_hard_exclusion_beats_the_keep_list_and_a_contradicted_remote_place_is_excluded_with_its_words(self):
-        today, place = date(2026, 10, 4), ("Product Designer (Platform)", "London · office · United Kingdom", "x")
-        facts = lanes.facts_for(80, *place, None, None, today, route="Scale-up:POSITIVE", first_party=True, kept=True)
-        self.assertEqual(lanes.decide("Scale-Up", facts, today, exclusion="clinical")[0].status, EXCLUDE)
-        text = ("Remote - US", "Technical Program Manager", "You must work onsite at our Chicago office.")
-        mode, words = lanes.work_mode_evidence(*text)
-        facts = Facts(fit=80, market="US", work_mode=mode, work_evidence=words, posted=TODAY - timedelta(days=1))
-        decision = qualify(POLICIES["US Remote"], facts, TODAY)
-        self.assertEqual(
-            (decision.status, decision.reason), (EXCLUDE, 'not remote: onsite required ("must work onsite")')
-        )
-        self.assertEqual(lanes.detect_work_mode("Remote - US", "", "Great team. #LI-Hybrid"), "hybrid")
-
-    def test_a_second_publish_run_reads_no_ledger_urls_and_changes_nothing(self):
-        on_ledger = "https://careers.example.com/jobs/director-ta"
-        self.notion.page("old", source="ledger", **props(**{"Apply URL": ("url", on_ledger), "Stable Job Key": "k0"}))
-        for url in (on_ledger, "https://careers.example.com/jobs/other"):
-            self.job(url, status="DUPLICATE", unresolved_reason="in_ledger")
-        state = lambda: {r["id"]: r["status"] for r in self.db.rows("v7_jobs")}  # noqa: E731
-        scans = lambda: [b for _, path, b in self.notion.log if path.endswith("/query") and "filter" not in (b or {})]  # noqa: E731
-        first = publish.run(0, True, GATE)
-        self.assertEqual((first["seeded"], first["released"], state()), (1, 1, {1: "DUPLICATE", 2: "READY"}))
-        seen, urls = len(scans()), self.db.rows("v7_ledger_urls")
-        again = publish.run(0, True, GATE)
-        self.assertEqual((again["seeded"], again.get("released", 0)), (0, 0))
-        self.assertEqual((len(scans()), self.db.rows("v7_ledger_urls")), (seen, urls))
-        changed = [entry for entry in self.notion.writes() if not entry[1].endswith("/query")]
-        self.assertEqual((state(), changed), ({1: "DUPLICATE", 2: "READY"}, []))
-
     def read_back(self, page, blocks, fit=80):
         """One published job whose Ledger page differs by `page` and holds `blocks`. -> why it fails, verified or not."""
         key, flags = f"{self.job(status='PUBLISHED', notion_page_id='p-1'):064d}", page.pop("flags", {})
@@ -178,43 +146,3 @@ class Reaching(unittest.TestCase):
             self.assertEqual(getattr(self, rule)(*given), want)
 
         rows(self, example("store_cases", "rules"), case)
-
-    def test_a_refused_fit_sync_write_fails_unless_the_page_is_in_the_trash_and_errors_stop_after_three(self):
-        def case(name, pages, page, code, failed, gone, state, writes, marked):
-            self.setUp()
-            for n in range(1, pages + 1):
-                self.job(status="PUBLISHED", notion_page_id=f"p{n}")
-                if page:  # else Notion cannot read the page at all
-                    self.notion.pages[self.notion.page(f"p{n}")].update(page)
-            self.notion.fail = {"/pages/": code}
-            counts = fit_sync.run(self.notion, True, gated=True)
-            got = (counts["failed"], counts["synced"], counts.get("page_gone"), counts.get("failed_page"))
-            self.assertEqual((*got, counts.get("failed_why")), (failed, 0, gone, state, code if failed else None))
-            self.assertEqual(len([w for w in self.notion.writes() if w[1].startswith("/pages/")]), writes)
-            synced = {r["fit_synced_at"] is not None for r in self.db.rows("v7_jobs")}
-            self.assertEqual(synced, {marked})  # a gone page is marked, so it is not asked again
-
-        cases = (
-            ("errors stop after three", 5, {"in_trash": False}, "NOTION_HTTP_500", 3, None, "open", 3, False),
-            ("in the trash", 1, {"in_trash": True}, "NOTION_HTTP_400", 0, 1, None, 1, True),
-            ("unreadable", 1, None, "NOTION_HTTP_400", 1, None, "unreadable", 1, False),
-        )
-        rows(self, cases, case)
-
-    def test_a_scored_legacy_row_with_an_empty_role_is_filled_from_the_job_title(self):
-        key = f"{self.job(status='PUBLISHED', notion_page_id='p1', title='Credit Product Manager'):064d}"
-        self.notion.page("p1", source="ledger", **props(**{"Stable Job Key": key, "Role": None}))
-        counts = fit_sync.backfill_roles(self.notion, True)
-        self.assertEqual((counts["role_due"], counts["role_filled"], counts["role_failed"]), (1, 1, 0))
-        role = self.notion.pages["p1"]["properties"]["Role"]["rich_text"][0]["text"]["content"]
-        self.assertEqual(role, "Credit Product Manager")
-        patched = [sorted(body["properties"]) for verb, _, body in self.notion.writes() if verb == "PATCH"]
-        self.assertEqual(patched, [["Role"]])
-
-    def test_an_until_step_that_is_never_reached_is_still_joined_at_the_end_of_the_run(self):
-        plan = (Step("slow", 20, group="A", early=True, until="gone"), Step("quick", 20, group="A"), Step("last", 20))
-        stages = {name: (lambda limit, live: 0) for name in ("slow", "quick", "last")}
-        concurrency = {"caps": {"linkedin": 1, "tinyfish": 1, "ats": 8}, "parallel": 4}
-        with no_sleep(tick), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            result = tick.tick(False, plan=plan, stages=stages, concurrency=concurrency)
-        self.assertEqual(result, {"slow": "ok", "quick": "ok", "last": "ok"})

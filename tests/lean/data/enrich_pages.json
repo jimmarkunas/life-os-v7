@@ -5,24 +5,13 @@
   "sign_in_page": "<html><head><title>Sign in | Careers</title></head><body>{description}</body></html>",
   "short_page": "<html><head><title>Senior Data Engineer</title></head><body><p>Loading...</p></body></html>",
   "guest_fragment": "<section class=\"top-card-layout\"><a href=\"https://www.linkedin.com/jobs/view/4443205698\"><h2 class=\"top-card-layout__title font-sans\">{role}</h2></a><a class=\"topcard__org-name-link\">Acme</a></section><div class=\"show-more-less-html__markup\">{description}</div>",
-  "greenhouse_shell": "<html><title>Job openings</title><script src='https://boards.greenhouse.io/embed/job_board/js?for=acme'></script>",
-  "lever_job": {"text": "Senior Data Engineer", "createdAt": 1792454400000, "description": "<p>We build data tools.</p>", "additional": "<p>Benefits: health cover.</p>", "lists": [{"text": "What you will do", "content": "<li>Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. Own the pipelines and the warehouse. </li>"}, {"text": "Requirements", "content": "<li>Five years of experience with SQL and Python.</li>"}]},
   "locations": {
     "one place": [{"@type": "Place", "address": {"addressLocality": "London", "addressCountry": "GB"}}, "London, GB"],
     "two places": [[{"address": {"addressLocality": "London"}}, {"address": {"addressLocality": "Leeds", "addressCountry": {"name": "United Kingdom"}}}], "London | Leeds, United Kingdom"],
     "a plain string": [{"address": "London, UK"}, "London, UK"]
   },
-  "greenhouse_api": "boards-api.greenhouse.io/v1/boards/acme/jobs/4567",
   "posting": "https://www.linkedin.com/jobs/view/4443205698",
   "guest_api": "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4443205698",
-  "lever_parts": ["We build data tools", "What you will do", "Own the pipelines", "Requirements", "Five years", "Benefits"],
-  "board_urls": [
-    ["greenhouse job id", ["greenhouse", "acme"], "https://acme.example/jobs?gh_jid=4567123", "https://boards.greenhouse.io/acme/jobs/4567123"],
-    ["greenhouse id in the path", ["greenhouse", "acme"], "https://acme.example/careers/position/7654321/", "https://boards.greenhouse.io/acme/jobs/7654321"],
-    ["greenhouse without an id", ["greenhouse", "acme"], "https://acme.example/careers/data-engineer", null],
-    ["lever", ["lever", "acme"], "https://acme.example/jobs/00000000-0000-0000-0000-000000001035/apply", "https://jobs.lever.co/acme/00000000-0000-0000-0000-000000001035"],
-    ["ashby", ["ashby", "acme"], "https://acme.example/careers?ashby_jid=00000000-0000-0000-0000-000000001035", "https://jobs.ashbyhq.com/acme/00000000-0000-0000-0000-000000001035"]
-  ],
   "reads": [
     ["14 days is open", "https://careers.example.com/jobs/senior-data-engineer-1234567", {"": {"ld": {"title": "Senior Data Engineer", "description": "{D}", "datePosted": "2026-10-08"}}}, {}, {"outcome": "ready", "posted": "2026-10-08", "source_kind": "jsonld"}],
     ["15 days is stale, its place is kept", "https://careers.example.com/jobs/senior-data-engineer-1234567", {"": {"ld": {"title": "Senior Data Engineer", "description": "{D}", "datePosted": "2026-10-07", "jobLocation": ["Leeds", "Leeds"], "hiringOrganization": {"name": "AB"}}}}, {}, {"outcome": "stale", "location": "Leeds", "company": "AB"}],

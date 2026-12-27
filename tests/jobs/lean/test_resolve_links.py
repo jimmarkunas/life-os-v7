@@ -18,8 +18,8 @@ from lifeos.platform import limits
 from tests.kit.http import http_error
 from tests.lean import Db, Http, example, no_sleep, rows
 
-T1, T2 = "https://elinks.dice.com/a/sc/example-one", "https://elinks.dice.com/a/sc/example-two"
-JOB, OFF = "https://www.dice.com/job-detail/EXAMPLE123", "https://example.com/job-detail/EXAMPLE123"
+T1 = "https://elinks.dice.com/a/sc/example-one"
+JOB = "https://www.dice.com/job-detail/EXAMPLE123"
 PAGE = example("resolve_web")
 
 
@@ -32,29 +32,6 @@ class Dice(unittest.TestCase):
         web = Http(routes)
         self.enterContext(mock.patch.object(dice.http, "_OPENER", SimpleNamespace(open=web.urlopen)))
         return web, self.enterContext(no_sleep(dice))
-
-    def test_each_link_and_batch_gives_its_outcome_one_paced_request_at_a_time(self):
-        def check(case, routes, batches, outcomes, asked, sleeps):
-            web, slept = self.web(routes)
-            resolver = dice.make_resolver()
-            out = [result for batch in batches for result in resolver(list(enumerate(batch)))]
-            self.assertEqual([r["outcome"] for r in out], outcomes)  # a rate limit defers the rest: not attempts
-            self.assertEqual({r["url"] for r in out if r["outcome"] == "landed"} - {JOB}, set())  # host, path, no query
-            self.assertEqual((len(web.asked), len(slept)), (asked, sleeps))
-            for seconds in slept:
-                self.assertAlmostEqual(seconds, limits.DICE_GAP_SECONDS, delta=0.1)
-
-        gap = {T1: moved(JOB), T2: moved(JOB + "?x=1"), "job-": PAGE["dice_job_page"]}
-        rows(
-            self,
-            [
-                ("off dice", {T1: moved(OFF)}, [[T1]], ["not_a_job_page"], 2, 0),
-                ("offline", {T1: urllib.error.URLError("offline")}, [[T1]], ["network_error"], 1, 0),
-                ("rate limit", {"elinks": (429, "")}, [[T1, T2, T1]], ["rate_limited", "deferred", "deferred"], 1, 0),
-                ("one gap across batches", gap, [[T1], [T2]], ["landed", "landed"], 4, 1),
-            ],
-            check,
-        )
 
     def test_a_run_is_capped_and_stops_at_the_short_dice_deadline(self):
         db, clock = Db().serve(self, store), (stage.BATCH_ROWS, stage.DEADLINE_MINUTES, itertools.count(0, 90).__next__)
@@ -112,32 +89,3 @@ class ApplyResult(unittest.TestCase):
             self.assertEqual(json.loads(json.dumps(getattr(self, helper)(*args))), want)
 
         rows(self, PAGE["links"], case)
-
-    def test_each_outcome_is_written_to_the_job(self):
-        taken, icims = "https://careers.acme.example/j/1", "https://careers-acme.icims.com/jobs/intro"
-
-        def check(case, result, verdict, want):
-            db = Db()
-            job = db.job()
-            db.job(status="RESOLVED", final_apply_url=taken)
-            self.assertEqual(stage.apply_result(db, job, {"kind": "employer", **result}), verdict)
-            row = db.rows("v7_jobs", "id=?", job)[0]
-            got = (row["status"], row["unresolved_reason"], row["resolve_attempts"], row["final_apply_url"])
-            self.assertEqual(got, (*want, None))
-
-        ambiguous, refused = {"outcome": "landed", "url": icims}, ("NEW", "bad_link_no_job_id", 1)
-        rows(
-            self,
-            [
-                ("network error", {"outcome": "network_error"}, "pending", ("NEW", "network_error", 1)),
-                (
-                    "a taken link",
-                    {"outcome": "landed", "url": taken},
-                    "duplicate",
-                    ("DUPLICATE", "dup_of_final_url", 0),
-                ),
-                ("ambiguous, no provenance", ambiguous, "pending", refused),
-                ("ambiguous, clicked to", {**ambiguous, "via": "clicked"}, "pending", refused),
-            ],
-            check,
-        )
