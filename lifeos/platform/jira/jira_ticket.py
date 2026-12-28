@@ -184,6 +184,12 @@ def needed(count):
     return count if count <= 4 else min(count, max(2, -(-count * 3 // 5)))
 
 
+# They ask for a ticket's own fields, which every answer shows (status, due day); its title and text rarely say them.
+FIELD_WORDS = frozenset(
+    w for x in ("status due deadline finished done fixed complete completed").split() for w in drive_text.asked_words(x)
+)
+
+
 def _clauses(field, terms, need):
     """One JQL clause per group of `need` words, each read by Jira as all of its words: `text ~ "a b c"`."""
     groups = itertools.combinations(terms, need)
@@ -244,6 +250,9 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
     def search(words, limit):
         pool = [w for w in dict.fromkeys(re.sub(r"[^\w-]", "", str(w)) for w in words) if len(w) >= 3]
         terms = ([w for w in pool if w not in LOW] or pool)[:TERMS]
+        plain = [w for w in terms if not drive_text.asked_words(w) & FIELD_WORDS]
+        if len(plain) >= 2 and needed(len(plain)) <= needed(len(terms)):  # never so that more is asked of a ticket
+            terms = plain
         if not terms:
             return []
         limit = min(max(limit, 1), 10)

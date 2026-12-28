@@ -387,6 +387,16 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
         text = next(j for f, j, _ in seen if f == "text")
         self.assertTrue(all(len(c.split('"')[1].split()) == 4 for c in text.split(" OR ")))  # 5 words: all but one
 
+    def test_a_field_word_is_not_asked_of_a_title_when_that_would_ask_for_more_than_an_answer_needs(self):
+        one, seen = _issue("JFM-7", "Q3 2031 kite list: fill it", "a"), []
+        titles = lambda jql: [] if "due" in jql else [one]  # noqa: E731  no title says "due"
+        got = _search({"summary": titles, "text": [], "full": _full([one])}, seen)(["2031", "kite", "list", "due"], 8)
+        self.assertEqual([r["key"] for r in got], ["JFM-7"])
+        seen.clear()
+        five = ["2031", "kite", "list", "tail", "due"]  # without "due" all four would be needed instead of three
+        _search({"summary": [one], "text": [], "full": _full([one])}, seen)(five, 8)
+        self.assertIn("due", next(jql for field, jql, _ in seen if field == "summary"))
+
     def test_a_search_that_finds_nothing_is_tried_once_more_with_fewer_words_and_no_time(self):
         one = _issue("LOS8-7", "Zorblat feeder", "a")
         seen = []

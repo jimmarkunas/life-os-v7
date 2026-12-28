@@ -795,12 +795,6 @@ SHORT = 4  # words: a question this short needs all its rare words in one ticket
 JIRA_HITS, JIRA_SHOWN = 8, 3  # tickets one text search returns, and the best of them shown with their passage
 
 
-# They ask for a ticket's own fields, which every answer shows (status, due day); its text rarely says them.
-FIELD_WORDS = frozenset(
-    w for x in ("status due deadline finished done fixed complete completed").split() for w in drive_text.asked_words(x)
-)
-
-
 def _jira_words(question):
     """-> (the question's words as the checks count them, the words Jira is asked, longest first). Words that say little
     (out, left, run, day) neither ask nor count. Jira gets the words as written ("stale"), not as counted ("stal"): its
@@ -808,7 +802,7 @@ def _jira_words(question):
     asked = drive_text.asked_words(question)
     asked = (asked - jira_ticket.LOW) or asked
     # a short question needs every word, a longer one three in five: a field word goes only when that asks no more of a ticket
-    fewer = asked - FIELD_WORDS
+    fewer = asked - jira_ticket.FIELD_WORDS
     if fewer and jira_ticket.needed(len(fewer)) <= jira_ticket.needed(len(asked)):
         asked = fewer
     written = {}
@@ -895,7 +889,7 @@ def _jira_by_words(args, state, now):
         asked = drive_text.fit_words(question, drive_text.asked_words(question))
     held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
     rare = {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2} if len(rows) >= 5 else set()
-    rare = rare or set(asked)
+    rare = (rare - jira_ticket.FIELD_WORDS) or set(asked)  # "due" is a field of every ticket, not what tells one apart
     need = jira_ticket.needed(len(asked))
     for row in rows:
         text = drive_text.safe(drive_text.labelled(f"{row['summary']}\n{row['text']}"))
