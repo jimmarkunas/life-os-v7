@@ -284,7 +284,10 @@ class GraphAnalyticsTests(unittest.TestCase):
             )
         )
         self.assertTrue(
-            any("2 target companies" in row["sentence"] for row in by_rule["person_links_target_companies"])
+            any(
+                "Northstar Sample" in row["sentence"] and "Southridge Sample" in row["sentence"]
+                for row in by_rule["person_links_target_companies"]
+            )
         )
         self.assertTrue(any("Sample growth goal" in row["sentence"] for row in by_rule["person_links_company_goal"]))
         self.assertTrue(
