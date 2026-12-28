@@ -367,7 +367,7 @@ class Proactive(unittest.TestCase):
         ]
         seen = []
         kept = gp.hints(lambda *a: seen.append(a) or [good, *bad], n, k, ("Personal",), TODAY)
-        self.assertEqual(kept, [good])
+        self.assertEqual(kept, [{**good, "timing": "no deadline", "effort": "low (estimate)"}])  # as every signal has
         self.assertEqual(seen, [(n, k, ("Personal",), TODAY)])  # the one call
         shown, _, text = gp.brief(kept, {}, TODAY)  # and it can be briefed as it is
         self.assertIn("A pattern (inferred)", text)
@@ -439,6 +439,7 @@ class DailyPicture(unittest.TestCase):
             ({**ticket, "key": key("not a ticket")}, "goal"),
             ({**ticket, "source": "notion:vision-master"}, "goal"),
             (link("ATTENDED", ticket, ticket), "attended link"),
+            (link("ATTENDED", ticket, ticket, source="calendar:people2-name-match"), "attended link, matched by name"),
             (link("WORKS_AT", ticket, ticket, source="drive:people2"), "employer from the LinkedIn export of " + d(-3)),
             (
                 link("WORKS_AT", ticket, ticket, source="contacts:people2-name-match"),

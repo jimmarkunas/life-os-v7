@@ -84,14 +84,14 @@ def _tickets(kind):
 def _ref(item):
     """What to look up: the ticket of a Jira record, else a plain word for what it is. A record holds no page link, and its
     own key is never shown."""
+    matched = ", matched by name" if item["source"].endswith("-name-match") else ""
     if item.get("type") == "WORKS_AT":  # who says so and since when, so that a reader can judge it
         name = next(
             (n for lists in gw.G2_LIST.values() for n, labels in lists.items() if item["source"] in labels), None
         )
-        matched = ", matched by name" if item["source"].endswith("-name-match") else ""
         return f"employer from the {name or 'source'} of {_seen(item).isoformat()}{matched}"
     if "type" in item:
-        return item["type"].replace("_", " ").lower() + " link"
+        return item["type"].replace("_", " ").lower() + " link" + matched
     if item["source"] == "jira:jfm" and item["kind"] in ("Task", "Project", "Goal"):
         return _tickets(item["kind"]).get(item["key"], item["kind"].lower())
     return item["kind"].lower()
@@ -358,7 +358,13 @@ def hints(fn, nodes, links, allowed, today):
     except Exception:  # analytics must never stop the briefing
         return []
     scope = _scope(allowed)
-    return [s for s in (found if isinstance(found, list) else []) if _fit(s, scope)]
+    return [_filled(s) for s in (found if isinstance(found, list) else []) if _fit(s, scope)]
+
+
+def _filled(s):
+    """A kept hint with what every signal says: its timing, and its effort marked as the estimate it is."""
+    effort = s["effort"] if s["effort"] == "unknown" else f"{s['effort']} (estimate)"
+    return {**s, "timing": s.get("timing") or (f"by {s['due']}" if s.get("due") else "no deadline"), "effort": effort}
 
 
 def _fit(s, scope):
