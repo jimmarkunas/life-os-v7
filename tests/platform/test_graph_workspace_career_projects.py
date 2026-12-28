@@ -61,8 +61,10 @@ def task(key, parent, summary="Made-up task", due="2027-01-10"):
 class Jira:
     def __init__(self, epics, tasks):
         self.epics, self.tasks = epics, tasks
+        self.fields = []
 
     def get(self, _path, params):
+        self.fields.append(params["fields"])
         jql = params["jql"]
         if "issuetype = Epic" in jql:
             rows = self.epics
@@ -174,6 +176,12 @@ class ProjectReader(unittest.TestCase):
                 for e in alone_links
             )
         )
+
+    def test_raw_exclusion_scan_requests_labels_for_epics_and_tasks(self):
+        jira = Jira([epic("JFM-101", "Made-up epic")], [task("JFM-201", "JFM-101")])
+        projects.records(jira, TODAY)
+        self.assertEqual(len(jira.fields), 2)
+        self.assertTrue(all("labels" in fields.split(",") for fields in jira.fields))
 
     def test_raw_epic_exclusions_precede_project_creation(self):
         rows, links, rejected = projects.records(

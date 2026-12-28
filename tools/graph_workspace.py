@@ -214,7 +214,7 @@ def personal_readers(environ, now):
     def goals():
         if not sync.configured_id("VISION_MASTER_PAGE_ID", environ):
             raise sync.graph_sources.SourceError("SOURCE_NOT_CONFIGURED")  # no quarter page: not empty, unavailable
-        nodes, links = sync.jfm_records_live(environ, excluded, now)
+        nodes, links = sync.jfm_records_live(environ, excluded, now, workspace_g2=True)
         if not any(n.get("kind") in ("Goal", "Task") for n in nodes):
             raise sync.graph_sources.SourceError(
                 "SOURCE_NO_ISSUES"

@@ -8,8 +8,8 @@ from lifeos.platform.graph.graph_sources import search
 
 SOURCE = "jira:jfm"
 PROJECT = "JFM"
-EPIC_FIELDS = "summary,status,duedate,issuelinks,description"
-TASK_FIELDS = "summary,status,duedate,parent,description"
+EPIC_FIELDS = "summary,status,duedate,issuelinks,description,labels"
+TASK_FIELDS = "summary,status,duedate,parent,description,labels"
 _KEY = re.compile(r"^JFM-[0-9]{1,6}$")
 
 

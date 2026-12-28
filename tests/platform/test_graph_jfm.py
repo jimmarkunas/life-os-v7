@@ -92,6 +92,25 @@ class Jfm(unittest.TestCase):
         with self.assertRaises(SourceError):
             jfm.jfm_records(fake_jira([epic(1)], [task(3, 9)]), TODAY, {})  # a child of an epic that was not read
 
+    def test_workspace_mode_excludes_raw_epic_and_task_text_before_projection(self):
+        blocked_epic = epic(1)
+        blocked_epic["fields"]["description"] = "TGP made-up description"
+        blocked_task = task(4, 2)
+        blocked_task["fields"]["description"] = "Secret: made-up value"
+        nodes, edges, excluded = {}, {}, {}
+        clean_epic = epic(2, labels=())
+        got_nodes, got_edges = jfm.jfm_records(
+            fake_jira([blocked_epic, clean_epic], [blocked_task]), TODAY, excluded, workspace_g2=True
+        )
+        self.assertEqual([node["kind"] for node in got_nodes].count("Goal"), 1)
+        self.assertFalse(any(node["kind"] == "Task" for node in got_nodes))
+        self.assertFalse(any(edge["type"] == "PART_OF" for edge in got_edges))
+        self.assertEqual(
+            excluded["jfm_g2_tgp_left_out"],
+            1,
+        )
+        self.assertEqual(excluded["jfm_g2_secret_left_out"], 1)
+
     def test_a_name_is_optional_one_line_and_bounded(self):
         base = {"kind": "Company", "co": "a" * 16, "suppressed": False}
         gi.validate_node(dict(base))
