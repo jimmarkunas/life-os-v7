@@ -11,27 +11,35 @@ from lifeos.platform.graph import graph_workspace_exclude as exclude
 
 HIDDEN = "[hidden]"
 _WORDS = (  # secrets that people choose: any word can be one
-    r"pass ?words?|passwd|pwd|pass ?codes?|pass ?phrases?|pins?(?: codes?)?|(?:gate|door|alarm|garage|safe|locker|lockbox|"
+    r"pass ?words?|passwd|pwd|pw|pass ?codes?|pass ?phrases?|pins?(?: codes?)?|(?:gate|door|alarm|garage|safe|locker|lockbox|"
     r"recovery|backup|security) (?:codes?|pins?)|combinations?|(?:seed|recovery) phrases?"
 )
 _MADE = r"(?:api|secret|access|private|ssh|licen[sc]e|client)[ _-]?(?:keys?|tokens?|secrets?)|keys?|tokens?|secrets?"  # made by a machine
 _FORM = re.compile(  # a key by its form
-    r"\b(?:(?:sk|pk|rk)[-_][A-Za-z0-9]|gh[opsu]_|github_pat_|xox[abprs]-|glpat-|nsec1)[A-Za-z0-9_-]{8,}"
+    r"\b(?:(?:sk|pk|rk)[-_][A-Za-z0-9]|gh[opsu]_|npm_|github_pat_|xox[abprs]-|glpat-|nsec1)[A-Za-z0-9_-]{8,}"
     r"|\b(?:AKIA|ASIA|AIza)[A-Za-z0-9_-]{12,}|\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]+)?"
     r"|(?<=://)[^\s/:@]*:[^\s/@]+(?=@)"  # a login inside an address
     r"|\b\d{3}-\d{2}-\d{4}\b"
+    r"|(?<=[Bb]earer )[\w.~+/=-]{16,}"
 )
 _NUMBER = re.compile(
-    r"(\b(?:acct|account|acc|routing|iban|passport|ssn|tax id|cvv2?|cvc)\b(?: (?:number|no\.?|#))?\s*(?:is|[:=#|])?\s*)"
+    r"(\b(?:acct|account|acc|routing|iban|passport|ssn|tax id)\b(?: (?:number|no\.?|#))?\s*(?:is|[:=#|])?\s*)"
     r"((?=[A-Z0-9 -]*\d)[A-Z]{0,3}\d(?:[ -]?[A-Z0-9]){2,})",
     re.I,
 )
+_CVC = re.compile(r"(\b(?:cvv2?|cvc)\b\s*(?:is|[:=#])?\s*)\d{3,4}\b", re.I)
 _LONG = re.compile(r"(?<![\w/.=&?%+-])(?=[\w+=-]*\d)(?=[\w+=-]*[a-z])(?=[\w+=-]*[A-Z])[\w+=-]{32,}(?![\w/])")
 _CHOSEN = re.compile(
-    rf"(\b(?:{_WORDS})\b(?: (?:for|to|of|on)\b[^\n:=|.]{{1,40}}?)?\s*(?:\bis\b|\bwas\b|[:=])\s*)([^\s|,;]+)", re.I
+    rf"(\b(?:{_WORDS})\b(?: (?:for|to|of|on)\b[^\n:=|.]{{1,40}}?)?\s*(?:\bis\b|\bwas\b|[:=])\s*|\bpass\s*[:=]\s*"
+    r"|\b(?:pass ?words?|pass ?codes?|pins?|pwd?)\s+[-\u2013\u2014]\s+(?=[^\s|]*\d))([^|;\n]+?)(?=\s*(?:[|;]|$)|[.!?]\s)",
+    re.I,
 )
 _GIVEN = re.compile(rf"(\b(?:{_MADE})\s*(?:\bis\b|\bwas\b|[:=])\s*)([^\s|,;]+)", re.I)
-_TITLE = re.compile(rf"^\W*(?:[\w'-]+ ){{0,2}}(?:{_WORDS})\W*(?:\([^)]*\))?\W*$", re.I)
+_TITLE = re.compile(rf"^\W*(?:[\w'-]+ ){{0,2}}(?:{_WORDS}|pass)\W*(?:\([^)]*\))?\W*$", re.I)
+_LABEL = re.compile(
+    rf"^\W*(?:[\w'-]+ ){{0,2}}(?:{_WORDS})\s*:?\W*$", re.I
+)  # alone on its line: the value may be on the next
+_COUNT = re.compile(r"^\W*\d+ ?(?:of|/) ?\d+\b", re.I)
 _KNOWN = re.compile(  # what stands there when it is no secret: a state, or the place where the secret is kept
     r"^\W*(?:|in|the|a|an|at|by|not|no|none|yes|n/?a|tbd|unknown|set|unset|reset|new|old|changed|rotated|kept|stored|held|needed|"
     r"required|missing|done|ok|pass(?:ed)?|fail(?:ed)?|doppler|bitwarden|keychain|1password|vault|google|github|oracle|"
@@ -45,12 +53,23 @@ _ORDINARY = re.compile(  # a ticket, day, time, version, count or address
 
 
 def _chosen(value):
-    """Does what stands behind a password's name look like the password?"""
-    return not (_KNOWN.match(value) or _ORDINARY.match(value) and not value.strip().isdigit())
+    """Does what stands behind a password's name look like the password? All of it is judged: one may be several words."""
+    words = value.strip().split()
+    if _COUNT.match(value) or (_ORDINARY.match(words[0]) and not words[0].strip("\"'").isdigit()):
+        return False
+    if all(_KNOWN.match(w) for w in words):
+        return False
+    says = _KNOWN.match(words[0]) and not re.match(r"\W*(?:the|a|an|new|old|set|by|only)\b", words[0], re.I)
+    return not says or any(re.search(r"\d", w) and not _ORDINARY.match(w) for w in words)
 
 
 def _given(value):
     return bool(re.search(r"\d", value)) and len(value) >= 8 and not _ORDINARY.match(value)
+
+
+def _numbered(value):
+    """An account or identity number: six digits or more, and no day or ticket."""
+    return sum(c.isdigit() for c in value) >= 6 and not re.match(r"\s*(?:\d{4}-\d{2}-\d{2}|[A-Z]{2,5}\d?-\d+\b)", value)
 
 
 def line(text):
@@ -59,7 +78,8 @@ def line(text):
         return text
     text = _FORM.sub(HIDDEN, text)
     text = _LONG.sub(HIDDEN, text)
-    text = _NUMBER.sub(rf"\1{HIDDEN}", text)
+    text = _CVC.sub(rf"\1{HIDDEN}", text)
+    text = _NUMBER.sub(lambda m: m[1] + (HIDDEN if _numbered(m[2]) else m[2]), text)
     if exclude._card(drive_text._URL.sub(" ", text)):
         text = exclude._CARD.sub(HIDDEN, text)
     text = _CHOSEN.sub(lambda m: m[1] + (HIDDEN if _chosen(m[2]) else m[2]), text)
@@ -68,8 +88,11 @@ def line(text):
 
 def text(value):
     """A text line by line; a private key block is hidden from its first line to its last."""
-    out, block = [], False
+    out, block, label = [], False, False
     for one in value.split("\n"):
+        if label and one.strip() and _chosen(one):
+            one = HIDDEN
+        label = bool(_LABEL.match(one)) and one.rstrip().endswith(":")
         block = block or bool(drive_text._KEY_BLOCK.search(one))
         out.append(HIDDEN if block else line(one))
         block = block and "-----END" not in one
@@ -99,7 +122,7 @@ def table(rows):
             out.append(line(" | ".join(cells)))
         elif head and len(cells) <= len(head):
             hide = {n for n, title in enumerate(head) if _TITLE.match(title)}
-            shown = [HIDDEN if n in hide and c and not _KNOWN.match(c) else line(c) for n, c in enumerate(cells)]
+            shown = [HIDDEN if n in hide and c and _chosen(c) else line(c) for n, c in enumerate(cells)]
             out.append(" | ".join(line(f"{h}: {c}") if h else c for h, c in zip(head, shown, strict=False) if c))
         else:
             out.append(line(" | ".join(cells)))

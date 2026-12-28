@@ -373,6 +373,7 @@ class CanonSearch:
             if self._about(db, "tables") != "1":  # rows and tables were left out before: each page is read once more
                 db.execute("UPDATE page SET final = 0")
                 self._about(db, "tables", "1")
+                self._about(db, "whole", "0")  # not complete before each page was read again
             self.whole = self._about(db, "whole") == "1"
             self._vectors = {}
             for ident, _, vector in db.execute(

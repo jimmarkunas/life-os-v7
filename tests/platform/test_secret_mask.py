@@ -20,13 +20,21 @@ class Mask(unittest.TestCase):
             "Tokens: 48213 used on 2026-12-28",
             "Secret: rotated | Key result: 36 of 40",
             "The key is to read every table",
+            "Account review on 2026-12-28, routing LOS8-300123, passport by May 25",
             "Commit 7f2a0e11fc8cd7b1f4b6a3e89b4842dbc0b33a5d is live",
         ):
             self.assertEqual(mask.text(said), said)
 
     def test_a_value_is_hidden_and_the_rest_of_the_line_stays(self):
         for said, gone in (
-            ("The shed password is tulip-4471-x and Pat has it", "tulip-4471-x"),
+            ("The shed password is tulip-4471-x and more. Pat has it", "tulip-4471-x"),
+            ("Pat: the recovery phrase is tulip kite river stone", "river stone"),
+            ("Shed passphrase: tulip kite river | Owner: Pat", "kite river"),
+            ("Pass: tulip kite | Owner: Pat", "tulip kite"),
+            ("PW: tulip | Owner: Pat", "tulip"),
+            ("Pat password - tulip9", "tulip9"),
+            ("Pat\nPassword:\ntulip kite", "tulip kite"),
+            ("The new password is new tulip | Pat", "tulip"),
             ("Shed | Password: tulip | Color: red", "tulip"),
             ("Door PIN: 4471 | Owner: Pat", "4471"),
             (f"API key: {KEY} | Owner: Pat", KEY),
@@ -48,6 +56,7 @@ class Mask(unittest.TestCase):
             ["Decision", "Pass", "Login"],
             ["Password reset is handled by Pat", "yes", "Google"],
             ["Move", "", "none"],
+            ["Test", "12 of 14", "x"],
         ]
         self.assertEqual(
             mask.table(rows),
@@ -55,8 +64,10 @@ class Mask(unittest.TestCase):
                 "Decision | Pass | Login",
                 "Decision: Password reset is handled by Pat | Pass: yes | Login: Google",
                 "Decision: Move | Login: none",
+                "Decision: Test | Pass: 12 of 14 | Login: x",
             ],
         )
+        self.assertNotIn("tulip", " ".join(mask.table([["Site", "Pass"], ["Shed", "tulip kite"]])))
         rows = [["Shed", "Password", "Color"], ["North", "two words", "red"], ["South", "Doppler", "blue"]]
         self.assertEqual(
             mask.table(rows)[1:],
