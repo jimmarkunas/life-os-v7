@@ -2107,7 +2107,25 @@ def owed_question(question):
     return bool(OWED_QUESTION.search(question) or (OWED_NAMED.search(question) and OWED_PERSONAL.search(question)))
 
 
-OWED_ROWS = 5  # commitment rows one answer shows, due ones first
+OWED_ROWS = 12  # commitment rows one answer shows (12 short rows are far below the response limit); due ones first
+_ASKS_TO_JIM = re.compile(  # what others owe Jim, or who he waits on
+    rf"\bowes?\s+(?:me|jim)\b|\bowed\s+to\s+(?:me|jim)\b|\bpromis(?:e|es|ed)\s+(?:me|jim)\b"
+    rf"|\b(?:am\s+i|is\s+jim|are\s+we|i'?m|we'?re|jim\s+is)\s+(?:still\s+)?waiting\s+(?:on|for)\b",
+    re.IGNORECASE,
+)
+_ASKS_BY_JIM = re.compile(  # what Jim owes or promised, or who waits on him
+    rf"\b(?:i|we|jim)\s+(?:still\s+)?(?:owe|owes|promised)\b|\b(?:did|do|does|have|has)\s+(?:i|we|jim)\s+(?:still\s+)?(?:owe|promise)"
+    rf"|\b(?:i'?m|am\s+i|we'?re|are\s+we|jim\s+is|is\s+jim)\s+(?:still\s+)?owing\b|\bwaiting\s+(?:on|for)\s+(?:me|jim)\b",
+    re.IGNORECASE,
+)
+
+
+def _owed_direction(question):
+    """-> "owed_by_jim" or "owed_to_jim" when the question asks only one way; None when it asks both or only says commitments."""
+    by, to = bool(_ASKS_BY_JIM.search(question)), bool(_ASKS_TO_JIM.search(question))
+    return "owed_by_jim" if by and not to else "owed_to_jim" if to and not by else None
+
+
 _NOT_ASKED = frozenset(
     "What Who Whom When Where Why How Which Is Are Am Do Does Did Has Have Had Will Would Can Could Should Anything Any "
     "Anyone Someone Everyone I I'm Im Jim Jim's We You He She They Me My Our Still Owe Owes Owed Owing Promise Promised "
@@ -2199,11 +2217,25 @@ def _owed_answer(question, rows):
     else:
         if names:  # a name nobody on the list carries
             picked = []
+    only = _owed_direction(question)
+    other = {"owed_by_jim": "owed_to_jim", "owed_to_jim": "owed_by_jim"}.get(only)
+    before = len(picked)
+    picked = [r for r in picked if r.get("direction") != other]  # an unclear row is shown in every case
     if not picked:
         return {"status": "UNKNOWN", "notice": OWED_NONE}
-    ordered = sorted(  # due ones first; a whole-name match before one by first name only
+
+    def _who(r):  # a row naming another person, then Jim's own, then the rest
+        return 0 if r.get("person") and r["person"] != "Jim" else 1 if r.get("person") else 2
+
+    ordered = sorted(  # due ones first, then by who; a whole-name match before one by first name only
         picked,
-        key=lambda r: (r.get("due") in (None, "unknown"), str(r.get("due")), bool(r.get("_by_first_name")), r["id"]),
+        key=lambda r: (
+            r.get("due") in (None, "unknown"),
+            str(r.get("due")),
+            _who(r),
+            bool(r.get("_by_first_name")),
+            r["id"],
+        ),
     )
     facts = []
     for r in ordered[:OWED_ROWS]:
@@ -2239,7 +2271,14 @@ def _owed_answer(question, rows):
                 "cite": {"source": "followup_threads", "link": link, "revision": r.get("freshness_ct")},
             }
         )
-    return {"status": "OK", "facts": facts, "matched": len(picked), "shown": len(facts)}
+    return {
+        "status": "OK",
+        "facts": facts,
+        "matched": len(picked),
+        "shown": len(facts),
+        "left_out": len(picked) - len(facts),
+        "other_way": before - len(picked),
+    }
 
 
 SERVE_MEMO = contextvars.ContextVar(
@@ -2784,12 +2823,37 @@ def _ask_sources(args, state):
     return {
         **out,
         "status": "OK" if out.get("status") in ("UNKNOWN", "AMBIGUOUS") else out.get("status", "OK"),
-        "facts": [*owed["facts"], *out.get("facts", [])],
+        "facts": [*owed["facts"], *_owed_note(owed), *out.get("facts", [])],
         "used": ["followup", *out.get("used", [])],
         "plan": ["followup", *out.get("plan", [])],
-        "commitments": {"matched": owed["matched"], "shown": owed["shown"]},
+        "commitments": {
+            "matched": owed["matched"],
+            "shown": owed["shown"],
+            **({"left_out": owed["left_out"]} if owed["left_out"] else {}),
+            **({"other_way": owed["other_way"]} if owed["other_way"] else {}),
+        },
         "untrusted_text": True,
     }
+
+
+def _owed_note(owed):
+    """-> one fact saying how many commitments are not shown (over the row limit, or owed the other way), else nothing."""
+    said = []
+    if owed["left_out"]:
+        said.append(f"{owed['left_out']} more commitments are not shown (showing {owed['shown']} of {owed['matched']})")
+    if owed["other_way"]:
+        said.append(f"{owed['other_way']} owed the other way are not shown")
+    if not said:
+        return []
+    return [
+        {
+            "subject": "commitments not shown",
+            "value": "; ".join(said),
+            "source": "followup",
+            "authority": "derived",
+            "cite": {"source": "followup_threads", "revision": None},
+        }
+    ]
 
 
 def _start_drive(question, args, state, now, end, note, stop):

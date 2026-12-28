@@ -147,6 +147,49 @@ class CommitmentQuestions(unittest.TestCase):
         self.assertNotIn("followup", out["used"])
         self.assertNotIn("commitments", out)
 
+    def test_direction_orders_and_the_row_limit(self):
+        mixed = [
+            row("a", "Dana Lee", "Dana Lee: the budget"),
+            row("b", "Sam Park", "Sam Park: the form", direction="owed_to_jim"),
+            row("c", "Jim", "book the venue"),
+            row("d", None, "a loose promise"),
+            row("e", "Robin Hale", "unclear thing", direction="ambiguous"),
+            row("f", "Pat Sample", "the notes to Pat Sample", due="2027-01-04T18:00:00Z"),
+        ]
+
+        def shown(question, rows=mixed):
+            out = self.ask(question, rows=rows)
+            return out, [f["link"][-1] for f in out["facts"] if f["source"] == "followup" and "link" in f]
+
+        out, links = shown("What do I owe people?")  # only what Jim owes; the unclear row stays, marked
+        self.assertEqual(
+            links, ["f", "a", "e", "c", "d"]
+        )  # due first, then another person, then Jim's own, then the rest
+        self.assertNotIn("b", links)
+        self.assertEqual(out["commitments"], {"matched": 5, "shown": 5, "other_way": 1})
+        self.assertIn("1 owed the other way are not shown", out["facts"][len(links)]["value"])
+        self.assertIn("unclear who owes, Robin Hale", [f["subject"] for f in out["facts"]])
+        self.assertEqual(shown("What am I waiting on?")[1], ["b", "e"])  # only what others owe him
+        self.assertEqual(shown("Who is waiting on me?")[1], ["f", "a", "e", "c", "d"])
+        self.assertEqual(shown("What did Sam Park promise me?")[1], ["b"])
+        both = "What do I owe people, and what am I waiting on from others?"
+        self.assertEqual(shown(both)[1], ["f", "a", "b", "e", "c", "d"])  # both at once
+        out, links = shown("What are my open commitments?")  # only says commitments
+        self.assertEqual(len(links), 6)
+        self.assertNotIn("commitments not shown", [f["subject"] for f in out["facts"]])
+
+    def test_a_promise_to_a_named_person_is_shown_and_more_than_twelve_rows_say_how_many_are_left_out(self):
+        rows = [row("a", "Dana Lee", "the revised budget"), row("b", "Dana Lee", "owed back", direction="owed_to_jim")]
+        out = self.ask("What did I promise Dana Lee?", rows=rows)
+        self.assertEqual([f["link"][-1] for f in out["facts"] if "link" in f], ["a"])
+        many = [row(chr(97 + n), f"Person{n}", f"promise {n}") for n in range(15)]
+        out = self.ask("What do I owe people?", rows=many)
+        self.assertEqual(sum(1 for f in out["facts"] if f["source"] == "followup" and "link" in f), 12)
+        self.assertEqual(out["commitments"], {"matched": 15, "shown": 12, "left_out": 3})
+        note = next(f for f in out["facts"] if f["subject"] == "commitments not shown")
+        self.assertEqual(note["value"], "3 more commitments are not shown (showing 12 of 15)")
+        self.assertLess(len(json.dumps(out)), 40000)  # far below the response limit
+
     def test_a_review_row_is_shown_as_not_confirmed_by_jim(self):
         out = self.ask("What are my open commitments?")
         review = next(f for f in out["facts"] if f.get("link") == "https://example.test/d")
