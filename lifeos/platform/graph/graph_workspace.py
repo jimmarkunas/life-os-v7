@@ -37,6 +37,7 @@ _FIELDS = {
         "type!": ("idea", "theme", "problem", "solution", "risk", "assumption", "requirement"),
     },
     **{kind: {"name": _TITLE} for kind in ("Experience", "Evidence", "Outcome", "Asset")},
+    "Project": {"name": _TITLE, "status": re.compile(r"^.{1,40}$"), "due": _DAY},
     "Commitment": {
         "status!": ("open", "closed", UNKNOWN),
         "due": _DAY,

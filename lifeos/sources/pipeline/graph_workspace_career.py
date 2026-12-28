@@ -1,0 +1,193 @@
+"""Project approved Career Evidence rows into the gated workspace graph."""
+
+import re
+
+from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_exclude as exclude
+from lifeos.platform.graph.graph_life_key import id_key, key, term
+
+SOURCE = "notion:career-evidence"
+_SPLIT = re.compile(r"[,;\n]+")
+
+
+def _plain(value):
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, dict):
+        return ""
+    chunks = value.get("title") or value.get("rich_text") or []
+    if isinstance(chunks, list):
+        return " ".join(str(chunk.get("plain_text") or "") for chunk in chunks if isinstance(chunk, dict)).strip()
+    return ""
+
+
+def _parts(value):
+    return [" ".join(piece.split()) for piece in _SPLIT.split(value or "") if piece.strip()]
+
+
+def _choice(value):
+    return str(((value or {}).get("select") or (value or {}).get("status") or {}).get("name") or "").strip().casefold()
+
+
+def _link(kind, src, dst, today):
+    return {
+        "type": kind,
+        "src": src,
+        "dst": dst,
+        "ws": "Personal",
+        "true_from": gw.UNKNOWN,
+        "true_until": gw.UNKNOWN,
+        "seen_on": today,
+        "source": SOURCE,
+        "source_version": today,
+        "basis": "confirmed",
+        "confidence": "high",
+        "suppressed": False,
+    }
+
+
+def records(raw_rows, today):
+    """-> (workspace rows, links, fixed-code exclusions), checking each complete raw row first."""
+    nodes, edges, rejected = {}, {}, []
+    goal = {
+        "kind": "Goal",
+        "ws": "Personal",
+        "key": key("goal", "Job search"),
+        "source": SOURCE,
+        "source_version": today,
+        "name": "Job search",
+    }
+    goal_id = gw.record_id(goal)
+    saw_job = False
+    for page in raw_rows:
+        props = page.get("properties") if isinstance(page, dict) else None
+        if not isinstance(props, dict) or not isinstance(page.get("id"), str):
+            rejected.append({"source": SOURCE, "kind": "Experience", "reason": "SOURCE_SHAPE"})
+            continue
+        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(page) else exclude.left_out(page)
+        if reason:
+            rejected.append({"source": SOURCE, "kind": "Experience", "reason": reason})
+            continue
+        if _choice(props.get("Status")) != "reviewed" or _choice(props.get("On resume")) == "no":
+            continue
+
+        employer = _plain(props.get("Employer or client"))[: gi.TEXT_LIMIT]
+        role_title = _plain(props.get("Role and level"))[: gi.TEXT_LIMIT]
+        industry = _plain(props.get("Industry"))
+        systems = _plain(props.get("Systems and tools"))
+        program = _plain(props.get("Programs delivered"))
+        outcome = _plain(props.get("Outcomes"))
+        evidence = _plain(props.get("Source links"))
+        if not employer:
+            rejected.append({"source": SOURCE, "kind": "Experience", "reason": "SOURCE_SHAPE"})
+            continue
+
+        row_id = page["id"]
+        company = {
+            "kind": "Company",
+            "ws": "Personal",
+            "key": key("co", term(employer)),
+            "source": SOURCE,
+            "source_version": today,
+            "name": employer,
+        }
+        role = (
+            {
+                "kind": "Role",
+                "ws": "Personal",
+                "key": id_key("role", row_id),
+                "source": SOURCE,
+                "source_version": today,
+                "name": role_title,
+            }
+            if role_title
+            else None
+        )
+        if role:
+            edges[gw.link_id(_link("AT", gw.record_id(role), gw.record_id(company), today))] = _link(
+                "AT", gw.record_id(role), gw.record_id(company), today
+            )
+            edges[gw.link_id(_link("SUPPORTS", gw.record_id(role), goal_id, today))] = _link(
+                "SUPPORTS", gw.record_id(role), goal_id, today
+            )
+
+        for node in (goal, company, role):
+            if node:
+                nodes[gw.record_id(node)] = node
+        saw_job = saw_job or bool(role)
+        if industry and role:
+            for value in _parts(industry):
+                node = {
+                    "kind": "Industry",
+                    "ws": "Personal",
+                    "key": key("industry", term(value)),
+                    "source": SOURCE,
+                    "source_version": today,
+                    "name": value[: gi.TEXT_LIMIT],
+                }
+                nodes[gw.record_id(node)] = node
+                edge = _link("IN_INDUSTRY", gw.record_id(role), gw.record_id(node), today)
+                edges[gw.link_id(edge)] = edge
+        skill_nodes = []
+        if systems and role:
+            for value in _parts(systems):
+                node = {
+                    "kind": "Skill",
+                    "ws": "Personal",
+                    "key": key("skill", term(value)),
+                    "source": SOURCE,
+                    "source_version": today,
+                    "name": value[: gi.TEXT_LIMIT],
+                }
+                nodes[gw.record_id(node)] = node
+                skill_nodes.append(node)
+                edge = _link("USES", gw.record_id(role), gw.record_id(node), today)
+                edges[gw.link_id(edge)] = edge
+
+        if program:
+            experience = {
+                "kind": "Experience",
+                "ws": "Personal",
+                "key": id_key("experience", row_id),
+                "source": SOURCE,
+                "source_version": today,
+                "name": program[: gi.TEXT_LIMIT],
+            }
+            nodes[gw.record_id(experience)] = experience
+            if company:
+                edge = _link("AT", gw.record_id(experience), gw.record_id(company), today)
+                edges[gw.link_id(edge)] = edge
+            for skill in skill_nodes:
+                edge = _link("DEMONSTRATES", gw.record_id(experience), gw.record_id(skill), today)
+                edges[gw.link_id(edge)] = edge
+            if evidence:
+                proof = {
+                    "kind": "Evidence",
+                    "ws": "Personal",
+                    "key": id_key("evidence", row_id),
+                    "source": SOURCE,
+                    "source_version": today,
+                    "name": evidence[: gi.TEXT_LIMIT],
+                }
+                nodes[gw.record_id(proof)] = proof
+                for start in (experience,):
+                    edge = _link("SUPPORTED_BY", gw.record_id(start), gw.record_id(proof), today)
+                    edges[gw.link_id(edge)] = edge
+            if outcome:
+                result = {
+                    "kind": "Outcome",
+                    "ws": "Personal",
+                    "key": id_key("outcome", row_id),
+                    "source": SOURCE,
+                    "source_version": today,
+                    "name": outcome[: gi.TEXT_LIMIT],
+                }
+                nodes[gw.record_id(result)] = result
+                edge = _link("LED_TO", gw.record_id(experience), gw.record_id(result), today)
+                edges[gw.link_id(edge)] = edge
+                if evidence:
+                    edge = _link("SUPPORTED_BY", gw.record_id(result), gw.record_id(proof), today)
+                    edges[gw.link_id(edge)] = edge
+
+    if not saw_job:
+        nodes.pop(goal_id, None)
+    return list(nodes.values()), list(edges.values()), rejected

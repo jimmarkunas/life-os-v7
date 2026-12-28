@@ -211,22 +211,6 @@ def personal_readers(environ, now):
 
     excluded, day = {}, now.date().isoformat()
 
-    def career():
-        source = sync.configured_id("CAREER_EVIDENCE_SOURCE", environ)
-        if not source:
-            raise sync.graph_sources.SourceError("SOURCE_INCOMPLETE")
-        token = sync.load_secrets({"notion_token": sync.SOURCE_NAMES["notion_token"]})["notion_token"]
-        notion = sync.Notion(
-            {"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True
-        )
-        try:
-            nodes, links = sync.graph_career_sources.live_career_records(
-                notion.query_data_source, source, day, excluded
-            )
-        except sync.NotionError:
-            raise sync.graph_sources.SourceError("SOURCE_INCOMPLETE") from None
-        return career_result(nodes, links, excluded)
-
     def goals():
         if not sync.configured_id("VISION_MASTER_PAGE_ID", environ):
             raise sync.graph_sources.SourceError("SOURCE_NOT_CONFIGURED")  # no quarter page: not empty, unavailable
@@ -245,7 +229,6 @@ def personal_readers(environ, now):
         return nodes, links, people_states(report)
 
     return {
-        "career evidence": (career, "notion:career-evidence", "Personal"),
         "goals, quarter pages and Jira tickets": (goals, "jira:jfm", "Personal"),
         "people table": (people, "contacts:people2", "Personal"),
     }
@@ -269,8 +252,6 @@ def _registered():
 # which status of the present readers answers each list item that has no reader of its own in graph_workspace_readers
 PRESENT = {
     "goals and quarter pages": "goals, quarter pages and Jira tickets",
-    "Jira work and move tickets": "goals, quarter pages and Jira tickets",
-    "career evidence": "career evidence",
     "LinkedIn export": "people: LinkedIn",
     "calendar": "people: calendar",
     "contacts": "people: contacts",
@@ -291,7 +272,11 @@ def approved(records, status, own, links=()):
             state = own.get((ws, item))
             if state is None and ws == "Personal":
                 name = PRESENT.get(item, "")
-                state = status.get(name) or (status.get("people table") if name.startswith("people: ") else None)
+                state = (
+                    status.get(name)
+                    or status.get(item)
+                    or (status.get("people table") if name.startswith("people: ") else None)
+                )
             state = state or "unavailable:SOURCE_INCOMPLETE"
             if state in (READ, EMPTY):
                 state = READ if count or joined else EMPTY
@@ -442,7 +427,11 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     environ = os.environ if environ is None else environ
     named = {}  # commitments switch on: the person each commitment's words seem to name
     if more is None:
-        more = {} if readers else gwn.readers(environ, now, _load, named)  # made-up readers bring no live ones
+        from tools import graph_index_sync as sync
+
+        more = (
+            {} if readers else gwn.readers(environ, now, _load, named, jira_factory=sync.Jira)
+        )  # made-up readers bring no live ones
     readers = readers or personal_readers(environ, now)
     records, links, rejected, merged, status, own = real_rows(readers, now.date().isoformat(), more)
     links += gwn.link_people(records, named)

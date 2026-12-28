@@ -1,0 +1,187 @@
+"""Made-up Career Evidence and Jira Epic rows for the workspace graph."""
+
+import unittest
+
+from lifeos.platform.graph import graph_workspace as gw
+from lifeos.platform.graph.graph_life_key import id_key
+from lifeos.sources.pipeline import graph_workspace_career as career
+from lifeos.sources.pipeline import graph_workspace_jira as projects
+
+TODAY = "2026-12-27"
+
+
+def rich(value):
+    return {"rich_text": [{"plain_text": value}]} if value else {"rich_text": []}
+
+
+def career_row(ident="made-up-row", **changes):
+    props = {
+        "Employer or client": {"title": [{"plain_text": "Made-up employer"}]},
+        "Role and level": rich("Made-up role"),
+        "Industry": rich("Made-up industry"),
+        "Programs delivered": rich("Made-up experience"),
+        "Outcomes": rich("Made-up outcome"),
+        "Source links": rich("Made-up evidence"),
+        "Systems and tools": rich("Made-up skill"),
+        "Status": {"select": {"name": "Reviewed"}},
+        "On resume": {"select": {"name": "Yes"}},
+        "Dates (start and end)": {"rich_text": []},
+        "Scale (team size, budget, users)": rich(""),
+        "Jim's review": rich(""),
+    }
+    props.update(changes)
+    return {"id": ident, "last_edited_time": "2026-12-26T12:00:00Z", "properties": props}
+
+
+def epic(key, summary, category="new", status="To Do", due=None, links=()):
+    return {
+        "key": key,
+        "fields": {
+            "summary": summary,
+            "status": {"name": status, "statusCategory": {"key": category}},
+            "duedate": due,
+            "labels": [],
+            "issuelinks": list(links),
+        },
+    }
+
+
+def task(key, parent, summary="Made-up task", due="2027-01-10"):
+    return {
+        "key": key,
+        "fields": {
+            "summary": summary,
+            "status": {"name": "To Do", "statusCategory": {"key": "new"}},
+            "duedate": due,
+            "parent": {"key": parent},
+        },
+    }
+
+
+class Jira:
+    def __init__(self, epics, tasks):
+        self.epics, self.tasks = epics, tasks
+
+    def get(self, _path, params):
+        jql = params["jql"]
+        if "issuetype = Epic" in jql:
+            rows = self.epics
+        else:
+            rows = self.tasks
+        return {"issues": rows, "isLast": True}
+
+
+class CareerReader(unittest.TestCase):
+    def test_row_columns_make_stable_experience_evidence_and_outcome_links(self):
+        made, links, rejected = career.records([career_row()], TODAY)
+        self.assertEqual(rejected, [])
+        self.assertEqual(
+            {row["kind"] for row in made},
+            {"Goal", "Company", "Role", "Industry", "Skill", "Experience", "Evidence", "Outcome"},
+        )
+        by_kind = {kind: next(row for row in made if row["kind"] == kind) for kind in {r["kind"] for r in made}}
+        self.assertEqual(by_kind["Experience"]["name"], "Made-up experience")
+        self.assertEqual(by_kind["Evidence"]["name"], "Made-up evidence")
+        self.assertEqual(by_kind["Outcome"]["name"], "Made-up outcome")
+        pairs = {(edge["type"], gw.kind_of(edge["src"]), gw.kind_of(edge["dst"])) for edge in links}
+        self.assertTrue(
+            {
+                ("AT", "Experience", "Company"),
+                ("USES", "Role", "Skill"),
+                ("DEMONSTRATES", "Experience", "Skill"),
+                ("SUPPORTED_BY", "Experience", "Evidence"),
+                ("SUPPORTED_BY", "Outcome", "Evidence"),
+                ("LED_TO", "Experience", "Outcome"),
+            }.issubset(pairs)
+        )
+        gw.validate_all(made, links)
+        again, again_links, again_rejected = career.records([career_row()], TODAY)
+        self.assertEqual(
+            ([gw.record_id(r) for r in made], links, rejected),
+            ([gw.record_id(r) for r in again], again_links, again_rejected),
+        )
+
+    def test_existing_review_filter_remains_in_force(self):
+        draft = career_row(**{"Status": {"select": {"name": "Draft"}}})
+        no_resume = career_row(**{"On resume": {"select": {"name": "No"}}})
+        made, links, rejected = career.records([draft, no_resume], TODAY)
+        self.assertEqual((made, links, rejected), ([], [], []))
+
+    def test_raw_exclusions_run_before_any_career_title_is_kept(self):
+        cases = (
+            ("TGP raw text", "TGP_LEFT_OUT"),
+            ("TPG raw text", "TGP_LEFT_OUT"),
+            ("Subject: made-up mail", "EMAIL_TEXT_LEFT_OUT"),
+            ("Secret: made-up value", "SECRET_LEFT_OUT"),
+            ("Account number 123456789", "SECRET_LEFT_OUT"),
+            ("Confidential client record", "CLIENT_RECORD_LEFT_OUT"),
+            ("Bytalos row", "WORKSPACE_UNCLEAR"),
+        )
+        for value, code in cases:
+            with self.subTest(code=code):
+                made, links, rejected = career.records([career_row(**{"Outcomes": rich(value)})], TODAY)
+                self.assertEqual((made, links), ([], []))
+                self.assertEqual([row["reason"] for row in rejected], [code])
+
+    def test_long_titles_are_bounded_before_workspace_validation(self):
+        made, _, _ = career.records([career_row(**{"Programs delivered": rich("x" * 250)})], TODAY)
+        experience = next(row for row in made if row["kind"] == "Experience")
+        self.assertEqual(len(experience["name"]), 200)
+
+
+class ProjectReader(unittest.TestCase):
+    def test_open_and_finished_epics_make_projects_and_child_tasks_link_to_them(self):
+        epics = [
+            epic("JFM-101", "Made-up open epic"),
+            epic("JFM-102", "Made-up finished epic", "done", "Done", "2027-01-12"),
+        ]
+        rows, links, rejected = projects.records(Jira(epics, [task("JFM-201", "JFM-101")]), TODAY)
+        self.assertEqual(rejected, [])
+        made = [r for r in rows if r["kind"] == "Project"]
+        self.assertEqual(len(made), 2)
+        by_name = {r["name"]: r for r in made}
+        self.assertEqual(
+            (by_name["Made-up open epic"]["status"], by_name["Made-up open epic"].get("due")), ("To Do", None)
+        )
+        self.assertEqual(
+            (by_name["Made-up finished epic"]["status"], by_name["Made-up finished epic"]["due"]),
+            ("Done", "2027-01-12"),
+        )
+        project_id = gw.record_id(by_name["Made-up open epic"])
+        task_id = gw.record_id(next(r for r in rows if r["kind"] == "Task"))
+        self.assertIn(("PART_OF", task_id, project_id), {(e["type"], e["src"], e["dst"]) for e in links})
+        gw.validate_all(rows, links)
+
+    def test_only_explicit_jira_epic_links_make_project_to_goal_links(self):
+        explicit = {
+            "type": {"name": "Relates", "outward": "relates to", "inward": "relates to"},
+            "outwardIssue": {"key": "JFM-102"},
+        }
+        rows, links, _ = projects.records(
+            Jira([epic("JFM-101", "Made-up project", links=[explicit]), epic("JFM-102", "Made-up goal")], []), TODAY
+        )
+        project = next(r for r in rows if r["kind"] == "Project" and r["name"] == "Made-up project")
+        goal = next(r for r in rows if r["kind"] == "Goal" and r["name"] == "Made-up goal")
+        self.assertIn(
+            ("MAY_RELATE_TO", gw.record_id(project), gw.record_id(goal)),
+            {(e["type"], e["src"], e["dst"]) for e in links},
+        )
+        alone, alone_links, _ = projects.records(Jira([epic("JFM-103", "Made-up alone")], []), TODAY)
+        alone_project = next(r for r in alone if r["kind"] == "Project")
+        self.assertFalse(
+            any(
+                e["type"] in ("SUPPORTS", "MAY_RELATE_TO") and e["src"] == gw.record_id(alone_project)
+                for e in alone_links
+            )
+        )
+
+    def test_raw_epic_exclusions_precede_project_creation(self):
+        rows, links, rejected = projects.records(
+            Jira([epic("JFM-101", "TGP made-up epic")], [task("JFM-201", "JFM-101")]), TODAY
+        )
+        self.assertEqual((rows, links), ([], []))
+        self.assertEqual([row["reason"] for row in rejected], ["TGP_LEFT_OUT"])
+
+
+if __name__ == "__main__":
+    unittest.main()
