@@ -45,9 +45,9 @@ Read-only health check of the LIFE OS hosts: every running service and its owner
 | lifeos-buzz-mcp-watch (timer) | Gateway watch | [buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md) |
 | lifeos-buzz-selfhost-health (timer) | Private relay health | LIFE-870 |
 | lifeos-close-release (timer) | Release proof | [release-proof.md](release-proof.md) |
-| lifeos-graph-refresh, lifeos-people-jobs (timers) | Graph refresh and people jobs | [production-contract/02-platform.md](../production-contract/02-platform.md) |
-| lifeos-grooming-report, lifeos-notion-grooming (timers) | Grooming | [production-contract/02-platform.md](../production-contract/02-platform.md) |
-| lifeos-honcho-backup, lifeos-honcho-token-renew, lifeos-offsite-backup (timers) | Backups and token renewal | [production-contract/02-platform.md](../production-contract/02-platform.md) |
+| lifeos-graph-refresh, lifeos-people-jobs (timers) | Graph refresh and people jobs | [V8 platform part](https://github.com/jimmarkunas/life-os-v8/blob/main/docs/production-contract/platform.md) |
+| lifeos-grooming-report, lifeos-notion-grooming (timers) | Grooming | [V8 platform part](https://github.com/jimmarkunas/life-os-v8/blob/main/docs/production-contract/platform.md) |
+| lifeos-honcho-backup, lifeos-honcho-token-renew, lifeos-offsite-backup (timers) | Backups and token renewal | [V8 platform part](https://github.com/jimmarkunas/life-os-v8/blob/main/docs/production-contract/platform.md) |
 | lifeos-ticker-tick, lifeos-ticker-safety, lifeos-ticker-watch (timers) | Ticker | [health-model.md](health-model.md) |
 
 ## MacBook Pro
@@ -56,8 +56,8 @@ Read-only health check of the LIFE OS hosts: every running service and its owner
 |---|---|---|
 | Tailscale | Tailnet node | Tailnet, Jim |
 | Orca (app, terminals, updater) | Agent workspace app | Jim's agent workspace app |
-| com.lifeos.mac-backup | Weekly Mac backup | [production-contract/02-platform.md](../production-contract/02-platform.md) |
-| ai.lifeos.prune-worktrees, ai.lifeos.people-contacts | Agent start and the Contacts people job | agent-start, [production-contract/02-platform.md](../production-contract/02-platform.md) |
+| com.lifeos.mac-backup | Weekly Mac backup | [V8 platform part](https://github.com/jimmarkunas/life-os-v8/blob/main/docs/production-contract/platform.md) |
+| ai.lifeos.prune-worktrees, ai.lifeos.people-contacts | Agent start and the Contacts people job | agent-start, [V8 platform part](https://github.com/jimmarkunas/life-os-v8/blob/main/docs/production-contract/platform.md) |
 | Hermes (app, runtime agent, gateway) | Hermes desktop app and its local gateway | LIFE-278, [hermes-files.md](../hermes-files.md) |
 | OpenClaw (app, node worker) | OpenClaw app and its node worker | EDGE-1.2, [EDGE_GATEWAY_SCOPE.md](../EDGE_GATEWAY_SCOPE.md) |
 | Claude, ChatGPT, Codex, VS Code with Copilot, Antigravity, Granola, Figma (apps, helpers and updaters) | Jim's assistant and work apps | Jim (assistant and work apps) |

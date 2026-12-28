@@ -3,7 +3,7 @@
 Inputs (already read and checked complete by the source adapter):
   applied  [{"company", "role", "applied_on": iso date or None, "id"?, "decision"?}]  Job Ledger Applied rows; a
            confirmed Rejected or Passed decision closes the pursuit
-  parents  [{"id", "company", "role", "rounds", "retired"?}]  opportunity pages; a retired one closes the pursuit
+  parents  [{"id", "company", "role", "rounds", "retired"?}]  opportunity pages; Retired is not a hiring decision
   events   [{"id", "title", "start": iso with offset}]  accepted Calendar events in the window
   prior    the stored snapshot (or None)
   ok       {"ledger": bool, "parents": bool, "calendar": bool}  which sources were read completely this run
@@ -160,12 +160,6 @@ def compile_rows(applied, parents, events, prior, ok, now, outcomes=None, contac
         return {**out, "rows": rows, "reasons": sorted(reasons)}
     prior_rows = {r["key"]: r for r in (prior or {}).get("rows", [])}
     opps = _opportunities(applied, [p for p in parents if not p.get("retired")], reasons, out)
-    for page in (
-        p for p in parents if p.get("retired")
-    ):  # a Retired page closes the pursuit unless an Active page for the same role says it is live again
-        for opp in opps:
-            if opp["parent_state"] == "none" and M.same(opp["company"], opp["role"], page["company"], page["role"]):
-                opp["closed"] = True
     if ok["calendar"]:
         for event in events:
             kind = event_kind(event["title"])

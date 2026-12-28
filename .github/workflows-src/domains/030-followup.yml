@@ -1,5 +1,5 @@
   followup:
-    # the Followup lane (Production Contract v2.15.16, FOLLOWUP LANE OWNERSHIP OVERRIDE): one full reconciliation of every approved source every hour.
+    # the Followup lane (V8 Production Contract, section 13; see the V8 Jira, Todoist and follow-ups part): one full reconciliation of every approved source every hour.
     # DEFAULT OFF: the stage is a counts-only no-op while the switch.
     needs: [gate]
     if: ${{ !cancelled() && needs.gate.result != 'failure' && ((needs.gate.outputs.due_followup == 'true' && needs.gate.outputs.early == 'true') || inputs.followup) }}

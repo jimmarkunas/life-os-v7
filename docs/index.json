@@ -81,7 +81,7 @@
   },
   {
    "path": "docs/life-os-production-contract.md",
-   "authority": "Canonical: the Production Contract, for schedules and runtime (v2.15.19, moved unchanged from the retired system's repository)",
+   "authority": "Compatibility pointer: V8 Production Contract 1.0 replaces V7 v2.15.30; V8 is authoritative.",
    "purpose": "What may run, when, with which secrets and owners; each scheduled workload's section",
    "owner": "Jim (change by reviewed PR; Q04)",
    "retrieval": "Read the section for the workload a task changes"
