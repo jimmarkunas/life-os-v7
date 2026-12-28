@@ -164,6 +164,11 @@ class JiraOwed(unittest.TestCase):
         self.assertEqual(
             (got["left_out"], got["truncated"]), (2, False)
         )  # a count, and only of what the rules hold back
+        tasks = [{"id": r["key"], "content": r["summary"], "labels": ["owed-to-jim"]} for r in self.ROWS[1:4]]
+        got = jim_context._todoist(
+            {"todoist": lambda: {"tasks": [*tasks, {"content": "TGP, no label"}]}}, datetime.now()
+        )
+        self.assertEqual(([i["text"] for i in got["owed_to_jim"]["items"]], got["left_out"]), (["No date here"], 2))
 
     def test_a_ticket_nobody_holds_is_his_in_jfm_only_and_no_other_project_is_asked_for(self):
         self.assertIn("(project = LIFE AND assignee = currentUser()) OR (project = JFM AND (", jira_ticket.OWED_JQL)

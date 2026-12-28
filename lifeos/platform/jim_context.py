@@ -390,6 +390,11 @@ def read_people_table(since, environ=None):
     return {"contacts": contacts, "fresh": fresh, "others": known}
 
 
+def _held_back(text):
+    """True when the exclusion rules keep an owed item out of the pack: it is counted and never shown."""
+    return bool(exclude.left_out([text or ""]) or exclude.names_bytalos([text or ""]))
+
+
 def _todoist(state, now):
     source = "Todoist (labels owed-by-jim, owed-to-jim)"
     read = state.get("todoist")
@@ -400,8 +405,13 @@ def _todoist(state, now):
         rows = got["tasks"]
     except Exception:  # noqa: BLE001
         return _unknown(source)
-    out = {name: [] for name in LABELS.values()}
+    out, held = {name: [] for name in LABELS.values()}, 0
     for row in rows:
+        if not set(LABELS) & set(row.get("labels") or []):
+            continue
+        if _held_back(row.get("content")):
+            held += 1
+            continue
         for label, name in LABELS.items():
             if label in (row.get("labels") or []):
                 due = row.get("due") if isinstance(row.get("due"), dict) else {}
@@ -417,6 +427,7 @@ def _todoist(state, now):
         "source": source,
         "fetched_ct": _ct(now),
         "truncated": bool(got.get("truncated")) or any(len(items) > OWED_LIMIT for items in out.values()),
+        "left_out": held,
         **{
             name: {"count": len(items), "items": sorted(items, key=lambda i: i["due"] or "9999")[:OWED_LIMIT]}
             for name, items in out.items()
@@ -463,7 +474,7 @@ def _jira_owed(state, now):
     items = [
         {"key": row["key"], "text": str(row.get("summary") or "")[:TITLE_CHARS], "due": row["due"]}
         for row in sorted(dated, key=lambda row: row["due"])
-        if not exclude.left_out([row.get("summary") or ""]) and not exclude.names_bytalos([row.get("summary") or ""])
+        if not _held_back(row.get("summary"))
     ]
     return {
         "status": "ok",
