@@ -517,6 +517,7 @@ SOURCE_TOOL = {
     "jira": "jira_ticket",
 }
 FACT_MAX = 600
+OWED_SHOWN = 3  # of each source in the one line of what Jim owes, so that no source fills the line
 
 
 def _short(text):
@@ -2055,17 +2056,20 @@ def _owner_facts(question, args, state):
     commitments = pack.get("commitments") or {}
     todoist, followup = commitments.get("todoist") or {}, commitments.get("followup") or {}
     if todoist.get("status") == "ok" and todoist["owed_by_jim"]["items"]:
-        owed += [t["text"] + (f" (due {t['due']})" if t.get("due") else "") for t in todoist["owed_by_jim"]["items"]]
+        owed += [
+            t["text"] + (f" (due {t['due']})" if t.get("due") else "")
+            for t in todoist["owed_by_jim"]["items"][:OWED_SHOWN]
+        ]
         sources.append(todoist["source"])
     if followup.get("status") == "ok" and followup["owed_by_jim"]["items"]:
         owed += [
             t["next_move"] + (f" (by {t['checkpoint_due']})" if t.get("checkpoint_due") else "")
-            for t in followup["owed_by_jim"]["items"]
+            for t in followup["owed_by_jim"]["items"][:OWED_SHOWN]
         ]
         sources.append(followup["source"])
     jira = commitments.get("jira") or {}
     if jira.get("status") == "ok" and jira["owed_by_jim"]["items"]:
-        owed += [f"{t['key']} {t['text']} (due {t['due']})" for t in jira["owed_by_jim"]["items"]]
+        owed += [f"{t['key']} {t['text']} (due {t['due']})" for t in jira["owed_by_jim"]["items"][:OWED_SHOWN]]
         sources.append(jira["source"])
     if owed:
         cite = {"source": " + ".join(sources), "revision": pack.get("generated_ct")}
@@ -2123,6 +2127,13 @@ def _project_words(text):
     return {w for w in graph_life_key.norm(text).split() if len(w) > 2 and w not in _ASKING}
 
 
+# where a ticket title's everyday name ends and its description starts: a bracket, a colon, a semicolon or a bar, a dash
+# between spaces, or a long dash without them (a hyphen inside a word, as in follow-up, and a long dash between two digits,
+# as in a span of years, are part of the name)
+_LONG_DASH = r"[\u2012-\u2015\u2212]"
+TITLE_BREAK = re.compile(rf"[(:;|]|\s[-\u2010-\u2015\u2212]\s|(?<!\d){_LONG_DASH}|{_LONG_DASH}(?!\d)")
+
+
 def _project(question, args, state, deadline):
     """-> ("Project:<name>", its row or None, []) for the one project the question names, (None, None, [names]) when two or
     more fit it equally well, else (None, None, []). Rows come from the jim_context pack, under the caller's own live
@@ -2151,7 +2162,7 @@ def _project(question, args, state, deadline):
         projects = pack.get("projects") or {}
     asked, scored = _project_words(question), []
     for row in projects.get("projects") or []:
-        head = graph_life_key.norm(re.split(r"[(:]| - ", str(row.get("summary") or ""))[0])
+        head = graph_life_key.norm(TITLE_BREAK.split(str(row.get("summary") or ""))[0])
         words = _project_words(head)
         shared = len(words & asked)
         if len(head) > 3 and shared and shared * 2 >= len(words):  # at least half the title's own words
@@ -2395,27 +2406,53 @@ def _summary(question, args, state, now):
         return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": row.get("fetched_ct")}}
 
     def people(_question):
-        """A person's relationship as the jim_context pack gives it (Jim's own words or the people graph): the served graph
-        does not carry it. Read under the caller's own jim_context grant, beside the other sources."""
-        read = state.get("jim_context")
-        pack = read() if callable(read) else None
-        part = (pack.get("people") if isinstance(pack, dict) else None) or {}
+        """A person's relationship and last contact day as the people part of jim_context gives them (Jim's own words or the
+        people graph): the served graph does not carry them. Only that one person is read (`jim_person`) when the gateway
+        offers it, not the whole pack. Read under the caller's own jim_context grant, beside the other sources."""
+        one, read = state.get("jim_person"), state.get("jim_context")
+        if callable(one):
+            part = one(name) or {}
+        else:
+            pack = read() if callable(read) else None
+            part = (pack.get("people") if isinstance(pack, dict) else None) or {}
         wanted = graph_life_key.norm(name)
-        facts = [
+        mine = [
+            p for p in part.get("people") or [] if isinstance(p, dict) and graph_life_key.norm(p.get("name")) == wanted
+        ]
+        # the last day Jim was in touch (mail, calendar, meeting notes or contacts): a day only, so it is shown even when
+        # the relationship's words may not be; but nothing of a TGP person, and nothing while Jim's own words (the Key
+        # people page, where a client is named) could not be read
+        page_read = part.get("key_people_page", "ok") == "ok"
+        contact = [
             {
-                "subject": "relationship",
-                "value": str(p["relationship"]),
-                "revised": "",
-                "ref": str(p.get("relationship_source") or "people graph"),
-                "slot": "relationship",
+                "subject": "last contact",
+                "value": str(p["last_contact"])[:10],
+                "revised": str(p["last_contact"])[:10],
+                "ref": "people table",
+                "quiet": True,
+                "slot": "last contact",
             }
-            for p in part.get("people") or []
-            if isinstance(p, dict)
-            and graph_life_key.norm(p.get("name")) == wanted
-            and str(p.get("relationship") or "unknown") != "unknown"
-            and not graph_workspace_exclude.left_out({"relationship": str(p["relationship"])})
-            and not graph_workspace_exclude.names_bytalos({"relationship": str(p["relationship"])})
+            for p in mine
+            if page_read
+            and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(p.get("last_contact") or "")[:10])
+            and not graph_workspace_exclude.TGP.search(str(p.get("relationship") or ""))
         ][:1]
+        facts = (
+            contact
+            + [
+                {
+                    "subject": "relationship",
+                    "value": str(p["relationship"]),
+                    "revised": "",
+                    "ref": str(p.get("relationship_source") or "people graph"),
+                    "slot": "relationship",
+                }
+                for p in mine
+                if str(p.get("relationship") or "unknown") != "unknown"
+                and not graph_workspace_exclude.left_out({"relationship": str(p["relationship"])})
+                and not graph_workspace_exclude.names_bytalos({"relationship": str(p["relationship"])})
+            ][:1]
+        )
         return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": part.get("fetched_ct")}}
 
     def authorized(source, _phase):

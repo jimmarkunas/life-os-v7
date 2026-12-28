@@ -31,6 +31,10 @@ MAX_SHOWN, SOON, GOAL_WINDOW, MET = 3, 7, 60, 90
 DISPOSITIONS = ("pursue", "dismiss", "snooze", "known", "incorrect")
 WEIGHT = {"promise": 5, "risk": 5, "prerequisite": 4, "opportunity": 4, "decision": 3, "connection": 3, "neglected": 2}
 EFFORT = {"low": 0, "medium": 1, "high": 2, "unknown": 1}
+ESTIMATE = {
+    "connection": "low (estimate: one message)",
+    "neglected": "low (estimate: one task to write)",
+}  # of its next step
 TICKETS = 5000  # the JFM numbers a hashed record key is compared with
 
 
@@ -80,8 +84,14 @@ def _tickets(kind):
 def _ref(item):
     """What to look up: the ticket of a Jira record, else a plain word for what it is. A record holds no page link, and its
     own key is never shown."""
+    matched = ", matched by name" if item["source"].endswith("-name-match") else ""
+    if item.get("type") == "WORKS_AT":  # who says so and since when, so that a reader can judge it
+        name = next(
+            (n for lists in gw.G2_LIST.values() for n, labels in lists.items() if item["source"] in labels), None
+        )
+        return f"employer from the {name or 'source'} of {_seen(item).isoformat()}{matched}"
     if "type" in item:
-        return item["type"].replace("_", " ").lower() + " link"
+        return item["type"].replace("_", " ").lower() + " link" + matched
     if item["source"] == "jira:jfm" and item["kind"] in ("Task", "Project", "Goal"):
         return _tickets(item["kind"]).get(item["key"], item["kind"].lower())
     return item["kind"].lower()
@@ -91,9 +101,11 @@ def _evidence(*items):
     return [{"source": i["source"], "seen": _seen(i).isoformat(), "ref": _ref(i)} for i in items]
 
 
-def _signal(kind, ids, title, why, items, guess, ws, today, due=None, confirmed=True, next_step="", facts=()):
-    """`guess` is how much work this kind usually is. It only counts in the score: no record states an effort, so the signal
-    says unknown."""
+def _signal(
+    kind, ids, title, why, items, guess, ws, today, due=None, confirmed=True, next_step="", facts=(), timing=""
+):
+    """`guess` is how much work this kind usually is, for the score. The signal itself says an estimate of its next step, or
+    unknown when it only repeats a dated item: no record states an effort."""
     items = [i for i in items if i]
     key = kind + ":" + ",".join(sorted(ids))
     return {
@@ -104,7 +116,8 @@ def _signal(kind, ids, title, why, items, guess, ws, today, due=None, confirmed=
         "evidence": _evidence(*items) if all(_sourced(i) for i in items) else [],
         "facts": list(facts),  # what the signal rests on, as dates and words that do not change with a reload
         "due": due.isoformat() if due else None,
-        "effort": "unknown",
+        "timing": f"by {due.isoformat()}" if due else timing,
+        "effort": ESTIMATE.get(kind, "unknown"),
         "repeats": kind in ("promise", "risk"),  # an open dated item the daily picture already lists as a commitment
         "workspaces": sorted(ws),
         "confirmed": confirmed,
@@ -329,6 +342,7 @@ def detect(nodes, links, allowed, today):
                 today,
                 confirmed=m.get("basis") == "confirmed" and w.get("basis") == "confirmed",
                 next_step=f"Think about writing to {_name(person)}",
+                timing=f"no deadline; last met {day.isoformat()}",
                 facts=[f"met {day.isoformat()}", co["source"], w["source"], pid, m["source"], m["dst"]],
             )
         )
@@ -344,7 +358,13 @@ def hints(fn, nodes, links, allowed, today):
     except Exception:  # analytics must never stop the briefing
         return []
     scope = _scope(allowed)
-    return [s for s in (found if isinstance(found, list) else []) if _fit(s, scope)]
+    return [_filled(s) for s in (found if isinstance(found, list) else []) if _fit(s, scope)]
+
+
+def _filled(s):
+    """A kept hint with what every signal says: its timing, and its effort marked as the estimate it is."""
+    effort = s["effort"] if s["effort"] == "unknown" else f"{s['effort']} (estimate)"
+    return {**s, "timing": s.get("timing") or (f"by {s['due']}" if s.get("due") else "no deadline"), "effort": effort}
 
 
 def _fit(s, scope):
@@ -435,7 +455,7 @@ def text(shown, degraded=()):
     """The lines for the briefing. A quiet day is empty; a day with sources down says so, so it is not read as quiet."""
     lines = [
         f"{i}. {s['title']} ({'confirmed' if s['confirmed'] else 'inferred'}): {s['why_now']}. "
-        f"{'By ' + s['due'] + '. ' if s['due'] else ''}Effort {s['effort']}. Next: {s['next']}. "
+        f"{'By ' + s['due'] + '. ' if s['due'] else 'Timing: ' + s['timing'] + '. ' if s.get('timing') else ''}Effort {s['effort']}. Next: {s['next']}. "
         "Sources: " + "; ".join(f"{e['source']} ({e['seen']})" for e in s["evidence"])
         for i, s in enumerate(shown, 1)
     ]
@@ -496,7 +516,7 @@ def for_caller(run, dismissed, client_id, today, access=mcp_access.load):
         if gone is None:
             return {"status": "unknown", "source": "Honcho memory (dismissed signals)"}
         shown = pick([s for s in found if code(s) not in gone], today)
-        fields = ("title", "why_now", "evidence", "due", "effort", "confirmed", "next")
+        fields = ("title", "why_now", "evidence", "due", "timing", "effort", "confirmed", "next")
         items = [{"code": code(s), **{f: s[f] for f in fields}} for s in shown]
         return {"status": "ok", "source": "AuraDB workspace graph", "items": items, "dismiss": HOW}
     return {"status": "not_allowed", "source": "AuraDB workspace graph"}

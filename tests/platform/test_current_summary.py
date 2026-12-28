@@ -1,9 +1,11 @@
 """A current summary of one person, company or project: true now, changed lately, unknown, each with source and day."""
 
+import time
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from unittest import mock
 
-from lifeos.platform import synthesis
+from lifeos.platform import jim_context, synthesis
 from lifeos.platform.gate import mcp_access
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph import graph_life_key
@@ -378,6 +380,149 @@ class CurrentSummary(unittest.TestCase):
         out = self.ask("Catch me up on Pat")
         self.assertEqual(out["status"], "AMBIGUOUS")
         self.assertEqual(sorted(c["person"] for c in out["candidates"]), ["Pat Other", "Pat Sample"])
+
+    def test_a_title_long_dash_ends_the_project_name_like_a_spaced_hyphen(self):
+        def row(summary):
+            return {
+                "key": "JFM-14",
+                "summary": summary,
+                "status": "To Do",
+                "status_changed": "2026-12-02T10:00:00.000-0600",
+            }
+
+        for title in (
+            "Kite gap \u2014 work out what the kite club lacks and write it up",
+            "Kite gap\u2014work out what the kite club lacks and write it up",
+            "Kite gap \u2013 work out what the kite club lacks and write it up",
+            "Kite gap - work out what the kite club lacks and write it up",
+            "Kite gap; work out what the kite club lacks and write it up",
+        ):
+            out = self.ask("Catch me up on the kite gap", jira_open=lambda _limit, t=title: [row(t)])
+            self.assertEqual(out["summary"]["subject"], "kite gap", title)
+
+    def test_a_hyphen_inside_a_word_stays_part_of_the_name(self):
+        row = {"key": "JFM-15", "summary": "Follow-up kite photos \u2014 send them to the club", "status": "To Do"}
+        out = self.ask("What changed on the follow-up kite photos?", jira_open=lambda _limit: [row])
+        self.assertEqual(out["summary"]["subject"], "follow up kite photos")
+        row = {"key": "JFM-16", "summary": "Kite plan 2026\u20132027\u2014where to fly", "status": "To Do"}
+        out = self.ask("What changed on the kite plan 2026-2027?", jira_open=lambda _limit: [row])
+        self.assertEqual(out["summary"]["subject"], "kite plan 2026 2027")  # a span of years stays whole
+
+    def test_a_person_shows_the_last_contact_day_even_when_the_relationship_stays_out(self):
+        for words in ("former colleague", "works at Bytalos"):
+            pack = {
+                "people": {
+                    "status": "ok",
+                    "fetched_ct": "Dec 25 2026, 12:00 PM CT",
+                    "people": [{"name": "Pat Sample", "relationship": words, "last_contact": "2026-12-21"}],
+                }
+            }
+            said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda p=pack: p)["summary"]
+            self.assertIn(
+                {"fact": "last contact: 2026-12-21", "source": "people: people table", "date": "2026-12-21"},
+                said["now"],
+            )
+            self.assertEqual(words == "former colleague", words in repr(said))
+            self.assertNotIn("last contact", repr(said["changed"]))
+
+    def test_no_last_contact_line_without_a_day_or_the_people_right(self):
+        pack = {
+            "people": {
+                "status": "ok",
+                "fetched_ct": "Dec 25 2026, 12:00 PM CT",
+                "people": [{"name": "Pat Sample", "relationship": "friend", "last_contact": "soon"}],
+            }
+        }
+        said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda: pack)["summary"]
+        self.assertNotIn("last contact", repr(said))
+        pack["people"]["people"][0]["last_contact"] = "2026-12-21"
+        denied = self.ask("What should I know before talking to Pat Sample?", client="nobody", jim_context=lambda: pack)
+        self.assertNotIn("2026-12-21", repr(denied))
+        pack["people"]["people"][0]["relationship"] = "client contact at TGP"
+        said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda: pack)
+        self.assertNotIn("2026-12-21", repr(said))
+
+
+PAGE = "Name | Also appears as | Relationship | Said\nPat Sample | Patty Sample | former colleague | Dec 16 2026\n"
+
+
+def people_state(page_wait=0.0, table_wait=0.0):
+    """Made-up people table rows (no addresses): Pat Sample is met far less than eleven others, partly under another name."""
+    day = date(2026, 12, 20)
+    busy = [("calendar", "", f"Kim Busy{n}", day - timedelta(days=d), 1) for n in range(11) for d in range(6)]
+    pat = [
+        ("granola", "", "Patty Sample", day - timedelta(days=9), 1),
+        ("calendar", "", "Pat Sample", day - timedelta(days=3), 1),
+        ("gmail", "", "Pat Sample", day, 1),
+    ]
+
+    def table(_since):
+        time.sleep(table_wait)
+        return {"contacts": busy + pat + [("gmail", "", "Lee Writer", day, 3)], "others": [], "fresh": {}}
+
+    def fetch(_page):
+        time.sleep(page_wait)
+        return {"text": PAGE}
+
+    def never(*_a):
+        raise AssertionError("the one-person read reads nothing else")
+
+    return {"people_table": table, "fetch": fetch, "ids": lambda _n: "key-page", "people": never, "todoist": never}
+
+
+class OnePerson(unittest.TestCase):
+    setUp = CurrentSummary.setUp  # the same made-up graph and grants as the summaries above
+
+    def test_a_slow_other_part_of_the_pack_does_not_lose_the_last_contact_day(self):
+        def slow_pack():
+            time.sleep(9)  # the rest of the pack (goals, Jira, Todoist, Followup) is slow today
+            return {}
+
+        one = lambda name: jim_context.person(name, people_state())  # noqa: E731
+        began = time.monotonic()
+        said = CurrentSummary.ask(
+            self, "What should I know before talking to Pat Sample?", jim_context=slow_pack, jim_person=one
+        )
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertIn(
+            {"fact": "last contact: 2026-12-20", "source": "people: people table", "date": "2026-12-20"},
+            said["summary"]["now"],
+        )
+        self.assertIn("relationship: former colleague", repr(said["summary"]["now"]))
+
+    def test_one_person_is_found_past_the_top_ten_under_another_name_and_a_mail_only_writer_is_no_person(self):
+        got = jim_context.person("Pat Sample", people_state())
+        self.assertEqual((got["status"], got["key_people_page"]), ("ok", "ok"))
+        self.assertEqual(
+            [(p["name"], p["last_contact"], p["relationship"]) for p in got["people"]],
+            [("Pat Sample", "2026-12-20", "former colleague")],
+        )
+        self.assertEqual(sorted(got["seconds"]), ["key_people_page", "store"])
+        self.assertEqual(jim_context.person("Lee Writer", people_state())["people"], [])
+
+    def test_a_late_key_people_page_is_named_and_then_no_last_contact_is_shown(self):
+        with mock.patch.object(jim_context, "KEY_PEOPLE_WAIT", 0.2):
+            began = time.monotonic()
+            got = jim_context.person("Pat Sample", people_state(page_wait=2))
+            self.assertLess(time.monotonic() - began, 1.5)
+            self.assertEqual((got["key_people_page"], got["people"][0]["relationship"]), ("late", "unknown"))
+            said = CurrentSummary.ask(
+                self, "What should I know before talking to Pat Sample?", jim_person=lambda _n: got
+            )
+        self.assertNotIn("last contact", repr(said["summary"]))
+
+    def test_a_person_with_a_client_or_work_side_address_is_left_out_though_not_on_the_key_people_page(self):
+        day, state = date(2026, 12, 20), people_state()
+        at = lambda user, domain: user + chr(64) + domain  # noqa: E731 - built here, so no address stands in this file
+        rows = [
+            ("calendar", at("robin", "tgpsample.invalid"), "Robin Client", day, 1),
+            ("granola", at("sam", "bytalos.invalid"), "Sam Work", day, 1),
+            ("calendar", at("dana", "sample.invalid"), "Dana Friend", day, 1),
+        ]
+        state["people_table"] = lambda _since: {"contacts": rows, "others": [], "fresh": {}}
+        for name in ("Robin Client", "Sam Work"):
+            self.assertEqual(jim_context.person(name, state)["people"], [])
+        self.assertEqual(jim_context.person("Dana Friend", state)["people"][0]["last_contact"], "2026-12-20")
 
 
 if __name__ == "__main__":

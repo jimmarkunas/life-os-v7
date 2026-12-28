@@ -181,9 +181,36 @@ class JiraOwed(unittest.TestCase):
         self.assertEqual(
             got["owed_by_jim"]["items"], [{"key": "LIFE-1", "text": "Renew the sample permit", "due": "2026-12-30"}]
         )
+        self.assertEqual(
+            (got["left_out"], got["truncated"]), (2, False)
+        )  # a count, and only of what the rules hold back
+        tasks = [{"id": r["key"], "content": r["summary"], "labels": ["owed-to-jim"]} for r in self.ROWS[1:4]]
+        got = jim_context._todoist(
+            {"todoist": lambda: {"tasks": [*tasks, {"content": "TGP, no label"}]}},
+            datetime(2026, 12, 15, tzinfo=timezone.utc),
+        )
+        self.assertEqual(([i["text"] for i in got["owed_to_jim"]["items"]], got["left_out"]), (["No date here"], 2))
 
-    def test_only_the_personal_projects_are_asked_for(self):
-        self.assertTrue(jira_ticket.OWED_JQL.startswith("project in (LIFE, JFM) AND "))
+    def test_a_ticket_nobody_holds_is_his_in_jfm_only_and_no_other_project_is_asked_for(self):
+        self.assertIn("(project = LIFE AND assignee = currentUser()) OR (project = JFM AND (", jira_ticket.OWED_JQL)
+        self.assertEqual((jira_ticket.OWED_JQL.count("project"), jira_ticket.OWED_JQL.count("is EMPTY")), (2, 1))
+
+    def test_fifteen_are_shown_most_overdue_first_and_a_longer_list_says_so(self):
+        now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+        days = [f"2026-12-{n:02}" for n in range(1, 17)]
+        for count, cut in ((15, False), (16, True)):
+            due = days[:count]
+            jira = [{"key": f"JFM-{d[-2:]}", "summary": "Sample", "due": d} for d in reversed(due)]
+            tasks = [
+                {"id": d, "content": "Sample", "labels": ["owed-by-jim"], "due": {"date": d}} for d in reversed(due)
+            ]
+            tasks.insert(0, {"id": "x", "content": "Sample", "labels": ["owed-to-jim"], "due": None})
+            for got in (
+                jim_context._jira_owed({"jira_owed": lambda n, rows=jira: rows}, now),
+                jim_context._todoist({"todoist": lambda rows=tasks: {"tasks": rows}}, now),
+            ):
+                self.assertEqual([i["due"] for i in got["owed_by_jim"]["items"]], days[:15])
+                self.assertEqual((got["owed_by_jim"]["count"], got["truncated"]), (count, cut))
 
     def test_the_section_is_there_only_while_the_switch_is_on(self):
         asked = []

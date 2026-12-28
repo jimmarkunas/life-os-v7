@@ -367,7 +367,7 @@ class Proactive(unittest.TestCase):
         ]
         seen = []
         kept = gp.hints(lambda *a: seen.append(a) or [good, *bad], n, k, ("Personal",), TODAY)
-        self.assertEqual(kept, [good])
+        self.assertEqual(kept, [{**good, "timing": "no deadline", "effort": "low (estimate)"}])  # as every signal has
         self.assertEqual(seen, [(n, k, ("Personal",), TODAY)])  # the one call
         shown, _, text = gp.brief(kept, {}, TODAY)  # and it can be briefed as it is
         self.assertIn("A pattern (inferred)", text)
@@ -411,7 +411,19 @@ class DailyPicture(unittest.TestCase):
         self.assertEqual((got["status"], len(said)), ("ok", 3))
         self.assertIn("No open task moves", said[0])
         self.assertIn("You met Bob Example", said[1])
-        self.assertTrue(all(s["evidence"] and s["effort"] == "unknown" for s in got["items"]))
+        self.assertTrue(all(s["evidence"] for s in got["items"]))
+        self.assertEqual(
+            [(s["effort"], s["timing"]) for s in got["items"]],
+            [
+                ("low (estimate: one task to write)", "by 2026-12-31"),
+                ("low (estimate: one message)", "no deadline; last met " + d(-20)),
+                ("unknown", "by " + got["items"][2]["due"]),
+            ],
+        )
+
+    def test_what_a_signal_says_about_itself_does_not_change_its_dismissal_code(self):
+        [met] = [s for s in found().values() if s["kind"] == "connection"]
+        self.assertEqual(gp.code(met), "sig-ljkkmgekkg")  # as it was before timing, estimate and employer source
 
     def test_three_new_ones_leave_no_place_and_nothing_at_all_is_an_answer(self):
         new = [{**s, "key": f"n{i}"} for i in range(3) for s in found().values() if s["kind"] == "connection"]
@@ -426,7 +438,13 @@ class DailyPicture(unittest.TestCase):
             (ticket, "JFM-12"),
             ({**ticket, "key": key("not a ticket")}, "goal"),
             ({**ticket, "source": "notion:vision-master"}, "goal"),
-            (link("WORKS_AT", ticket, ticket), "works at link"),
+            (link("ATTENDED", ticket, ticket), "attended link"),
+            (link("ATTENDED", ticket, ticket, source="calendar:people2-name-match"), "attended link, matched by name"),
+            (link("WORKS_AT", ticket, ticket, source="drive:people2"), "employer from the LinkedIn export of " + d(-3)),
+            (
+                link("WORKS_AT", ticket, ticket, source="contacts:people2-name-match"),
+                f"employer from the contacts of {d(-3)}, matched by name",
+            ),
         ):
             self.assertEqual(gp._evidence(record)[0]["ref"], said)
 
