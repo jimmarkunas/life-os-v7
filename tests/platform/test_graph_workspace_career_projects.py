@@ -84,7 +84,7 @@ class CareerReader(unittest.TestCase):
         )
         by_kind = {kind: next(row for row in made if row["kind"] == kind) for kind in {r["kind"] for r in made}}
         self.assertEqual(by_kind["Experience"]["name"], "Made-up experience")
-        self.assertEqual(by_kind["Evidence"]["name"], "Made-up evidence")
+        self.assertEqual(by_kind["Evidence"]["name"], "Made-up employer")
         self.assertEqual(by_kind["Outcome"]["name"], "Made-up outcome")
         pairs = {(edge["type"], gw.kind_of(edge["src"]), gw.kind_of(edge["dst"])) for edge in links}
         self.assertTrue(
@@ -127,17 +127,13 @@ class CareerReader(unittest.TestCase):
                 self.assertEqual([row["reason"] for row in rejected], [code])
 
     def test_notion_addresses_do_not_turn_an_ordinary_source_link_into_a_secret(self):
-        row = career_row(
-            **{
-                "Source links": {
-                    "rich_text": [{"plain_text": "Made-up evidence", "href": "https://notion.so/" + "a" * 48}]
-                }
-            }
-        )
-        row["url"] = "https://www.notion.so/" + "b" * 48
+        notion_address = "https://www.notion.so/Made-up-evidence-title-1234567890abcdef1234567890abcdef"
+        row = career_row(**{"Source links": {"rich_text": [{"plain_text": notion_address, "href": notion_address}]}})
+        row["url"] = notion_address
         made, _, rejected = career.records([row], TODAY)
         self.assertEqual(rejected, [])
-        self.assertIn("Made-up evidence", {record.get("name") for record in made})
+        evidence = next(record for record in made if record["kind"] == "Evidence")
+        self.assertEqual(evidence["name"], "Made-up employer")
 
     def test_notion_line_breaks_fold_and_rich_text_parts_join_without_added_space(self):
         row = career_row(
@@ -152,6 +148,18 @@ class CareerReader(unittest.TestCase):
         self.assertEqual({r["name"] for r in made if r["kind"] == "Company"}, {"Northstar"})
         self.assertEqual({r["name"] for r in made if r["kind"] == "Experience"}, {"Made-up experience with lines"})
         self.assertEqual({r["name"] for r in made if r["kind"] == "Skill"}, {"TypeScript"})
+
+    def test_newline_lists_split_before_folding_and_dash_only_parts_are_skipped(self):
+        row = career_row(
+            **{
+                "Industry": rich("Alpha\nBeta\n—"),
+                "Systems and tools": rich("Gamma\nDelta\n-"),
+            }
+        )
+        made, _, rejected = career.records([row], TODAY)
+        self.assertEqual(rejected, [])
+        self.assertEqual({r["name"] for r in made if r["kind"] == "Industry"}, {"Alpha", "Beta"})
+        self.assertEqual({r["name"] for r in made if r["kind"] == "Skill"}, {"Gamma", "Delta"})
 
     def test_incomplete_notion_row_stops_the_career_source(self):
         row = career_row()
@@ -225,6 +233,7 @@ class ProjectReader(unittest.TestCase):
         self.assertEqual([row["reason"] for row in rejected], ["TGP_LEFT_OUT"])
 
     def test_jira_self_and_icon_addresses_are_skipped_but_issue_text_is_kept(self):
+        notion_address = "https://www.notion.so/Made-up-linked-issue-1234567890abcdef1234567890abcdef"
         relation = {
             "type": {"name": "Relates", "outward": "relates to", "inward": "relates to"},
             "outwardIssue": {
@@ -237,12 +246,31 @@ class ProjectReader(unittest.TestCase):
         parent_task["fields"]["parent"]["self"] = "https://jira.example/rest/api/3/issue/" + "d" * 48
         jira = Jira([epic("JFM-101", "Made-up epic", links=[relation])], [parent_task])
         epic_row = jira.epics[0]
+        epic_row["fields"]["description"] = "See " + notion_address
+        parent_task["fields"]["description"] = (
+            "Drive source: https://drive.google.com/file/d/1234567890abcdef1234567890abcdef/view"
+        )
         epic_row["self"] = "https://jira.example/rest/api/3/issue/" + "e" * 48
         epic_row["fields"]["issuetype"] = {"iconUrl": "https://jira.example/images/" + "f" * 48}
         rows, _, rejected = projects.records(jira, TODAY)
         self.assertEqual(rejected, [])
         self.assertTrue(any(r["kind"] == "Project" for r in rows))
         self.assertTrue(any(r["kind"] == "Task" for r in rows))
+
+    def test_both_link_kinds_in_jira_descriptions_keep_other_issue_text(self):
+        notion_address = "https://www.notion.so/Made-up-epic-1234567890abcdef1234567890abcdef"
+        rows, _, rejected = projects.records(Jira([epic("JFM-301", "Made-up title")], []), TODAY)
+        self.assertEqual(rejected, [])
+        self.assertTrue(any(r["kind"] == "Project" for r in rows))
+        # Search results use the Jira API issue shape: links are part of fields.description.
+        row = epic("JFM-302", "Another made-up title")
+        row["fields"]["description"] = (
+            "Notion " + notion_address + " and Drive "
+            "https://drive.google.com/file/d/1234567890abcdef1234567890abcdef/view"
+        )
+        rows, _, rejected = projects.records(Jira([row], []), TODAY)
+        self.assertEqual(rejected, [])
+        self.assertTrue(any(r["kind"] == "Project" for r in rows))
 
     def test_epic_without_readable_status_stops_the_jira_source(self):
         no_status = epic("JFM-101", "Made-up epic")

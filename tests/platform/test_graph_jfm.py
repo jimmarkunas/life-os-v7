@@ -113,9 +113,14 @@ class Jfm(unittest.TestCase):
 
     def test_workspace_mode_keeps_existing_jfm_rows_with_parent_and_icon_addresses(self):
         clean_epic = epic(6, labels=())
+        notion_address = "https://www.notion.so/Made-up-project-title-1234567890abcdef1234567890abcdef"
+        clean_epic["fields"]["description"] = "Background " + notion_address + " retained"
         clean_epic["fields"]["issuetype"] = {"iconUrl": "https://jira.example/type/" + "a" * 48}
         clean_epic["self"] = "https://jira.example/issue/" + "b" * 48
         child = task(7, 6)
+        child["fields"]["description"] = (
+            "Reference https://drive.google.com/file/d/1234567890abcdef1234567890abcdef/view remains"
+        )
         child["fields"]["parent"]["self"] = "https://jira.example/issue/" + "c" * 48
         excluded = {}
         nodes, edges = jfm.jfm_records(fake_jira([clean_epic], [child]), TODAY, excluded, workspace_g2=True)

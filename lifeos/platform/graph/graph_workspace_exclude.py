@@ -158,7 +158,17 @@ def jira_without_link_addresses(value):
         }
     if isinstance(value, list):
         return [jira_without_link_addresses(item) for item in value]
+    if isinstance(value, str):
+        return address_words(value)
     return value
+
+
+_ADDRESS = re.compile(r"(?i)(?:https?://|www\.)[^\s<>\"']+|(?<![\w@])(?:[a-z0-9-]+\.)+[a-z]{2,}/[^\s<>\"']+")
+
+
+def address_words(text):
+    """Replace each address with its words so G2 screens URL text without treating its joined form as a secret."""
+    return _ADDRESS.sub(lambda match: " ".join(word for word in re.split(r"[^A-Za-z]+", match.group(0)) if word), text)
 
 
 # A person's or company's name that is really contact data: an email address, a phone number or a street address.

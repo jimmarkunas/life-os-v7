@@ -26,20 +26,28 @@ _COLUMNS = frozenset(
 )
 
 
-def _plain(value):
+def _raw(value):
     if isinstance(value, str):
-        return " ".join(value.split())
+        return value
     if not isinstance(value, dict):
         return ""
     chunks = value.get("title") or value.get("rich_text") or []
     if isinstance(chunks, list):
-        text = "".join(str(chunk.get("plain_text") or "") for chunk in chunks if isinstance(chunk, dict))
-        return " ".join(text.split())
+        return "".join(str(chunk.get("plain_text") or "") for chunk in chunks if isinstance(chunk, dict))
     return ""
 
 
+def _plain(value):
+    return " ".join(_raw(value).split())
+
+
 def _parts(value):
-    return [" ".join(piece.split()) for piece in _SPLIT.split(value or "") if piece.strip()]
+    parts = []
+    for raw in _SPLIT.split(value or ""):
+        piece = " ".join(raw.split())
+        if piece and piece.strip("-–—− "):
+            parts.append(piece)
+    return parts
 
 
 def _choice(value):
@@ -96,8 +104,8 @@ def records(raw_rows, today):
 
         employer = _plain(props.get("Employer or client"))[: gi.TEXT_LIMIT]
         role_title = _plain(props.get("Role and level"))[: gi.TEXT_LIMIT]
-        industry = _plain(props.get("Industry"))
-        systems = _plain(props.get("Systems and tools"))
+        industry = _raw(props.get("Industry"))
+        systems = _raw(props.get("Systems and tools"))
         program = _plain(props.get("Programs delivered"))
         outcome = _plain(props.get("Outcomes"))
         evidence = _plain(props.get("Source links"))
@@ -154,8 +162,6 @@ def records(raw_rows, today):
         skill_nodes = []
         if systems and role:
             for value in _parts(systems):
-                if not value.strip("-–—− "):
-                    continue
                 node = {
                     "kind": "Skill",
                     "ws": "Personal",
@@ -192,7 +198,7 @@ def records(raw_rows, today):
                     "key": id_key("evidence", row_id),
                     "source": SOURCE,
                     "source_version": today,
-                    "name": evidence[: gi.TEXT_LIMIT],
+                    "name": employer[: gi.TEXT_LIMIT],
                 }
                 nodes[gw.record_id(proof)] = proof
                 for start in (experience,):

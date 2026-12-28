@@ -107,9 +107,9 @@ def _words(value):
         return [word for item in value for word in _words(item)]
     if not isinstance(value, dict):
         return []
-    found = [value[n] for n in ("plain_text", "name", "string") if isinstance(value.get(n), str)]
+    found = [exclude.address_words(value[n]) for n in ("plain_text", "name", "string") if isinstance(value.get(n), str)]
     linked = [value[n] for n in ("url", "href", "email") if isinstance(value.get(n), str)]
-    found += [" ".join(word for word in re.split(r"[^A-Za-z]+", text) if word) for text in linked]
+    found += [exclude.address_words(text) for text in linked]
     found += [str(name) for name, item in value.items() if isinstance(item, dict) and "type" in item]
     return found + [word for item in value.values() if isinstance(item, (dict, list)) for word in _words(item)]
 
