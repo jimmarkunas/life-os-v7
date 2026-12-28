@@ -2116,6 +2116,9 @@ _ASKING = frozenset(
 )
 
 
+OPEN_PROJECTS = 50  # JFM projects not yet done that one summary reads
+
+
 def _project_words(text):
     return {w for w in graph_life_key.norm(text).split() if len(w) > 2 and w not in _ASKING}
 
@@ -2133,13 +2136,19 @@ def _project(question, args, state, deadline):
     for node_id in nodes:
         if node_id.startswith("Project:") and f" {graph_life_key.norm(node_id[8:].replace('-', ' '))} " in said:
             return node_id, None, []
-    read = state.get("jim_context")
-    if read is None or not _canonical_allowed(args, state, "jim_context"):
+    read, opened = state.get("jim_context"), state.get("jira_open")
+    if (read is None and not callable(opened)) or not _canonical_allowed(args, state, "jim_context"):
         return None, None, []
-    pack = memory_router._finish(memory_router._start(lambda _q: read(), question), deadline)
-    if not isinstance(pack, dict):
-        return None, None, []
-    projects = pack.get("projects") or {}
+    projects = None
+    if callable(opened):  # every JFM project not yet done, To Do too; the pack holds only those In Progress
+        rows = memory_router._finish(memory_router._start(lambda _q: opened(OPEN_PROJECTS), question), deadline)
+        if isinstance(rows, list):
+            projects = {"projects": rows, "fetched_ct": ct_stamp.stamp()}
+    if projects is None:
+        pack = memory_router._finish(memory_router._start(lambda _q: read(), question), deadline) if read else None
+        if not isinstance(pack, dict):
+            return None, None, []
+        projects = pack.get("projects") or {}
     asked, scored = _project_words(question), []
     for row in projects.get("projects") or []:
         head = graph_life_key.norm(re.split(r"[(:]| - ", str(row.get("summary") or ""))[0])
@@ -2158,6 +2167,52 @@ def _project(question, args, state, deadline):
     return f"Project:{top[0]['name']}", top[0], []
 
 
+NAMESAKES = 10  # people named when a first name fits several
+
+
+def _first_named(question, state, args=None):
+    """-> (the first name, [(node id, full name, company or "")]) for the first one-word capitalized name of `question`
+    that people in the graph carry as their first name; (None, []) when none does or the graph cannot be read."""
+    try:
+        nodes, edges, _ = _serve(state)
+    except Exception:  # noqa: BLE001  unreadable: nobody is offered
+        return None, []
+    for word in _capitalized(question) if " " in question.strip() else [question.strip()]:
+        if " " in word or word.casefold() in OWNER:
+            continue
+        ids = sorted(
+            i
+            for i, n in nodes.items()
+            if n.get("kind") == "Person" and str(n.get("name") or "").split(" ", 1)[0].casefold() == word.casefold()
+        )
+        if ids:
+            named = {i: nodes[i]["name"] for i in ids}
+            if len(ids) > 1 and args is not None:  # what memory no longer states is left out of the candidates
+                nodes, edges, _why = _memory_verified(state, args, nodes, edges, word, ended=True)
+            return word, [(i, named[i], _candidate(i, nodes, edges).get("company", "")) for i in ids]
+    return None, []
+
+
+def _newest_meetings(facts):
+    """The meetings of a summary, from the graph and the meeting notes together: each title once, at its newest day, and
+    the newest MEETINGS_MAX of them, the first as the last meeting."""
+    seen, rest = {}, []
+    for f in facts:
+        if f.get("slot") != "meetings":
+            rest.append(f)
+            continue
+        title = f["value"] if f["subject"] == "last meeting" else f["subject"].split(": ", 1)[-1]
+        if title not in seen or str(f.get("revised") or "") > str(seen[title].get("revised") or ""):
+            seen[title] = f
+    newest = sorted(seen.items(), key=lambda kv: str(kv[1].get("revised") or ""), reverse=True)[
+        : synthesis.MEETINGS_MAX
+    ]
+    for n, (title, f) in enumerate(newest):
+        subject, value = ("last meeting", title) if n == 0 else (f"earlier meeting: {title}", "yes")
+        rest.append({**f, "subject": subject, "value": value, "quiet": True, "link": False})
+    return rest
+
+
 def _summary(question, args, state, now):
     """The current summary of the one person, company or project the question names, or None when it names none (the
     question is then answered as before). The same sources, grants and time budget as any other question."""
@@ -2172,6 +2227,22 @@ def _summary(question, args, state, now):
         if guess is memory_router._LATE:
             return None
         found, ambiguous = guess
+        if (ambiguous == ONE_NAMESAKE or isinstance(ambiguous, list)) and reads:  # a first name alone
+            first, people = _first_named(question, state, args)
+            if len(people) > 1:
+                return {
+                    "status": "AMBIGUOUS",
+                    "candidates": [{"person": n, **({"company": co} if co else {})} for _, n, co in people[:NAMESAKES]],
+                    "why": f"{len(people)} people are called {first}: name the one you mean",
+                    "facts": [],
+                    "conflicts": [],
+                    "used": [],
+                    "skipped": {},
+                    "skill": _skill("current-understanding"),
+                    "plan": [],
+                    "fetched_at": ct_stamp.stamp(now),
+                }
+            found, ambiguous = ({"entity": f"Person:{people[0][1]}"}, False) if people else (found, ambiguous)
         if ambiguous or (found and found.get("ticket")):
             return None
         target = found["entity"] if found else None
@@ -2220,7 +2291,40 @@ def _summary(question, args, state, now):
             _iso(ct_stamp.stamp(now))[:10],
             _minutes((now if now is not None else datetime.now(ct_stamp.CENTRAL)).astimezone(ct_stamp.CENTRAL)),
         )
+        # a loader that finds no date in its source writes the day it ran: on a link that day is no day of a change
+        loaded = _iso(provenance.get("published_at"))
+        for f in facts:
+            if f.get("link") and loaded and f["revised"] >= loaded:
+                f["undated"] = True
         return {"facts": facts, "freshness": "fresh", "provenance": provenance}
+
+    def meetings(_question):
+        """The newest meetings in the meeting notes that name the subject, under the caller's own granola_search right."""
+        read = state.get("granola_naming")
+        if not callable(read):
+            return None
+        first = name.split(" ", 1)[0] if kind == "Person" else None
+        if first and len(_first_named(first, state)[1]) != 1:
+            first = None  # a first name others carry too says nothing of who was met
+        rows = read(name, first)
+        day = _iso(ct_stamp.stamp(now))
+        facts = [
+            {
+                "subject": f"meeting: {r['title']}",
+                "value": "yes",
+                "revised": r["start"][:10],
+                "ref": "granola",
+                "quiet": True,
+                "slot": "meetings",
+            }
+            for r in rows
+            if isinstance(r, dict) and r.get("title") and str(r.get("start") or "")[:10] <= day
+        ]
+        return {
+            "facts": facts,
+            "freshness": "fresh",
+            "provenance": {"source": "granola", "fetched_at": ct_stamp.stamp(now)},
+        }
 
     def honcho(_question):
         items, _why = _memory_items(state, args, name)  # the one read the link check already made
@@ -2320,11 +2424,13 @@ def _summary(question, args, state, now):
             return all(_drive_allowed(args, state, account, tool) for tool in ("drive_search", "drive_read"))
         if source in ("jira", "people"):
             return _canonical_allowed(args, state, "jim_context")
+        if source == "meetings":
+            return _canonical_allowed(args, state, "granola_search")
         if not _canonical_allowed(args, state, SOURCE_TOOL[source]):
             return False
         return source != "graph" or not _graph_reads_canonical(args, state) or _canonical_routes_allowed(args, state)
 
-    providers = {"graph": graph, "honcho": honcho, "drive": drive, "jira": jira, "people": people}
+    providers = {"graph": graph, "honcho": honcho, "drive": drive, "jira": jira, "people": people, "meetings": meetings}
     _memory_items(state, args, name)  # the one read, made before the providers run side by side, so they share it
     order = [
         s
@@ -2332,13 +2438,14 @@ def _summary(question, args, state, now):
         if (s != "jira" or row)
         and (s != "graph" or not row)
         and (s != "people" or (kind == "Person" and callable(state.get("jim_context"))))
+        and (s != "meetings" or kind in ("Person", "Company"))
     ]
     left = max(0.0, min(memory_router.BUDGET, deadline - TAIL_SECONDS - time.monotonic()))
     out = memory_router.reason(question, providers, authorized, sources=order, budget=left)
     if shared:
         return None
     today = ct_stamp.stamp(now)
-    said = synthesis.summary(out["facts"], kind, _iso(today))
+    said = synthesis.summary(_newest_meetings(out["facts"]), kind, _iso(today))
     skipped = {s: why for s, why in out["skipped"].items() if why != "incomplete"}  # an empty answer is not an outage
     if shared_down:
         skipped["memory_links"] = shared_down[0]
@@ -2353,6 +2460,17 @@ def _summary(question, args, state, now):
         if said["now"] or said["notes"]
         else "UNKNOWN"
     )
+    unread = skipped.get("meetings")
+    if unread:  # never silent: the answer says that meetings were not read, and why
+        said["meetings_unread"] = (
+            "meetings could not be read: this caller has no granola_search right"
+            if unread == "denied"
+            else "meetings could not be read: the meeting notes reader is not set up on this server"
+            if not callable(state.get("granola_naming"))
+            else "meetings could not be read: the meeting notes did not answer in time"
+            if unread == "timeout"
+            else "meetings could not be read: the meeting notes did not answer"
+        )
     return {
         "status": status,
         "summary": {"subject": name, "kind": kind.lower(), **said},
@@ -2869,6 +2987,7 @@ def _canonical_allowed(args, state, tool="jira_ticket"):
             "memory_recall": ("honcho", "honcho"),
             "agent_status": ("orchestrator", "buzz"),
             "jim_context": ("jim-context", "buzz"),
+            "granola_search": ("granola-read", "buzz"),  # as granola_read.route asks the gate
         }.get(tool, ("buzz", "buzz"))
         out = mcp_access.call(access, client, "personal", tool, "read", account, service, lambda: True, lambda _r: None)
         return bool(out.executed)
@@ -3042,6 +3161,7 @@ def wire(environ, state):
     jira_ticket.wire(environ, jira)
     state["jira_read"] = jira.get("read")
     state["jira_text"] = jira.get("search_text")
+    state["jira_open"] = jira.get("search_open")  # every JFM project not yet done, for a project's summary
     inbox = {}
     inbox_send.wire(environ, inbox)
     state["inbox_client"] = inbox.get("client")

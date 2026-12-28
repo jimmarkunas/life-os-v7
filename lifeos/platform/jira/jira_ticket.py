@@ -34,6 +34,8 @@ WORK_FIELDS = "summary,status,priority,duedate,updated,statuscategorychangedate"
 OWED_PROJECTS = ("LIFE", "JFM")  # Personal only: a dated ticket of any other project is not read as owed
 OWED_JQL = f"project in ({', '.join(OWED_PROJECTS)}) AND assignee = currentUser() AND statusCategory != Done AND issuetype != Epic AND duedate is not EMPTY ORDER BY duedate ASC"
 ACTIVE_JQL = 'project = JFM AND status = "In Progress" ORDER BY priority DESC, updated DESC'
+# every JFM project not yet done, To Do too: a current summary names its status, whatever it is
+OPEN_JQL = "project = JFM AND statusCategory != Done ORDER BY updated DESC"
 WORK_DEFAULT, WORK_MAX, SUMMARY_MAX = 15, 25, 120
 OPS = {
     "jira_ticket": (
@@ -435,5 +437,6 @@ def wire(environ, state):
         state["search_text"] = text_searcher(base, email, token)
         state["list"] = lister(base, email, token)
         state["search_active"] = searcher(base, email, token, jql=ACTIVE_JQL)
+        state["search_open"] = searcher(base, email, token, jql=OPEN_JQL)
         state["search_owed"] = searcher(base, email, token, jql=OWED_JQL)
         state["check_get"] = ticket_check.getter(base, email, token)

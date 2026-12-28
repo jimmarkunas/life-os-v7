@@ -13,6 +13,7 @@ import re
 from lifeos.platform import memory_filter
 
 NOW_MAX, CHANGED_MAX, NOTES_MAX, MEETINGS_MAX = 10, 6, 5, 3
+UNDATED = "date not known"
 _MONEY = re.compile(memory_filter._MONEY, re.I)
 # Free text (notes, file names, meeting titles, record fields) passed no model filter on its way here, so words that only
 # suggest health or money are enough to leave a line out. A link between two named records is not free text.
@@ -48,7 +49,13 @@ def synthesize(facts, as_of):
         else:
             superseded.append(fact)
     claims = [
-        {"subject": s, "value": f["value"], "cite": f["cite"], "revised": f.get("revised") or ""}
+        {
+            "subject": s,
+            "value": f["value"],
+            "cite": f["cite"],
+            "revised": f.get("revised") or "",
+            "undated": bool(f.get("undated")),
+        }
         for s, f in sorted(best.items())
     ]
     return {"as_of": as_of, "claims": claims, "superseded": superseded, "unsupported": unsupported}
@@ -148,8 +155,8 @@ def graph_facts(start, nodes, edges, today=None, clock=None):
 
 def summary(facts, kind, as_of):
     """-> {"now", "changed", "notes", "unknown", "left_out"} of one subject. Each line carries its source and its day
-    ("unknown" when the source gives none). A change says what was true before, what is true now and when: a newer value
-    for the same subject, or someone who left a company. A memory note says what was true on its day, so notes are listed
+    ("date not known" when the source gives none, or only the day the data was loaded). A change says what was true
+    before, what is true now and when: a newer value for the same subject, or someone who left a company. A memory note says what was true on its day, so notes are listed
     apart and never as what is true now."""
     text = lambda f: f["subject"] if f["value"] == "yes" else f"{f['subject']}: {f['value']}"
     safe = []
@@ -164,7 +171,9 @@ def summary(facts, kind, as_of):
     def line(f, prefix=""):
         src = of[f["subject"]].get("source")
         cite = f["cite"] if src in (None, f["cite"]) else f"{src}: {f['cite']}"
-        return {"fact": prefix + text(f), "source": cite, "date": f.get("revised") or "unknown"}
+        # a day the source does not give (none, or only the day it was loaded) is never shown as the day of a fact
+        day = "" if f.get("undated") else f.get("revised")
+        return {"fact": prefix + text(f), "source": cite, "date": day or UNDATED}
 
     def change(subject, before, now, f):
         return {**line(f), "fact": f"{subject}: {before} -> {now}", "before": before, "now": now}
@@ -190,7 +199,7 @@ def summary(facts, kind, as_of):
         for c in claims
         if of[c["subject"]].get("gone")
     ]
-    changed.sort(key=lambda row: row["date"] if row["date"] != "unknown" else "", reverse=True)
+    changed.sort(key=lambda row: row["date"] if row["date"] != UNDATED else "", reverse=True)
     filled = {f.get("slot") or f["subject"] for f in safe if not f.get("note")}
     return {
         "now": now[:NOW_MAX],
