@@ -1,8 +1,12 @@
 import hashlib
 import unittest
-from datetime import date, timedelta
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 
-from lifeos.platform.graph import graph_proactive as gp, graph_workspace as gw
+from lifeos.platform import jim_context, memory_honcho
+from lifeos.platform.graph import graph_proactive as gp, graph_workspace as gw, graph_workspace_read as gwr
+from tests.platform import test_memory_honcho as memory
+from tools.graph_workspace import made_up_access
 
 TODAY = date(2026, 12, 27)
 
@@ -366,6 +370,68 @@ class Proactive(unittest.TestCase):
     def test_off_by_default(self):
         self.assertFalse(gp.enabled(None))
         self.assertTrue(gp.enabled("on"))
+
+
+class DailyPicture(unittest.TestCase):
+    """The `signals` part of jim_context, over made-up records, grants and memory."""
+
+    def setUp(self):
+        gwr._HELD.clear()
+        made = made_up_access(owner=("personal", "bytalos", "tgp"), partner=("bytalos",), nobody=())
+        made.grants += tuple(replace(g, tool="memory_recall") for g in made.grants if g.principal == "owner")
+        self.access, self.honcho, self.down = made, memory.FakeHoncho(), False
+
+    def run_(self, text, mode, **q):
+        if self.down:
+            raise OSError("private words")
+        if text == gwr.LOAD:
+            return [{"load": 1}]
+        self.assertEqual((q["ns"], "TGP" in q["ws"]), (gw.NS_REAL, False))
+        nodes, links = world()
+        rows = links if text == gwr.SIGNAL_LINKS else [{**n, "id": rid(n)} for n in nodes]
+        return [r for r in rows if r["ws"] in q["ws"] and not r.get("suppressed")]
+
+    def pack(self, client="owner"):
+        def signals(who, today):
+            codes = lambda: memory_honcho.live_codes(self.honcho, gp.DISMISSED)  # noqa: E731
+            return gp.for_caller(self.run_, codes, who, today, access=lambda: self.access)
+
+        now = datetime(TODAY.year, TODAY.month, TODAY.day, 18, tzinfo=timezone.utc)
+        state = {"people_table": lambda since: [], "signals": signals, "now": lambda: now}
+        return jim_context.run("jim_context", {"_client": client} if client else {}, state)
+
+    def test_at_most_three_nearest_due_date_first_each_with_evidence_timing_and_effort(self):
+        got = self.pack()["signals"]
+        self.assertEqual((got["status"], len(got["items"])), ("ok", 3))
+        self.assertEqual(got["items"], sorted(got["items"], key=lambda s: gp._due_rank(s, TODAY)))
+        self.assertTrue(all(s["evidence"] and s["due"] and s["effort"] for s in got["items"]))
+
+    def test_a_dismissed_one_stays_away_until_that_is_taken_back(self):
+        first = self.pack()["signals"]["items"][0]["code"]
+        line = {"workspace": "Personal", "text": gp.DISMISS + first, "source": "jim_context"}
+        kept = memory.run("memory_store", line, self.honcho)
+        self.assertNotIn(first, [s["code"] for s in self.pack()["signals"]["items"]])
+        memory.run("memory_revoke", {"workspace": "Personal", "id": kept["id"], "reason": "asked"}, self.honcho)
+        self.assertIn(first, [s["code"] for s in self.pack()["signals"]["items"]])
+
+    def test_a_caller_sees_only_what_their_grants_allow(self):
+        self.assertEqual(self.pack("nobody")["signals"]["status"], "not_allowed")
+        self.assertEqual(self.pack("stranger")["signals"]["status"], "not_allowed")
+        self.assertEqual(self.pack("partner")["signals"]["status"], "unknown")  # may not read the dismissals
+        self.assertNotIn("signals", self.pack(None))
+
+    def test_a_source_that_is_down_is_named_and_nothing_is_shown(self):
+        self.honcho.down = True
+        self.assertIn("Honcho", self.pack()["signals"]["source"])
+        gwr._HELD.clear()
+        self.down = True
+        self.assertEqual(self.pack()["signals"], {"status": "unknown", "source": "AuraDB workspace graph"})
+
+    def test_the_switch_is_off_unless_it_says_on(self):
+        for environ, on in (({}, False), ({"GRAPH_PROACTIVE": "off"}, False), ({"GRAPH_PROACTIVE": "on"}, True)):
+            state = {}
+            jim_context.wire(environ, state, {})
+            self.assertEqual(state["signals"] is not None, on)
 
 
 if __name__ == "__main__":

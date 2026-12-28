@@ -479,6 +479,15 @@ def live_texts(honcho, query):
     ]
 
 
+def live_codes(honcho, pattern):
+    """-> the first group of `pattern` in every current Personal memory it matches, and no other text."""
+    ws = _workspace({"workspace": "Personal"})
+    rows = honcho.listing(ws)
+    dead = _dead(rows)
+    facts = [e for r in rows if r.get("id") not in dead and (e := _envelope(r)) and e.get("kind") == "fact"]
+    return {m.group(1).lower() for e in facts if (m := pattern.match(str(e.get("text"))))}
+
+
 def _top_k(args):
     """A missing top_k is RECALL_MAX; a larger one is capped there; anything that is not a positive integer is refused."""
     value = args.get("top_k")
