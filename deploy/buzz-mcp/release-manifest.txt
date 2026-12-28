@@ -90,6 +90,7 @@ lifeos/platform/orchestrator.py
 lifeos/platform/rest.py
 lifeos/platform/rule_groom.py
 lifeos/platform/rule_materializer.py
+lifeos/platform/secret_mask.py
 lifeos/platform/service_owners.json
 lifeos/platform/service_owners.py
 lifeos/platform/skill_manifest.py

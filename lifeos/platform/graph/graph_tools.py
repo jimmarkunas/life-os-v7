@@ -8,7 +8,6 @@ import concurrent.futures
 import contextlib
 import contextvars
 from datetime import datetime, timezone
-from pathlib import Path
 import re
 import sys
 import threading
@@ -19,6 +18,7 @@ from lifeos.platform import (
     ct_stamp,
     drive_text,
     memory_router,
+    secret_mask,
     service_owners,
     skill_manifest,
     synthesis,
@@ -327,9 +327,13 @@ READ_BUDGET = (
 
 
 # One answer of ask_sources, inside the limit above: naming the target, then the sources side by side, then the checks
-ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 4.8, 2.5, 0.6
+# (4.8 until Dec 28 2026: with half the limit unused, Drive was late in 30 of 50 live answers)
+ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 8.0, 2.5, 0.6
+# Questions answered at once over the whole service. Each starts about a dozen threads and the service may have 64
+# (TasksMax), on one processor: ten together ended in errors. The others wait here, before their own time begins.
+QUESTIONS, QUEUE_SECONDS = threading.BoundedSemaphore(3), 40.0
 DRIVE_PLACES = threading.BoundedSemaphore(3)  # file reads at once, over every question in the service
-DRIVE_SECONDS = 4.2  # Drive's own limit for the search and every read together (the answer's `_due` ends it sooner); late is left out and named once
+DRIVE_SECONDS = 7.0  # Drive's own limit for the search and every read together (the answer's `_due` ends it sooner); late is left out and named once
 DRIVE_RETRY_ROOM = 1.0  # seconds that must be left to search Drive once more, with fewer words
 DRIVE_SPARE = 0.4  # seconds kept to weigh the files that were read, when a better-ranked one is late
 DRIVE_WHY = collections.Counter()  # why a Drive step failed, for the gateway only: never shown, never a name or an id
@@ -340,6 +344,28 @@ SHOWN = contextvars.ContextVar("graph_tools_shown", default=None)  # facts to ma
 def run(op, args, state):
     """-> the answer with its provenance, or raises GraphError(reason); a read that is still running after READ_BUDGET seconds
     answers status PARTIAL naming the op in `skipped` (ask_sources returns what it gathered, see memory_router.reason)."""
+    if op != "ask_sources":
+        return _timed(op, args, state)
+    if not QUESTIONS.acquire(timeout=QUEUE_SECONDS):
+        return _late(op, "busy")
+    return _timed(op, args, state, QUESTIONS.release)
+
+
+def _late(op, why):
+    return {
+        "status": "PARTIAL",
+        "facts": [],
+        "conflicts": [],
+        "used": [],
+        "skipped": {op: why},
+        "plan": [],
+        "fetched_at": ct_stamp.stamp(datetime.now(timezone.utc)),
+    }
+
+
+def _timed(op, args, state, over=None):
+    """One read inside READ_BUDGET. `over` is called when its work has ended, which may be after a late answer: a
+    question that still runs keeps its place, so late ones cannot pile up beyond the service's threads."""
     box, context = {}, contextvars.copy_context()
     due = time.monotonic() + READ_BUDGET
 
@@ -352,20 +378,20 @@ def run(op, args, state):
             box["out"] = _run(op, args, state)
         except BaseException as error:  # noqa: BLE001  re-raised below, in the caller's thread
             box["error"] = error
+        finally:
+            if over:
+                over()
 
     worker = threading.Thread(target=context.run, args=(work,), daemon=True)
-    worker.start()
+    try:
+        worker.start()
+    except RuntimeError:  # no thread left: the work never began
+        if over:
+            over()
+        raise
     worker.join(READ_BUDGET)
     if worker.is_alive():
-        return {
-            "status": "PARTIAL",
-            "facts": [],
-            "conflicts": [],
-            "used": [],
-            "skipped": {op: "timeout"},
-            "plan": [],
-            "fetched_at": ct_stamp.stamp(datetime.now(timezone.utc)),
-        }
+        return _late(op, "timeout")
     if "error" in box:
         raise box["error"]
     for shown, keys in marks:  # only an answer that is returned counts as shown
@@ -694,6 +720,17 @@ def _drive_fewer(question, query):
     return " ".join(words[:size]) if size >= 2 else ""
 
 
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+
+
+def _days(text):
+    """The days a text names, as (month, day): "12/9/26", "2026-12-09", "Dec 9", "December 9"."""
+    found = {(int(m), int(d)) for m, d in re.findall(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(?:20)?\d{2}(?!\d)", text)}
+    found |= {(int(m), int(d)) for m, d in re.findall(r"\b20\d{2}-(\d{2})-(\d{2})\b", text)}
+    named = re.findall(rf"\b({'|'.join(_MONTHS)})[a-z]*\.? (\d{{1,2}})\b", text, re.I)
+    return found | {(_MONTHS.index(m.casefold()) + 1, int(d)) for m, d in named}
+
+
 def _by_name(rows, question, ident=None):
     """The found files an ordinary question may open, in the order they are tried: those whose name holds a word of the
     question, the ones that hold more of them first (drive_text._held counts as _drive_fits does), then the rest,
@@ -702,6 +739,10 @@ def _by_name(rows, question, ident=None):
     if ident:
         return rows[:DRIVE_HITS]  # an id lookup tries files newest first; each passage must prove its fit
     held = [(len(drive_text._held(str(r.get("name") or "").casefold(), asked)), r) for r in rows]
+    day = _days(question)
+    if day:  # the file of the day asked first; one that names another day last
+        fit = lambda r: (lambda d: 2 if d & day else 1 if not d else 0)(_days(str(r.get("name") or "")))
+        return [r for _, r in sorted(held, key=lambda x: (-fit(x[1]), -x[0]))][:DRIVE_HITS]
     named = [r for _, r in sorted((x for x in held if x[0]), key=lambda x: -x[0])]
     return (named + [r for n, r in held if not n])[:DRIVE_HITS]
 
@@ -754,12 +795,22 @@ SHORT = 4  # words: a question this short needs all its rare words in one ticket
 JIRA_HITS, JIRA_SHOWN = 8, 3  # tickets one text search returns, and the best of them shown with their passage
 
 
+# They ask for a ticket's own fields, which every answer shows (status, due day); its text rarely says them.
+FIELD_WORDS = frozenset(
+    w for x in ("status due deadline finished done fixed complete completed").split() for w in drive_text.asked_words(x)
+)
+
+
 def _jira_words(question):
     """-> (the question's words as the checks count them, the words Jira is asked, longest first). Words that say little
     (out, left, run, day) neither ask nor count. Jira gets the words as written ("stale"), not as counted ("stal"): its
     own word endings would not meet the cut ones."""
     asked = drive_text.asked_words(question)
     asked = (asked - jira_ticket.LOW) or asked
+    # a short question needs every word, a longer one three in five: a field word goes only when that asks no more of a ticket
+    fewer = asked - FIELD_WORDS
+    if fewer and jira_ticket.needed(len(fewer)) <= jira_ticket.needed(len(asked)):
+        asked = fewer
     written = {}
     for word in drive_text.cased(question):
         for stem in drive_text.asked_words(word):
@@ -861,8 +912,11 @@ def _jira_by_words(args, state, now):
         if retried and not (asked <= said and drive_text.holds_named(f"{row['summary']}\n{part}", question)):
             part = ""  # a record that lacks a word of the question may say the opposite
         if part and (rare <= said if len(asked) <= SHORT else len(said) >= need and said & rare):
-            facts.append((len(said), row["updated"], row, part))
-    facts.sort(key=lambda f: (f[0], f[1]), reverse=True)  # the best fit first, then the newest
+            named = len(drive_text._held(row["summary"].casefold(), asked))
+            facts.append((len(said) + named, row["updated"], row, part))
+    facts.sort(
+        key=lambda f: (f[0], f[1]), reverse=True
+    )  # the best fit first (a word of the title counts twice), then the newest
     return {
         "facts": [
             {
@@ -2342,10 +2396,15 @@ def ask_sources(args, state):
             if extra:
                 out = {**out, "connected": extra, "untrusted_text": True}
         # whatever the source, no password, key, or ID or card number leaves the question tool
-        return {k: v if k == "skill" else drive_text.safe(v) for k, v in out.items()}
+        return {k: v if k == "skill" else _screened(v) if k == "facts" else drive_text.safe(v) for k, v in out.items()}
     finally:
         graph_connected.QUERIES.reset(asked)
         SERVE_MEMO.reset(token)
+
+
+def _screened(facts):
+    """Notion is LIFE OS's own tables: only a secret value is hidden there. Every other source keeps the broader rule."""
+    return [secret_mask.every(f) if f.get("source") == "notion" else drive_text.safe(f) for f in facts]
 
 
 def _ask_sources(args, state):
