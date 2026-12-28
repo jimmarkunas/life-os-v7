@@ -235,6 +235,20 @@ class Proactive(unittest.TestCase):
         self.assertNotIn("Samplecorp", text)  # an open task names it
         self.assertNotIn("Plaincorp", text)  # not a target company
 
+    def test_a_person_tied_by_name_only_is_said_so_and_still_shown(self):
+        for tied in ("ATTENDED", "WORKS_AT"):
+            n, k = world()
+            for row in k:
+                if row["type"] == tied:
+                    row["source"] += "-name-match"
+            gw.validate_all(n, k)
+            [met] = [s for s in gp.detect(n, k, ("Personal",), TODAY) if s["kind"] == "connection"]
+            said = (
+                "A contact named Bob Example works at Examplecorp, a target company; you met someone of that name on "
+            )
+            self.assertEqual((met["title"], met["confirmed"]), (said + d(-20), False), tied)
+            self.assertEqual(gp.brief([met], {}, TODAY)[0], [met])
+
     def test_every_signal_has_a_source_and_a_date_and_at_most_three_are_shown(self):
         shown, _, text = gp.brief(list(found().values()), {}, TODAY)
         self.assertEqual(len(shown), 3)
