@@ -683,10 +683,10 @@ def asked_words(question):
 # For a search made again with fewer words. Only words that change nothing about what is asked: matched exactly as written,
 # never by stem ("time" is not the name Tim). "new", "old", "one", "left" or "week" change the meaning and are not here.
 FILLER = frozenset(
-    "many much should shall must need needs will would can could may might there here any some very just happen happens "
+    "many much should shall must need needs will would can could might there here any some very just happen happens "
     "also each every get gets got make made see says find found ticket tickets covers".split()
 )
-_CALENDAR = frozenset(  # "may" is not here: written "May" inside a question it is a name like any other
+_CALENDAR = frozenset(  # "may" is not here: lower case it is often a verb
     "january february march april june july august september october november december monday tuesday wednesday "
     "thursday friday saturday sunday".split()
 )
@@ -725,7 +725,7 @@ def holds_named(text, question):
             need.add(low)
         elif token[0].isupper() and len(token) > 1 and low not in ("jira", "drive", "google", "jim"):
             if n:  # "May" or "Will" as a name must be capitalised in the text too
-                need.add(token if low in FILLER else low)
+                need.add(token if low in FILLER or low == "may" else low)
             elif low not in FILLER and asked_words(low):  # the first word, unless it only asks
                 need.add(low)
     have = {form for t in _tokens(_STAMP.sub(" ", text)) for form in (t, t.casefold())}

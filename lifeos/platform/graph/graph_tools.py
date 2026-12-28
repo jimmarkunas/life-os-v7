@@ -683,13 +683,13 @@ def _drive_fewer(question, query):
 
 def _drive_fits(name, part, question, retried=False):
     """True when the file name and the passage together hold as much of the question as Jira's rule asks of a ticket: a short
-    question needs all its words, a longer one three fifths of them (two at least). For a file found by the second search,
-    filler words are not counted, and every name, number and time of the question must be there."""
-    asked = _drive_words(question)
+    question needs all its words, a longer one three fifths of them (two at least). A file found by the second search needs
+    every word of the question but filler, and every name, number and time, however long the question."""
     if retried:
-        if not drive_text.holds_named(f"{name}\n{part}", question):
-            return False
-        asked = drive_text.fit_words(question, asked)
+        asked = drive_text.fit_words(question, drive_text.asked_words(question))
+        text = f"{name}\n{part}"
+        return drive_text.holds_named(text, question) and asked <= drive_text._held(text.casefold(), asked)
+    asked = _drive_words(question)
     said = drive_text._held(f"{name} {part}".casefold(), asked)
     return bool(asked) and (
         asked <= said if len(asked) <= SHORT else len(said) >= min(len(asked), max(2, -(-len(asked) * 3 // 5)))
@@ -735,15 +735,10 @@ def _jira_text(args, state, now):
     # a ticket whose title names TGP or TPG stays out whole; for the rest only what would be shown is checked (below)
     rows = [r for r in rows if not graph_workspace_exclude.TGP.search(r["summary"])]
     retried = any(r.get("retried") for r in rows)
-    # found by fewer words: only filler is not counted ("new" and "old" are), a short question needs the rest
-    if retried:
+    if retried:  # found by fewer words: every word but filler must be there ("new" and "old" are none)
         asked = drive_text.fit_words(question, drive_text.asked_words(question))
     held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
-    rare = (
-        {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2}
-        if len(rows) >= 5 and not retried
-        else set()
-    )
+    rare = {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2} if len(rows) >= 5 else set()
     rare = rare or set(asked)
     need = jira_ticket.needed(len(asked))
     for row in rows:
@@ -753,9 +748,9 @@ def _jira_text(args, state, now):
         part = drive_text.passage(text, question, None, FACT_MAX)
         if part and graph_workspace_exclude.shown_left_out(row["summary"], part):  # still a doubt: nothing is shown
             part = ""
-        if retried and not drive_text.holds_named(f"{row['summary']}\n{part}", question):
-            part = ""  # a record that lacks a name, number or time of the question may say the opposite
         said = drive_text._held(f"{row['summary']} {part}".casefold(), asked)
+        if retried and not (asked <= said and drive_text.holds_named(f"{row['summary']}\n{part}", question)):
+            part = ""  # a record that lacks a word of the question may say the opposite
         if part and (rare <= said if len(asked) <= SHORT else len(said) >= need and said & rare):
             facts.append((len(said), row["updated"], row, part))
     facts.sort(key=lambda f: (f[0], f[1]), reverse=True)  # the best fit first, then the newest

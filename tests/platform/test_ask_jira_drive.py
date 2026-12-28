@@ -240,8 +240,24 @@ class AskJiraAndDrive(unittest.TestCase):
             ("Is the zorblat crate due in May by boat?", "The zorblat crate may be due by boat in June."),
             ("What is the new zorblat crate price?", "The old zorblat crate price is low."),
             ("Who opens the zorblat crate at 3am in Oslo?", "Priya opens the zorblat crate."),
+            ("does the zorblat crate go to lima on the next boat?", "The zorblat crate goes on the next boat to oslo."),
+            (
+                "is the zorblat crate on the staging boat for Quill?",
+                "The zorblat crate for Quill is on the production boat.",
+            ),
+            (
+                "is the zorblat crate for Quill due in may by boat?",
+                "The zorblat crate for Quill is due by boat in june.",
+            ),
+            (
+                "what is the new zorblat crate price in the Quill contract?",
+                "The old zorblat crate price in the Quill contract.",
+            ),
         ):
             self.assertFalse(gt._drive_fits("Notes", text, question, True), question)
+            row = {"key": "LOS8-901", "summary": "Notes", "status": "Done", "updated": "2026-12-20", "text": text}
+            out = self.ask(question, jira_text=lambda w, n, row=row: [{**row, "retried": True}])
+            self.assertFalse([f for f in out["facts"] if f["source"] == "jira"], question)
         self.assertTrue(
             gt._drive_fits("Notes", "Tim has the zorblat crate on the boat.", "Can Tim get the zorblat crate?", True)
         )
