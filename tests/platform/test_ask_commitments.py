@@ -43,15 +43,17 @@ class CommitmentQuestions(unittest.TestCase):
     def setUp(self):
         self.reads = []
 
-    def st(self, rows=ROWS, access=None):
+    def st(self, rows=ROWS, access=None, memory=()):
         def followup():
             self.reads.append(1)
+            if rows is None:
+                raise OSError("store down")
             return {"threads": rows}
 
         return {
             **state(Counting(), gi.MemoryStore()),
             "access": access or mcp_access.load(),
-            "honcho": lambda recall: {"items": []},
+            "honcho": lambda recall: {"items": [{"id": f"m{n}", "text": t} for n, t in enumerate(memory)]},
             "followup": followup,
         }
 
@@ -66,15 +68,24 @@ class CommitmentQuestions(unittest.TestCase):
             "Who is waiting on me?",
             "What am I waiting on?",
             "What are my open commitments?",
+            "What do I owe people, and what am I waiting on from others?",
+            "What does Matt owe me from our last meeting?",
+            "What did I promise Amanda?",
+            "What did Dana promise me?",
         ):
-            self.assertTrue(gt.OWED_QUESTION.search(question), question)
+            self.assertTrue(gt.owed_question(question), question)
 
     def test_the_same_word_in_another_sense_is_not_pulled_in(self):
         for question in (
             "What is the promise of retrieval augmented generation?",
             "Why is the deploy job waiting on the runner?",
+            "What did Acme promise in the 2019 vendor contract?",
+            "What is the amount owed by the tenant in the lease?",
+            "What does the Fed owe me in tax?",
+            "Our open commitments to the board in the Q3 deck",
+            "How do I handle open commitments in Kubernetes?",
         ):
-            self.assertIsNone(gt.OWED_QUESTION.search(question), question)
+            self.assertFalse(gt.owed_question(question), question)
             out = self.ask(question)
             self.assertNotIn("followup", out["used"])
             self.assertEqual(self.reads, [])  # the list is not even read
@@ -96,15 +107,26 @@ class CommitmentQuestions(unittest.TestCase):
         out = self.ask("What does Sam owe me?")
         self.assertEqual([f["person"] for f in out["facts"] if f["source"] == "followup"], ["Sam Park"])
         out = self.ask("What did I promise Robin?")
-        self.assertEqual(out["status"], "AMBIGUOUS")
-        self.assertEqual(out["candidates"], [{"person": "Robin Hale"}, {"person": "Robin Kay"}])
+        self.assertEqual(out["commitments"]["candidates"], [{"person": "Robin Hale"}, {"person": "Robin Kay"}])
+        self.assertEqual((out["commitments"]["matched"], out["facts"][0]["subject"]), (0, "commitments"))
+        self.assertIn("2 people", out["facts"][0]["value"])
 
-    def test_no_such_row_says_so_and_is_not_filled_with_other_pages(self):
-        out = self.ask("What do I owe Alex Moss?")
-        self.assertEqual((out["status"], out["facts"], out["used"]), ("UNKNOWN", [], ["followup"]))
-        self.assertIn("no commitment", out["notice"])
+    def test_no_such_row_says_so_first_and_keeps_what_the_other_sources_found(self):
+        remembered = "Alex Moss asked for the draft agenda before the offsite."
+        out = self.ask("What do I owe Alex Moss?", memory=[remembered])
+        self.assertEqual(out["facts"][0], {**out["facts"][0], "subject": "commitments", "value": gt.OWED_NONE})
+        self.assertIn(remembered, json.dumps(out["facts"][1:]))  # the other answer is kept, after the notice
+        self.assertEqual(out["commitments"], {"matched": 0, "shown": 0, "notice": gt.OWED_NONE})
+        self.assertEqual(out["used"][0], "followup")
+        self.assertNotIn("revised budget", json.dumps(out))
         out = self.ask("What are my open commitments?", rows=[])
-        self.assertEqual((out["status"], out["facts"]), ("UNKNOWN", []))
+        self.assertEqual((out["commitments"]["matched"], out["facts"][0]["value"]), (0, gt.OWED_NONE))
+
+    def test_a_list_that_cannot_be_read_is_named_unlike_no_grant_or_the_switch_off(self):
+        out = self.ask("What do I owe Dana Lee?", rows=None)
+        self.assertEqual(out["skipped"].get("followup"), "unreadable")
+        self.assertNotIn("followup", out["used"])
+        self.assertNotIn("commitments", out)
 
     def test_a_review_row_is_shown_as_not_confirmed_by_jim(self):
         out = self.ask("What are my open commitments?")
@@ -121,6 +143,7 @@ class CommitmentQuestions(unittest.TestCase):
         catalog = (ROOT / "lifeos/platform/capability_catalog.json").read_text()
         out = self.ask("What do I owe Dana Lee?", access=mcp_access.load(json.dumps(doc), catalog))
         self.assertNotIn("followup", out["used"])
+        self.assertNotIn("followup", out["skipped"])
         self.assertNotIn("revised budget", json.dumps(out))
 
     def test_with_the_switch_off_the_rows_carry_no_words_and_the_answer_is_todays(self):
@@ -129,6 +152,7 @@ class CommitmentQuestions(unittest.TestCase):
         ]
         out = self.ask("What do I owe Dana Lee?", rows=off)
         self.assertNotIn("followup", out["used"])
+        self.assertNotIn("followup", out["skipped"])
 
 
 if __name__ == "__main__":
