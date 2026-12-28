@@ -1,4 +1,4 @@
-# The daily Notion grooming scan: a zero-LLM, read-only script (Production Contract, "Zero-LLM read-only scripts"). It reads the Notion pages edited since the last run
+# The daily Notion grooming scan: a zero-LLM, read-only script (V8 Production Contract, "Zero-LLM read-only scripts"). It reads the Notion pages edited since the last run
 # and writes at most one Agent Inbox item a day, nothing on a clean day; it changes no Notion page. It runs as the user that reads the Bitwarden project; the scan
 # tokens and the existing Agent Inbox writer are read by name, in memory only. A failure runs lifeos-notion-grooming-failed.service, which leaves one Agent Inbox alert.
 [Unit]

@@ -252,7 +252,7 @@ class ShownTests(unittest.TestCase):
         self.assertNotIn("outcome", result["rows"][0])
         self.assertEqual(self.action(result), "Stale · no news in 35 days · follow up (due Sep 15)")
 
-    def test_a_retired_page_still_closes_the_pursuit_whatever_the_mail_says(self):
+    def test_a_retired_page_does_not_close_the_pursuit_without_a_ledger_decision(self):
         result = C.compile_rows(
             [
                 {
@@ -276,7 +276,7 @@ class ShownTests(unittest.TestCase):
             NOW,
             outcomes={WALMART["key"]: {"kind": "REJECTED", "received": NOW.isoformat(), "match": "role"}},
         )
-        self.assertEqual((result["rows"], result["closed"]), ([], 1))
+        self.assertEqual((len(result["rows"]), result["closed"]), (1, 0))
 
 
 def make_gmail(records, broken=False, unreadable=()):

@@ -1,6 +1,6 @@
 # LIFE OS V7: agent rules
 
-Rules: [Development Policy](docs/life-os-development-policy.md), [Production Contract](docs/life-os-production-contract.md). Index: [docs/agent-reference.md](docs/agent-reference.md), [docs/index.json](docs/index.json).
+Rules: [Development Policy](docs/life-os-development-policy.md), [V8 Production Contract](https://github.com/jimmarkunas/life-os-v8/blob/main/docs/production-contract.md). V7 retains compatibility pointers under `docs/production-contract/`. Index: [docs/agent-reference.md](docs/agent-reference.md), [docs/index.json](docs/index.json).
 
 One line per topic; the detail is in the linked file.
 

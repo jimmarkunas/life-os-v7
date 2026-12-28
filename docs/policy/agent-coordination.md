@@ -20,7 +20,7 @@ Claude Code agents post to Buzz through the user-level MCP server `lifeos-buzz` 
 
 ## One Production Contract editor at a time
 
-Before editing `docs/life-os-production-contract.md`, the agent posts a claim on Buzz community `buzz-production` with its ticket key. The claim covers one pull request and ends when that pull request merges (or is closed). An unmerged claim older than 30 minutes may be taken over after one ping on Buzz to its holder. Only the contract file is covered, not the code around it. The version bump stays manual.
+The Production Contract source is `docs/production-contract.md` in `life-os-v8`; V7 keeps compatibility pointers at `docs/life-os-production-contract.md` and `docs/production-contract/`. V7 pointer updates do not change the contract. A contract change belongs in V8 and follows its approval and review rules.
 
 ## Paths line in every ticket
 
