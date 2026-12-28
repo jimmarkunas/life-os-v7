@@ -44,7 +44,8 @@ SYSTEM_MAILBOX = re.compile(
 PLAN_WORDS = re.compile(r"\b(relocat\w*|move to|moving to|London)\b", re.I)
 GOALS_CHARS = 1500
 TITLE_CHARS = 120
-JIRA_OWED_READ = 25
+OWED_LIMIT = 15  # dated items of one list, nearest or most overdue first
+JIRA_OWED_READ = 100  # one page of Jira
 QUARTER_TITLE = re.compile(r"^Q([1-4]) (20[0-9]{2})\b")
 LABELS = {"owed-by-jim": "owed_by_jim", "owed-to-jim": "owed_to_jim"}
 MACHINE_PAGE = "Jim Astro Data (Machine)"
@@ -415,8 +416,11 @@ def _todoist(state, now):
         "status": "ok",
         "source": source,
         "fetched_ct": _ct(now),
-        "truncated": bool(got.get("truncated")),
-        **{name: {"count": len(items), "items": items[:LIMIT]} for name, items in out.items()},
+        "truncated": bool(got.get("truncated")) or any(len(items) > OWED_LIMIT for items in out.values()),
+        **{
+            name: {"count": len(items), "items": sorted(items, key=lambda i: i["due"] or "9999")[:OWED_LIMIT]}
+            for name, items in out.items()
+        },
     }
 
 
@@ -444,8 +448,9 @@ def _followup(state, now):
 
 
 def _jira_owed(state, now):
-    """Open tickets assigned to Jim that carry a due date: something he owes. Read now, never copied into a store.
-    Personal projects only; asked only while the switch COMMITMENTS says `on`."""
+    """Open tickets of Jim's that carry a due date (`OWED_JQL` says which are his): something he owes. Read now, never copied
+    into a store. Personal projects only; asked only while the switch COMMITMENTS says `on`. `left_out` counts the tickets
+    the exclusion rules hold back, and nothing else about them."""
     source = "Jira: Jim's dated tickets"
     read = state.get("jira_owed")
     if read is None:
@@ -454,19 +459,19 @@ def _jira_owed(state, now):
         rows = read(JIRA_OWED_READ)
     except Exception:  # noqa: BLE001
         return _unknown(source)
+    dated = [row for row in rows if row.get("due") and row["key"].partition("-")[0] in OWED_PROJECTS]
     items = [
         {"key": row["key"], "text": str(row.get("summary") or "")[:TITLE_CHARS], "due": row["due"]}
-        for row in rows
-        if row.get("due")
-        and row["key"].partition("-")[0] in OWED_PROJECTS
-        and not exclude.left_out([row.get("summary") or ""])
-        and not exclude.names_bytalos([row.get("summary") or ""])
+        for row in sorted(dated, key=lambda row: row["due"])
+        if not exclude.left_out([row.get("summary") or ""]) and not exclude.names_bytalos([row.get("summary") or ""])
     ]
     return {
         "status": "ok",
         "source": source,
         "fetched_ct": _ct(now),
-        "owed_by_jim": {"count": len(items), "items": items[:LIMIT]},
+        "truncated": len(items) > OWED_LIMIT or len(rows) >= JIRA_OWED_READ,
+        "left_out": len(dated) - len(items),
+        "owed_by_jim": {"count": len(items), "items": items[:OWED_LIMIT]},
     }
 
 
