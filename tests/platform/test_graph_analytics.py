@@ -490,7 +490,7 @@ class GraphAnalyticsTests(unittest.TestCase):
         role = self.node("Role", "role")
         meeting = self.node("Meeting", "meeting")
         self.edge("AT", role, company, "notion:targets", basis="inferred")
-        self.edge("ABOUT", meeting, company, "calendar:people2-name-match")
+        self.edge("ABOUT", meeting, company, "calendar:people2-name-match", basis="inferred")
         self.assertFalse(self.analyze())
 
     def test_workspace_cap_accepts_ten_thousand_real_shape_rows(self):

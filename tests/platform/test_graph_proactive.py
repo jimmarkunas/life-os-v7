@@ -240,7 +240,7 @@ class Proactive(unittest.TestCase):
             n, k = world()
             for row in k:
                 if row["type"] == tied:
-                    row["source"] += "-name-match"
+                    row.update(source=row["source"] + "-name-match", basis="inferred", confidence="medium")
             gw.validate_all(n, k)
             [met] = [s for s in gp.detect(n, k, ("Personal",), TODAY) if s["kind"] == "connection"]
             said = (
