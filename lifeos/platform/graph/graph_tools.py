@@ -517,6 +517,7 @@ SOURCE_TOOL = {
     "jira": "jira_ticket",
 }
 FACT_MAX = 600
+OWED_SHOWN = 3  # of each source in the one line of what Jim owes, so that no source fills the line
 
 
 def _short(text):
@@ -2055,17 +2056,20 @@ def _owner_facts(question, args, state):
     commitments = pack.get("commitments") or {}
     todoist, followup = commitments.get("todoist") or {}, commitments.get("followup") or {}
     if todoist.get("status") == "ok" and todoist["owed_by_jim"]["items"]:
-        owed += [t["text"] + (f" (due {t['due']})" if t.get("due") else "") for t in todoist["owed_by_jim"]["items"]]
+        owed += [
+            t["text"] + (f" (due {t['due']})" if t.get("due") else "")
+            for t in todoist["owed_by_jim"]["items"][:OWED_SHOWN]
+        ]
         sources.append(todoist["source"])
     if followup.get("status") == "ok" and followup["owed_by_jim"]["items"]:
         owed += [
             t["next_move"] + (f" (by {t['checkpoint_due']})" if t.get("checkpoint_due") else "")
-            for t in followup["owed_by_jim"]["items"]
+            for t in followup["owed_by_jim"]["items"][:OWED_SHOWN]
         ]
         sources.append(followup["source"])
     jira = commitments.get("jira") or {}
     if jira.get("status") == "ok" and jira["owed_by_jim"]["items"]:
-        owed += [f"{t['key']} {t['text']} (due {t['due']})" for t in jira["owed_by_jim"]["items"]]
+        owed += [f"{t['key']} {t['text']} (due {t['due']})" for t in jira["owed_by_jim"]["items"][:OWED_SHOWN]]
         sources.append(jira["source"])
     if owed:
         cite = {"source": " + ".join(sources), "revision": pack.get("generated_ct")}
