@@ -4,7 +4,13 @@ import unittest
 from datetime import date
 from functools import partial
 
-from lifeos.platform.graph import graph_analytics as ga, graph_index as gi, graph_life_key, graph_proactive as gp, graph_workspace as gw
+from lifeos.platform.graph import (
+    graph_analytics as ga,
+    graph_index as gi,
+    graph_life_key,
+    graph_proactive as gp,
+    graph_workspace as gw,
+)
 
 
 class GraphAnalyticsTests(unittest.TestCase):
@@ -155,7 +161,9 @@ class GraphAnalyticsTests(unittest.TestCase):
         gw.validate_all(self.nodes, self.links)
         found = gp.hints(partial(ga.analyze, enabled=True), self.nodes, self.links, ["Personal"], date(2026, 12, 28))
         self.assertTrue(found)
-        self.assertTrue(all(row.get("kind") and row.get("score") and row.get("workspaces") and row.get("evidence") for row in found))
+        self.assertTrue(
+            all(row.get("kind") and row.get("score") and row.get("workspaces") and row.get("evidence") for row in found)
+        )
 
     def test_goal_patterns_need_cross_source_activity_and_open_task_evidence(self):
         goal_a = self.node("Goal", "goal-a", status="In Progress")
@@ -190,7 +198,9 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.edge("PART_OF", open_task, quiet_goal, "jira:tasks", "2026-12-03")
         self.edge("ABOUT", dated_activity, quiet_goal, "notion:goals", "2026-12-04")
         [item] = [
-            row for row in self.analyze() if row["finding_kind"] == "goal_task_without_activity" and quiet_goal in row["facts"]
+            row
+            for row in self.analyze()
+            if row["finding_kind"] == "goal_task_without_activity" and quiet_goal in row["facts"]
         ]
         self.assertEqual(item["score"], 2)
         self.assertEqual(item["sources"], ["jira", "notion"])

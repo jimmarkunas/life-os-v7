@@ -168,7 +168,9 @@ def _cross_source_findings(records, edges, workspace, today):
             evidence = [work_proof, *(proof for _, proof in meetings), *(proof for _, proof in targets)]
             person_name, company_name = _name(by_id[person]), _name(by_id[company])
             age = (today - date.fromisoformat(work_proof["date"])).days
-            fact_name = "LinkedIn employment fact" if "linkedin" in work_proof["source"].casefold() else "employment fact"
+            fact_name = (
+                "LinkedIn employment fact" if "linkedin" in work_proof["source"].casefold() else "employment fact"
+            )
             age_note = f"; {fact_name} is {age} days old" if age >= 0 else ""
             item = _finding(
                 workspace,
@@ -213,8 +215,7 @@ def _cross_source_findings(records, edges, workspace, today):
                 workspace,
                 "goal_task_without_activity",
                 [goal, *(ident for ident, _ in open_tasks), *activity_ids],
-                [proof for _, proof in open_tasks]
-                + [proof for _, proof in activities],
+                [proof for _, proof in open_tasks] + [proof for _, proof in activities],
                 len(open_tasks),
                 f"Goal {_name(by_id[goal])} has {len(open_tasks)} open task(s) and little dated activity; review whether {_name(by_id[open_tasks[0][0]])} still advances it",
             )
