@@ -17,6 +17,7 @@ from datetime import date, datetime, time as day_time, timedelta, timezone
 
 from lifeos.platform import ct_stamp
 from lifeos.platform.clock import CT
+from lifeos.platform.graph import graph_workspace_exclude
 
 SOCKET = "/run/lifeos-gran/gateway.sock"
 ID = re.compile(r"^[0-9A-Za-z_-]{8,64}$")
@@ -221,6 +222,33 @@ def search(args, state):
         for meeting, (_, _, _, _, attendees) in zip(result["meetings"], page):
             meeting["attendees"] = attendees
     return result
+
+
+def naming(state, full, first=None, limit=3):
+    """The newest meetings about one person or company, for its current summary: [{"start", "title"}], newest first. A
+    meeting counts when its title or an attendee holds `full` (the whole name), or its title holds `first` (a first name
+    that, the caller has checked, one person alone carries). Attendees are matched here and never returned.
+    A meeting of a client (TGP, TPG, Bytalos), by its title or who was there, is never given."""
+    if state.get("path") is None:
+        raise GranolaError("not_configured")
+    said = lambda text, name: re.search(rf"\b{re.escape(name.casefold())}\b", " ".join(str(text).casefold().split()))  # noqa: E731
+    found = []
+    for item in call(state, "list").get("meetings") or []:
+        # a meeting without a readable day cannot be the newest
+        if not isinstance(item, dict) or not DAY.match(str(item.get("start") or "")[:10]):
+            continue
+        title = " ".join(str(item.get("title") or "").split())[:TITLE_MAX]
+        people = " ".join(p for p in item.get("attendees") or [] if isinstance(p, str))
+        # client matter is left out whole, before the newest are counted: by the title and by who was there
+        if (
+            graph_workspace_exclude.left_out({"title": title})
+            or graph_workspace_exclude.TGP.search(people)
+            or graph_workspace_exclude.names_bytalos({"title": title, "people": people})
+        ):
+            continue
+        if title and (said(title, full) or said(people, full) or (first and said(title, first))):
+            found.append((str(item["start"]), title))
+    return [{"start": start, "title": title} for start, title in sorted(found, reverse=True)[:limit]]
 
 
 def _transcript(raw):

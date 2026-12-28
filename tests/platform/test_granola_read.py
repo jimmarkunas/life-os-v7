@@ -3,6 +3,7 @@
 import json
 import unittest
 from datetime import datetime
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from lifeos.platform import granola_read as G
@@ -211,6 +212,23 @@ class Failures(unittest.TestCase):
 
     def test_route_is_personal_read(self):
         self.assertEqual(G.route("granola_read", {}, "personal"), ("personal", "read", "granola-read", "buzz"))
+
+
+class MeetingsOfOneName(unittest.TestCase):
+    def test_a_client_meeting_is_never_given_and_does_not_take_the_place_of_another(self):
+        def meeting(day, title, *people):
+            return {"start": f"2026-12-{day}T10:00:00-06:00", "title": title, "attendees": list(people)}
+
+        rows = [
+            meeting(24, "TGP review with Pat Sample"),
+            meeting(23, "Weekly call", "Pat Sample", "TGP Kite Team"),
+            meeting(22, "Bytalos plan with Pat Sample"),
+            meeting(21, "Weekly call", "Pat Sample", "Bytalos Kite Team"),
+            meeting(20, "Coffee", "Pat Sample"),
+        ]
+        with mock.patch.object(G, "call", lambda state, op, *a, **k: {"meetings": rows}):
+            got = G.naming({"path": "x"}, "Pat Sample")
+        self.assertEqual([r["title"] for r in got], ["Coffee"])
 
 
 if __name__ == "__main__":

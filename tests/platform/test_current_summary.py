@@ -50,6 +50,7 @@ class CurrentSummary(unittest.TestCase):
             "honcho": lambda _q: {"items": []},
             "drive_search": lambda *_a: {"results": []},
             "drive_read": lambda *_a: None,
+            "granola_naming": lambda *_a: [],
             **over,
         }
         return gt.run("ask_sources", {"question": question, "_client": client}, have)
@@ -295,6 +296,88 @@ class CurrentSummary(unittest.TestCase):
         denied = self.ask("Summarize Pat Sample", client="nobody")
         self.assertNotIn("summary", denied)  # a caller without the people right sees nothing of the person
         self.assertNotIn("Acme Labs", repr(denied))
+
+    def reload(self, people=(), jobs=()):
+        """The same graph loaded on NOW's day, plus made-up people and jobs (person key, company, day)."""
+        nodes = [{"kind": "Person", "person": graph_life_key.key("person", n), "name": n} for n in people]
+        nodes += [
+            {"kind": "Company", "co": graph_life_key.key("co", c), "name": c}
+            for c in ("Acme Labs", "Beta Works", "Gamma Co")
+        ]
+        nodes += [
+            {"kind": "Person", "person": graph_life_key.key("person", n), "name": n}
+            for n in ("Pat Sample", "Lee Sample")
+        ]
+        edges = [
+            {
+                "type": "WORKS_AT",
+                "src": f"Person:{graph_life_key.key('person', p)}",
+                "dst": f"Company:{graph_life_key.key('co', c)}",
+                "ws": "Personal",
+                "evidence_at": day,
+                "basis": "confirmed",
+                "ref": "repo:docs/x.md",
+            }
+            for p, c, day in (("Pat Sample", "Beta Works", "2026-12-20"), *jobs)
+        ]
+        self.client, self.store = Counting(), gi.MemoryStore()
+        gi.apply(self.client, self.store, gt.NS, nodes, edges, NOW)
+
+    def test_a_change_dated_the_day_of_the_load_says_its_date_is_not_known(self):
+        self.reload(
+            jobs=(("Pat Sample", "Gamma Co", "2026-12-25"),)
+        )  # the loader found no date: it wrote the day it ran
+        said = self.ask("Summarize Pat Sample")["summary"]
+        self.assertEqual(
+            [(r["fact"], r["date"]) for r in said["changed"]], [("works at: Beta Works -> Gamma Co", "date not known")]
+        )
+
+    def test_meetings_from_the_notes_show_for_a_person_and_a_company_and_a_caller_without_the_right_is_told(self):
+        rows = [
+            {"start": "2026-12-22T10:00:00-06:00", "title": "Coffee with Pat"},
+            {"start": "2026-12-18T09:00:00-06:00", "title": "Acme Labs intro"},
+        ]
+        asked = []
+
+        def notes(full, first=None):
+            asked.append((full, first))
+            return [r for r in rows if full in r["title"] or (first and first in r["title"])]
+
+        said = self.ask("Summarize Pat Sample", granola_naming=notes)["summary"]
+        self.assertIn(
+            {"fact": "last meeting: Coffee with Pat", "source": "meetings: granola", "date": "2026-12-22"}, said["now"]
+        )
+        self.assertEqual(asked, [("Pat Sample", "Pat")])  # one person is called Pat: a title with the first name counts
+        said = self.ask("Catch me up on Acme Labs", granola_naming=notes)["summary"]
+        self.assertIn("last meeting: Acme Labs intro", [r["fact"] for r in said["now"]])
+        out = self.ask(
+            "Summarize Pat Sample", client="codex", granola_naming=notes
+        )  # codex holds no granola_search right
+        self.assertEqual(out["skipped"]["meetings"], "denied")
+        self.assertEqual(
+            out["summary"]["meetings_unread"], "meetings could not be read: this caller has no granola_search right"
+        )
+
+    def test_an_open_project_counts_whatever_its_status(self):
+        row = {
+            "key": "JFM-12",
+            "summary": "Garden shed",
+            "status": "To Do",
+            "due": None,
+            "updated": "2026-12-27",
+            "status_changed": "2026-12-01T10:00:00.000-0600",
+        }
+        out = self.ask("What changed on the garden shed?", jira_open=lambda _limit: [row])
+        self.assertEqual(
+            out["summary"]["now"], [{"fact": "status: To Do", "source": "jira: JFM-12", "date": "2026-12-01"}]
+        )
+
+    def test_a_first_name_one_person_carries_gets_the_summary_and_several_are_named(self):
+        self.assertEqual(self.ask("Catch me up on Pat")["summary"]["subject"], "Pat Sample")
+        self.reload(people=("Pat Other",), jobs=(("Pat Other", "Acme Labs", "2026-12-01"),))
+        out = self.ask("Catch me up on Pat")
+        self.assertEqual(out["status"], "AMBIGUOUS")
+        self.assertEqual(sorted(c["person"] for c in out["candidates"]), ["Pat Other", "Pat Sample"])
 
 
 if __name__ == "__main__":
