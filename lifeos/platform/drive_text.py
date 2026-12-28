@@ -17,6 +17,7 @@ from xml.etree import ElementTree
 from lifeos.platform.graph import graph_workspace_exclude as exclude
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 UNPACKED_MAX = 20_000_000  # bytes read from one workbook, all parts together: a small zip can unpack to gigabytes
 PARTS_MAX, CELLS_MAX, COLUMNS_MAX = 2_000, 200_000, 500
 # Files that are never opened, quoted or named: the sheet that holds credentials in plain text. Only the hash of its
@@ -38,7 +39,7 @@ def barred(name):
 LEFT_OUT = "[left out: this line looks like a password, a key or an ID number]"
 
 SECONDS_MAX, ROWS_MAX = 3.0, 5_000  # the work on one file
-QUESTION_WORK = 1.0  # what a question gives the work on one file: it ends there, or sooner where the question ends
+QUESTION_WORK = 2.0  # what a question gives the work on one file: it ends there, or sooner where the question ends
 
 
 class _TimeUp(Exception):
@@ -548,6 +549,32 @@ def _each(data, name):
             node.clear()
             if stack:
                 del stack[-1][-1]
+
+
+def document(data):
+    """The text of a Word file: a line per paragraph. A table goes through `table`, so a column that names a secret is judged
+    as in a workbook, and a row stays one line."""
+    out = []
+
+    def said(node):
+        return "".join(n.text or "" if _tag(n) == "t" else " " for n in node.iter() if _tag(n) in ("t", "tab", "br"))
+
+    def walk(node):
+        for child in node:
+            if _tag(child) == "p":
+                out.append(said(child))
+            elif _tag(child) == "tbl":
+                rows = [
+                    [" ".join(said(p) for p in cell.iter() if _tag(p) == "p") for cell in row if _tag(cell) == "tc"]
+                    for row in child
+                    if _tag(row) == "tr"
+                ]
+                out.extend(table(list(enumerate(rows, 1)), "table")[0].split("\n"))
+            else:
+                walk(child)
+
+    walk(ElementTree.fromstring(_Parts(data).read("word/document.xml")))  # noqa: S314  no DOCTYPE or ENTITY passes _Parts
+    return "\n".join(x for x in out if x.strip())
 
 
 def _tag(node):

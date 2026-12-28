@@ -58,13 +58,16 @@ GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet"  # exported as a workbo
 FIND_BYTES, WORKBOOK_BYTES = 2_000_000, 8_000_000  # the most read of one text file for a question, and of one workbook
 # the most of a workbook a question downloads. The work on it is limited by time (drive_text.QUESTION_WORK: what is not
 # reached is counted as unread rows); this only stops a file that could never be worked on (about 10 ms of processor per KB)
-QUESTION_BOOK_BYTES = 256_000
+QUESTION_BOOK_BYTES = 512_000
+# What a question can open. A search for a question asks Drive for these only: it opens three of the ten files it gets, and
+# zips, videos, pictures and PDFs took those places and could never be read (29 of 50 live answers, Dec 28 2026).
+READABLE = (GOOGLE_DOC, GOOGLE_SHEET, drive_text.XLSX, drive_text.DOCX, "application/json")
 # One file is parsed at a time in the whole service: downloads may overlap (the gateway allows three), parsing does not.
 PARSE = threading.Lock()
 SMALL_TEXT = 100_000  # a text file shorter than this may be searched while a better-ranked file is still on its way
 TOKEN_SECONDS = 1800  # Google gives an access token for an hour; it is used for half of that
 QUESTION_SECONDS = (
-    4.2  # a read for a question ends its sockets by then (or by the answer's own end), so a place is given back
+    7.0  # a read for a question ends its sockets by then (or by the answer's own end), so a place is given back
 )
 OWNER_SHA256 = {
     "personal": "46f409d1f24b8a492700db422d65ed2fa94cd8dfc1a2c7e80f8c8401f095a498",
@@ -363,11 +366,14 @@ class Google:
             "next_page_token": listed.get("nextPageToken"),
         }
 
-    def drive_search(self, account, query, limit=MAX_HITS):
+    def drive_search(self, account, query, limit=MAX_HITS, readable=False):
+        """`readable`: only files that `drive_read` can open, for the gateway's own question."""
         check_account(account)
+        kinds = " or ".join([f"mimeType = '{kind}'" for kind in READABLE] + ["mimeType contains 'text/'"])
         q = urllib.parse.urlencode(
             {
-                "q": f"fullText contains '{_quote(query)}' and trashed = false",
+                "q": f"fullText contains '{_quote(query)}' and trashed = false"
+                + (f" and ({kinds})" if readable else ""),
                 "pageSize": min(max(int(limit), 1), MAX_HITS),
                 "fields": "files(id,name,mimeType,modifiedTime,size,webViewLink)",
             }
@@ -490,6 +496,10 @@ class Google:
             held = [self._get(account, "drive", url, raw=True, limit=book_max + 1, binary=True, due=due)]
             if len(held[0]) > book_max:
                 return None, 0, [], "too_large", None
+        elif mime == drive_text.DOCX:
+            held = [self._get(account, "drive", media, raw=True, limit=WORKBOOK_BYTES + 1, binary=True, due=due)]
+            if len(held[0]) > WORKBOOK_BYTES:
+                return None, 0, [], "too_large", None
         elif mime != GOOGLE_DOC and not mime.startswith(TEXT_TYPES):
             return None, 0, [], "not_a_text_file", None
         else:
@@ -523,6 +533,13 @@ class Google:
                     return None, 0, [], "too_large" if str(error) == "too_large" else "not_a_readable_workbook", None
                 except (zipfile.BadZipFile, zlib.error, ParseError):
                     return None, 0, [], "not_a_readable_workbook", None
+            if mime == drive_text.DOCX:
+                try:
+                    held = [drive_text.document(held.pop())]
+                except (ValueError, KeyError, NotImplementedError, RuntimeError, OSError) as error:
+                    return None, 0, [], "too_large" if str(error) == "too_large" else "not_a_readable_document", None
+                except (zipfile.BadZipFile, zlib.error, ParseError):
+                    return None, 0, [], "not_a_readable_document", None
             text, note = held.pop(), None
             if len(text.encode()) >= size:
                 note = "read_in_part" if mark_cut else None  # the file went on past the limit: said, not hidden
