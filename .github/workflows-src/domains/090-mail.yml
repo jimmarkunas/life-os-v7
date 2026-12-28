@@ -1,5 +1,5 @@
   mail:
-    # MAIL-1.2: V7 is the sole owner and writer of the Daily Report "Mail Alerts" region (Production Contract v2.15.12). Its writes are checked against
+    # MAIL-1.2: V7 is the sole owner and writer of the Daily Report "Mail Alerts" region (V8 Production Contract, section 8; see the V8 mail, hiring and recruiters part). Its writes are checked against
     # its own region before they are sent (report_region.ScopedClient), and the.
     needs: [gate]
     if: ${{ always() && needs.gate.result != 'failure' && ((needs.gate.outputs.due_mail == 'true' && needs.gate.outputs.early == 'true') || inputs.physical_mail) }}

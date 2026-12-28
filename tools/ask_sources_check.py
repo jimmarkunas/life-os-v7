@@ -15,7 +15,7 @@ A page that quotes one of the questions holds the test itself: it is taken out o
 FOLDER is private to its owner (mode 0700). QUESTIONS is a JSON list of {"set", "question", "answer"}, `answer` being a
 pattern that a right passage holds; what came back goes to FOLDER/answers.json (mode 0600). Nothing is sent to the gateway,
 so without --service its memory is not asked, and nothing is written to Notion or AuraDB. Output is counts, never a text, title or id. Run
-it inside the limits of the service: `systemd-run --user --scope -q -p CPUQuota=50% -p MemoryMax=256M python3 ...`."""
+it inside the limits of the service: `systemd-run --user --scope -q -p CPUQuota=100% -p MemoryMax=512M python3 ...`."""
 
 import argparse
 import concurrent.futures

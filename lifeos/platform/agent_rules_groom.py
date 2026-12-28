@@ -147,7 +147,7 @@ def _generate(now: datetime | None = None) -> int:
     if not callable(main):
         print("agent-rules-groom: generator_not_merged", flush=True)
         return 0
-    result = main()
+    result = main([])  # its own arguments, never those of the program that calls this one
     print(f"agent-rules-groom: generator {'ok' if result == 0 else 'failed'}", flush=True)
     return result if type(result) is int else 1
 

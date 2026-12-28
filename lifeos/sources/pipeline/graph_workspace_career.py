@@ -54,7 +54,7 @@ def _choice(value):
     return str(((value or {}).get("select") or (value or {}).get("status") or {}).get("name") or "").strip().casefold()
 
 
-def _link(kind, src, dst, today):
+def _link(kind, src, dst, today, basis="confirmed"):
     return {
         "type": kind,
         "src": src,
@@ -65,8 +65,8 @@ def _link(kind, src, dst, today):
         "seen_on": today,
         "source": SOURCE,
         "source_version": today,
-        "basis": "confirmed",
-        "confidence": "high",
+        "basis": basis,
+        "confidence": "high" if basis == "confirmed" else "medium",
         "suppressed": False,
     }
 
@@ -133,8 +133,8 @@ def records(raw_rows, today):
         edges[gw.link_id(_link("AT", gw.record_id(role), gw.record_id(company), today))] = _link(
             "AT", gw.record_id(role), gw.record_id(company), today
         )
-        edges[gw.link_id(_link("SUPPORTS", gw.record_id(role), goal_id, today))] = _link(
-            "SUPPORTS", gw.record_id(role), goal_id, today
+        edges[gw.link_id(_link("SUPPORTS", gw.record_id(role), goal_id, today, "inferred"))] = _link(
+            "SUPPORTS", gw.record_id(role), goal_id, today, "inferred"
         )
 
         for node in (goal, company, role):

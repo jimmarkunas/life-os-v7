@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The daily Notion grooming scan on Oracle (Production Contract, "Notion grooming scan"; Jim, Dec 4 2026: "Daily 9:23 PM CT").
+"""The daily Notion grooming scan on Oracle (V8 Production Contract, "Notion grooming scan"; Jim, Dec 4 2026: "Daily 9:23 PM CT").
 
 A zero-LLM, read-only script: it scans the pages edited since the last run and writes at most one Agent Inbox item a day, nothing on a
 clean day. It loads, by name and in memory only, the four Notion scan tokens and the existing Agent Inbox writer (NOTION_READONLY_TOKEN,
