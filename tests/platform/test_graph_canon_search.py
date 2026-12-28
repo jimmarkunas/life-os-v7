@@ -605,7 +605,12 @@ class Pages(unittest.TestCase):
         fact = search.ask("how many people on windy days", {})["facts"][0]
         self.assertIn("two people", fact["value"])
         self.assertIn("uncertain", fact)
-        self.assertNotIn("weak", self.said(search, "how many people fly a kite")[1])
+        note = {}
+        search.ask("how many people fly a kite", note)
+        self.assertEqual((note.get("weak"), note.get("unmeasured")), (None, True))
+        out = {"facts": [fact], "skipped": {}, "status": "OK"}
+        canon.plainly(out, note, [fact], [])  # it is said, never left out
+        self.assertIn("could not be checked", out["notice"])
         self.embed.down = False
         self.every(search)
         self.assertEqual(search.counts()["unmeasured"], 0)

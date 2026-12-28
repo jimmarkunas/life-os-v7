@@ -319,7 +319,7 @@ def _node(item, kind):
 class CanonSearch:
     def __init__(self, client, path, embed=None):
         self._client, self._path = client, path
-        self._embed = embed or graph_connected.Embedder(timeout=2)  # for a question, which cannot wait
+        self._embed = embed or graph_connected.Embedder(timeout=5)  # for a question: it has eight seconds in all
         self._embed_page = embed or graph_connected.Embedder(timeout=30)
         self._vectors = {}  # passage id -> short vector, sum and norm; whole vectors stay in SQLite
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
@@ -1021,6 +1021,7 @@ class CanonSearch:
             near is not None and not db.execute("SELECT 1 FROM passage WHERE vector IS NOT NULL LIMIT 1").fetchone()
         ):
             note["canon"] = "loading"
+        note.pop("unmeasured", None)
         if facts and near is not None:  # the words alone cannot say that nothing fits
             words = self._words(question)
             every = db.execute("SELECT count(*) FROM passage").fetchone()[0]
@@ -1039,6 +1040,8 @@ class CanonSearch:
                 note["weak"] = True
             else:
                 note.pop("weak", None)
+        elif facts:
+            note["unmeasured"] = True
         cited = len({rows[i][0] for i in shown})
         return {"facts": facts, "freshness": "fresh", "revision": {"source": "notion", "pages": cited}}
 
@@ -1083,7 +1086,9 @@ def settle(out, note):
 
 def plainly(out, note, found, others):
     """Say that nothing fits, also when a source is missing; that one is then named too."""
-    if found and not note.get("weak"):
+    if found and note.get("unmeasured"):  # never as if it had been checked
+        said = "it could not be checked whether these passages fit the question: they only share words with it"
+    elif found and not note.get("weak"):
         said = ""
     elif found and others:
         said = "no page clearly fits this question: their passages are only the nearest"
