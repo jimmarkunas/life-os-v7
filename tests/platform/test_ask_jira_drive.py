@@ -202,9 +202,19 @@ class AskJiraAndDrive(unittest.TestCase):
 
     def test_drive_keeps_its_order_and_the_older_copy_is_tried_when_the_newest_has_no_answer(self):
         rows = [
-            {"id": "old1234567", "name": "Plan", "modified": "2026-01-01T00:00:00Z", "web_view_link": "https://old"},
+            {
+                "id": "old1234567",
+                "name": "Staging plan",
+                "modified": "2026-01-01T00:00:00Z",
+                "web_view_link": "https://old",
+            },
             {"id": "other23456", "name": "Other", "modified": "2026-12-30T00:00:00Z", "web_view_link": "https://o"},
-            {"id": "new1234567", "name": "Plan", "modified": "2026-12-01T00:00:00Z", "web_view_link": "https://new"},
+            {
+                "id": "new1234567",
+                "name": "Staging plan",
+                "modified": "2026-12-01T00:00:00Z",
+                "web_view_link": "https://new",
+            },
         ]
         self.assertEqual([r["id"] for r in gt._newest_first(rows)], ["new1234567", "other23456", "old1234567"])
         texts = {"new1234567": "Nothing here.", "old1234567": "The staging window is Tuesday evening."}
@@ -215,6 +225,80 @@ class AskJiraAndDrive(unittest.TestCase):
             drive_read=lambda acct, ident, *a: {**row[ident], "text": texts.get(ident, "Nothing.")},
         )
         self.assertIn("Tuesday evening", next(f for f in out["facts"] if f["source"] == "drive")["value"])
+
+    def drive_retry(self, text):
+        asked = []
+        file = {"id": "file123456", "name": "Notes", "modified": "2026-12-20T00:00:00Z", "web_view_link": "https://x"}
+        out = self.ask(
+            "When does the Zorblat feeder happen to refill?",
+            drive_search=lambda account, query, n: asked.append(query) or {"results": [file] if len(asked) > 1 else []},
+            drive_read=lambda *a: {**file, "text": text},
+        )
+        return asked, [f for f in out["facts"] if f["source"] == "drive"]
+
+    def test_jira_and_drive_never_cost_a_memory_its_place(self):
+        """Before both were asked for every question an answer held three memories; it still does, beside them."""
+        said = [f"The staging window memory number {n} is kept." for n in range(3)]
+        out = gt._gate(
+            {
+                "facts": [
+                    {"subject": s, "value": v, "source": s.split()[0].casefold(), "authority": a, "cite": s}
+                    for s, v, a in (
+                        ("Jira LOS8-901", "Done", "canonical"),
+                        ("Drive file Plan", "Tuesday", "canonical"),
+                        *((f"Honcho {n}", v, "derived") for n, v in enumerate(said)),
+                    )
+                ]
+            },
+            {},
+            {"question": "When is the staging window?", "_client": "x"},
+            True,
+        )
+        self.assertEqual([f["value"] for f in out["facts"] if f["source"] == "honcho"], said)
+        self.assertEqual({f["source"] for f in out["facts"]}, {"jira", "drive", "honcho"})
+
+    def test_an_empty_drive_search_is_tried_once_with_fewer_words_and_only_a_file_holding_them_all_is_shown(self):
+        asked, facts = self.drive_retry("The zorblat feeder gets a refill on Tuesday.")
+        self.assertEqual(asked, ["zorblat feeder happen refill", "zorblat feeder refill"])
+        self.assertIn("Tuesday", facts[0]["value"])
+        asked, facts = self.drive_retry("The zorblat feeder is painted blue.")  # related, not the answer
+        self.assertEqual((len(asked), facts), (2, []))
+
+    def test_after_a_second_search_names_numbers_times_and_meaning_words_must_all_be_there(self):
+        for question, text in (
+            ("Does the Zorblat crate go to Lima on the next boat?", "The zorblat crate goes on the next boat to Oslo."),
+            ("Is the zorblat crate with Tim on the boat?", "Priya has the zorblat crate on the boat for some time."),
+            ("Is the zorblat crate due in May by boat?", "The zorblat crate may be due by boat in June."),
+            ("What is the new zorblat crate price?", "The old zorblat crate price is low."),
+            ("Who opens the zorblat crate at 3am in Oslo?", "Priya opens the zorblat crate."),
+            ("Which zorblat crates should not get a label?", "Zorblat crates that get a label: red."),
+            ("Who packed the zorblat crate of 1,200 bolts?", "Priya packed the zorblat crate of 1,300 and 200 bolts."),
+            ("What is in the zorblat crate version 2.1?", "The zorblat crate version 1.2 holds bolts."),
+            ("What is in zorblat crate B?", "The zorblat crate C holds bolts."),
+            ("How many zorblat crates did Jim order?", "Priya made the order of four zorblat crates."),
+            ("did jim happen to pay the zorblat crate deposit?", "Priya did pay the zorblat crate deposit."),
+            ("Jim should get which zorblat crate paint?", "Priya should get the blue zorblat crate paint."),
+            ("does the zorblat crate go to lima on the next boat?", "The zorblat crate goes on the next boat to oslo."),
+            (
+                "is the zorblat crate on the staging boat for Quill?",
+                "The zorblat crate for Quill is on the production boat.",
+            ),
+            (
+                "is the zorblat crate for Quill due in may by boat?",
+                "The zorblat crate for Quill is due by boat in june.",
+            ),
+            (
+                "what is the new zorblat crate price in the Quill contract?",
+                "The old zorblat crate price in the Quill contract.",
+            ),
+        ):
+            self.assertFalse(gt._drive_fits("Notes", text, question, True), question)
+            row = {"key": "LOS8-901", "summary": "Notes", "status": "Done", "updated": "2026-12-20", "text": text}
+            out = self.ask(question, jira_text=lambda w, n, row=row: [{**row, "retried": True}])
+            self.assertFalse([f for f in out["facts"] if f["source"] == "jira"], question)
+        self.assertTrue(
+            gt._drive_fits("Notes", "Tim has the zorblat crate on the boat.", "Can Tim get the zorblat crate?", True)
+        )
 
 
 LIMITS = {}
@@ -274,7 +358,9 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
 
     def test_it_asks_for_tickets_holding_most_words_together_and_drops_words_that_say_little(self):
         seen = []
-        _search({"summary": [], "text": [], "full": []}, seen)(self.WORDS, 8)
+        one = _issue("LOS8-7", "Weekly Mac backup", "a")
+        _search({"summary": [one], "text": [], "full": _full([one])}, seen)(self.WORDS, 8)
+        seen = [s for s in seen if s[0] != "full"]
         self.assertEqual(sorted(f for f, _, _ in seen), ["summary", "text"])
         for _, jql, _ in seen:
             self.assertNotIn(" left", jql)  # a word that says little is not asked
@@ -282,6 +368,20 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
             self.assertTrue(all(len(c.split()) >= 3 for c in clauses), clauses)  # never one word alone
         text = next(j for f, j, _ in seen if f == "text")
         self.assertTrue(all(len(c.split('"')[1].split()) == 4 for c in text.split(" OR ")))  # 5 words: all but one
+
+    def test_a_search_that_finds_nothing_is_tried_once_more_with_fewer_words_and_no_time(self):
+        one = _issue("LOS8-7", "Zorblat feeder", "a")
+        seen = []
+        texts = lambda jql: [one] if jql.count(" OR ") < 4 else []  # noqa: E731  the first search asks five groups
+        words = ["zorblat", "feeder", "happens", "morning", "crate", "14:30"]
+        got = _search({"summary": [], "text": texts, "full": _full([one])}, seen)(words, 8)
+        self.assertEqual([(r["key"], r.get("retried")) for r in got], [("LOS8-7", True)])
+        again = [jql for field, jql, _ in seen if field == "text"][-1]
+        self.assertNotIn("happens", again)
+        self.assertNotIn("1430", again)
+        self.assertEqual(sum(f != "full" for f, _, _ in seen), 3)  # once more, not again and again
+        unread = _search({"summary": [], "text": texts, "full": OSError("down")}, [])
+        self.assertEqual(unread(words, 8), [])  # as empty as before the second search, not "Jira is down"
 
     def test_25_candidates_come_by_title_only_and_the_whole_text_is_read_for_the_best_few_in_one_request(self):
         titled = _issue("LOS8-7", "Weekly Mac backup", "the weekly Mac backup ran")

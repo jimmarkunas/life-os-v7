@@ -94,7 +94,9 @@ class DriveQuestions(unittest.TestCase):
             "ask_sources",
             {"question": "What phrase is stated in SAMPLE-42?", "_client": "mac-claude-code"},
             self.st(
-                drive_search=lambda a, q, n: {"results": [{"id": i} for i in files][:n]},
+                drive_search=lambda a, q, n: {
+                    "results": [{"id": i, "name": f"SAMPLE-42 {files[i][0]}"} for i in files][:n]
+                },
                 drive_read=lambda a, i, find, question: {**doc, "id": i, "name": files[i][0], "text": files[i][1]},
             ),
         )
@@ -103,7 +105,7 @@ class DriveQuestions(unittest.TestCase):
 
     def test_a_read_that_raises_names_that_file_and_the_next_hit_is_read(self):
         doc = {"name": "Made-up note", "web_view_link": "https://drive.example/file", "modified": "2026-12-20"}
-        hits = [{"id": "gone12345678", "name": "Made-up gone file"}, {"id": "note12345678"}]
+        hits = [{"id": "gone12345678", "name": "SAMPLE-42 gone file"}, {"id": "note12345678", "name": "SAMPLE-42 note"}]
 
         def drive_read(account, file_id, find, question):
             if file_id.startswith("gone"):
@@ -122,8 +124,7 @@ class DriveQuestions(unittest.TestCase):
         allowed = [True]
 
         def drive_read(account, file_id, find, question):
-            if not file_id.startswith("sheet"):
-                allowed[0] = False  # the right ends here and never comes back: the reads run together
+            allowed[0] = False  # the right ends while the file is read and never comes back
             return {"name": "Made-up sheet", "text": None}
 
         with mock.patch.object(gt, "_drive_allowed", lambda *_a: allowed[0]):
@@ -131,7 +132,12 @@ class DriveQuestions(unittest.TestCase):
                 "ask_sources",
                 {"question": "What phrase is stated in SAMPLE-42?", "_client": "mac-claude-code"},
                 self.st(
-                    drive_search=lambda a, q, n: {"results": [{"id": "sheet1234567"}, {"id": "note12345678"}]},
+                    drive_search=lambda a, q, n: {
+                        "results": [
+                            {"id": "sheet1234567", "name": "SAMPLE-42 sheet"},
+                            {"id": "note12345678", "name": "SAMPLE-42 note"},
+                        ]
+                    },
                     drive_read=drive_read,
                 ),
             )
@@ -333,14 +339,14 @@ class DriveQuestions(unittest.TestCase):
                 "text": "The kites are painted blue in May.",
             }
 
-        hits = [{"id": "gone12345678", "name": "Made-up vault"}, {"id": "note12345678", "name": "Kite notes"}]
+        hits = [{"id": "gone12345678", "name": "Painted vault"}, {"id": "note12345678", "name": "Kite notes"}]
         out = gt.run(
             "ask_sources",
             {"question": "What does the document say about painted kites?", "_client": "mac-claude-code"},
             self.st(drive_search=lambda *_a: {"results": hits}, drive_read=read),
         )
         self.assertEqual(out.get("unreadable_files"), 1)
-        self.assertNotIn("Made-up vault", str(out))
+        self.assertNotIn("Painted vault", str(out))
 
     def test_a_failed_drive_read_is_reported_as_unreadable_not_as_no_file(self):
         def unavailable(*_args):

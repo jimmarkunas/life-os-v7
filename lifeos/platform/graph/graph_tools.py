@@ -329,6 +329,7 @@ READ_BUDGET = (
 ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 4.8, 2.5, 0.6
 DRIVE_PLACES = threading.BoundedSemaphore(3)  # file reads at once, over every question in the service
 DRIVE_SECONDS = 4.2  # Drive's own limit for the search and every read together (the answer's `_due` ends it sooner); late is left out and named once
+DRIVE_RETRY_ROOM = 1.0  # seconds that must be left to search Drive once more, with fewer words
 DRIVE_SPARE = 0.4  # seconds kept to weigh the files that were read, when a better-ranked one is late
 DRIVE_WHY = collections.Counter()  # why a Drive step failed, for the gateway only: never shown, never a name or an id
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
@@ -629,6 +630,9 @@ def _memory_verified(state, args, nodes, edges, subject, ended=False):
 
 
 DRIVE_HITS = 3  # how many search hits are tried for one the reader can open
+DRIVE_NEXT = (
+    0.5  # seconds an ordinary question must still have to start the next file: it is read after the one before it
+)
 DRIVE_FOUND = 10  # how many files one search brings back: the newest of them is tried first, not the first one listed
 
 
@@ -667,9 +671,41 @@ def _drive_query(question):
     return " ".join(sorted(out, key=len, reverse=True)[:DRIVE_WORDS])[:300]
 
 
-def _drive_fits(name, part, question):
+def _drive_fewer(question, query):
+    """The second Drive search for a question whose first one (`query`) found nothing: at most three of its most telling
+    words, never a time or filler (ids first, then names, then the longest), one fewer than before at least; "" when that
+    leaves fewer than two."""
+    untimed = re.sub(r"\d{1,2}:\d{2}(?: ?[ap]m\b)?|\b\d{1,2} ?[ap]m\b", " ", question, flags=re.I)
+    tokens = drive_text.cased(untimed)
+    names = {t.casefold() for t in tokens if t[0].isupper()}
+    words = list(dict.fromkeys(t.casefold() for t in drive_text.telling(tokens) if _drive_words(t)))
+    words.sort(key=lambda w: (w.isalpha() or w.isdigit(), w not in names, -len(w)))
+    size = min(jira_ticket.RETRY_WORDS, len(query.split()) - 1, len(words))
+    return " ".join(words[:size]) if size >= 2 else ""
+
+
+def _by_name(rows, question, ident=None):
+    """The found files an ordinary question may open, in the order they are tried: those whose name holds a word of the
+    question, the ones that hold more of them first (drive_text._held counts as _drive_fits does), then the rest,
+    found by their content only. They are read one at a time, and only while time is left."""
+    asked = _drive_words(question)
+    if ident and not any(str(ident).casefold() in str(r.get("name") or "").casefold() for r in rows):
+        return rows[
+            :DRIVE_HITS
+        ]  # an id that no file name holds: only the content can tell, so the three best are tried
+    held = [(len(drive_text._held(str(r.get("name") or "").casefold(), asked)), r) for r in rows]
+    named = [r for _, r in sorted((x for x in held if x[0]), key=lambda x: -x[0])]
+    return (named + [r for n, r in held if not n])[:DRIVE_HITS]
+
+
+def _drive_fits(name, part, question, retried=False):
     """True when the file name and the passage together hold as much of the question as Jira's rule asks of a ticket: a short
-    question needs all its words, a longer one three fifths of them (two at least)."""
+    question needs all its words, a longer one three fifths of them (two at least). A file found by the second search needs
+    every word of the question but filler, and every name, number and time, however long the question."""
+    if retried:
+        asked = drive_text.fit_words(question, drive_text.asked_words(question))
+        text = f"{name}\n{part}"
+        return drive_text.holds_named(text, question) and asked <= drive_text._held(text.casefold(), asked)
     asked = _drive_words(question)
     said = drive_text._held(f"{name} {part}".casefold(), asked)
     return bool(asked) and (
@@ -688,10 +724,10 @@ def _jira_words(question):
     asked = drive_text.asked_words(question)
     asked = (asked - jira_ticket.LOW) or asked
     written = {}
-    for word in re.findall(r"[A-Za-z0-9]+", question):
+    for word in drive_text.cased(question):
         for stem in drive_text.asked_words(word):
-            written.setdefault(stem, word.casefold())
-    return asked, sorted((written.get(w, w) for w in asked), key=lambda w: (-len(w), w))
+            written.setdefault(stem, word)
+    return asked, sorted((written.get(w, w) for w in asked), key=lambda w: (-len(w), w.casefold()))
 
 
 def _jira_text(args, state, now):
@@ -715,6 +751,9 @@ def _jira_text(args, state, now):
     facts = []
     # a ticket whose title names TGP or TPG stays out whole; for the rest only what would be shown is checked (below)
     rows = [r for r in rows if not graph_workspace_exclude.TGP.search(r["summary"])]
+    retried = any(r.get("retried") for r in rows)
+    if retried:  # found by fewer words: every word but filler must be there ("new" and "old" are none)
+        asked = drive_text.fit_words(question, drive_text.asked_words(question))
     held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
     rare = {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2} if len(rows) >= 5 else set()
     rare = rare or set(asked)
@@ -727,6 +766,8 @@ def _jira_text(args, state, now):
         if part and graph_workspace_exclude.shown_left_out(row["summary"], part):  # still a doubt: nothing is shown
             part = ""
         said = drive_text._held(f"{row['summary']} {part}".casefold(), asked)
+        if retried and not (asked <= said and drive_text.holds_named(f"{row['summary']}\n{part}", question)):
+            part = ""  # a record that lacks a word of the question may say the opposite
         if part and (rare <= said if len(asked) <= SHORT else len(said) >= need and said & rare):
             facts.append((len(said), row["updated"], row, part))
     facts.sort(key=lambda f: (f[0], f[1]), reverse=True)  # the best fit first, then the newest
@@ -885,6 +926,7 @@ def _asked(source, args, state, now):
             if not query:
                 return _drive_none(args, account, now) if quiet else None
             pool = concurrent.futures.ThreadPoolExecutor(max_workers=DRIVE_HITS + 1)
+            quits = {}  # per file: set when the question stops waiting for it, or is over; its work ends then
             try:
                 began = time.monotonic()
                 limit = began + DRIVE_SECONDS
@@ -892,9 +934,9 @@ def _asked(source, args, state, now):
                     # a little before the answer stops waiting for Drive: what was read in time can still be used
                     limit = min(limit, args["_due"] - DRIVE_SPARE)
 
-                def _within_limit(future):
+                def _within_limit(future, by=None):
                     """-> (finished, value or None); a call that raised is finished with None; one still running is not."""
-                    concurrent.futures.wait([future], timeout=max(0.0, limit - time.monotonic()))
+                    concurrent.futures.wait([future], timeout=max(0.0, (by or limit) - time.monotonic()))
                     if not future.done():
                         return False, None
                     return True, (future.result() if future.exception() is None else None)
@@ -912,6 +954,16 @@ def _asked(source, args, state, now):
                 fetched = found.get("fetched_at") if isinstance(found, dict) else None
                 if not isinstance(rows, list):
                     return None
+                retried = False
+                if not rows and quiet and not args.get("_find") and limit - time.monotonic() >= DRIVE_RETRY_ROOM:
+                    fewer = _drive_fewer(args["question"], query)
+                    if fewer:  # Drive wants every word: it is asked once more for fewer of them, inside the same limit
+                        # late or failed: None
+                        _, again = _within_limit(pool.submit(search, account, fewer, DRIVE_FOUND))
+                        if not _drive_allowed(args, state, account, "drive_search") or _stopped(args):
+                            return None
+                        if isinstance(again, dict) and isinstance(again.get("results"), list):
+                            rows, fetched, retried = again["results"], again.get("fetched_at"), True
                 if not rows and quiet:
                     return _drive_none(args, account, now, fetched)
                 if not rows:
@@ -935,6 +987,12 @@ def _asked(source, args, state, now):
                 hits = [h for h in rows[:DRIVE_HITS] if isinstance(h, dict) and isinstance(h.get("id"), str)]
                 if len(hits) < len(rows[:DRIVE_HITS]) or not _drive_allowed(args, state, account, "drive_read"):
                     return None
+                if quiet:  # an ordinary question opens a file whose name has to do with it; one found by content only comes last
+                    hits = _by_name(
+                        [h for h in rows if isinstance(h, dict) and isinstance(h.get("id"), str)],
+                        args["question"],
+                        args.get("_find"),
+                    )
                 # the reads run together, not one after the other; they are weighed in relevance order, the first that fits wins
                 # the whole service has DRIVE_PLACES file reads at a time, over every question: a question gets a place in
                 # its own time or leaves Drive out; a read that outlives its question keeps its place until it ends
@@ -943,17 +1001,26 @@ def _asked(source, args, state, now):
                 if not DRIVE_PLACES.acquire(timeout=max(0.0, limit - time.monotonic())):
                     DRIVE_WHY["no_place"] += 1
                     return memory_router._LATE
-                places = 1 + sum(DRIVE_PLACES.acquire(blocking=False) for _ in hits[1:])
+                # an ordinary question reads one file at a time (the next only when it is needed); a named one reads together
+                places = 1 if quiet else 1 + sum(DRIVE_PLACES.acquire(blocking=False) for _ in hits[1:])
 
                 turns = [threading.Event() for _ in hits]  # set when a file is worked on, failed, or never started
 
-                def held_read(rank, h):
+                def held_read(rank, h, end):
+                    quit_ = quits[rank]
+
+                    def over():
+                        return quit_.is_set() or _stopped(args)
+
                     def wait_turn():  # the better-ranked files go first, while they are inside Drive's limit
                         return all(
                             turns[k].wait(max(0.0, limit - time.monotonic())) or turns[k].is_set() for k in range(rank)
                         )
 
-                    mark, mark_for = drive_text.PARSE_TURN.set(wait_turn), drive_text.READ_FOR.set((h, limit))
+                    mark, mark_for = (
+                        drive_text.PARSE_TURN.set(wait_turn),
+                        drive_text.READ_FOR.set((h, end, over, quiet)),
+                    )
                     try:
                         if _stopped(args):  # the question is over: no file is opened for it
                             return None
@@ -969,22 +1036,50 @@ def _asked(source, args, state, now):
                         turns[rank].set()
                         DRIVE_PLACES.release()
 
-                reads = [pool.submit(held_read, k, h) for k, h in enumerate(hits[:places])]
-                for k, future in enumerate(reads):  # a read cancelled before it began gives its place back too
+                reads = []
+
+                ends = {}
+
+                def start(k):
+                    # one file at a time: while a later file may still be read, this one has two thirds of the time that is left
+                    now = time.monotonic()
+                    ends[k] = now + (limit - now) * 2 / 3 if quiet and k < len(hits) - 1 else limit
+                    quits[k] = threading.Event()
+                    future = pool.submit(held_read, k, hits[k], ends[k])
+                    # a read cancelled before it began gives its place back too
                     future.add_done_callback(
-                        lambda f, k=k: (DRIVE_PLACES.release(), turns[k].set()) if f.cancelled() else None
+                        lambda f: (DRIVE_PLACES.release(), turns[k].set()) if f.cancelled() else None
                     )
-                for event in turns[places:]:  # files that got no place are not waited for
-                    event.set()
-                if isinstance(args.get("_note"), dict):  # files that got no place were not opened: counted, never named
-                    for h in hits[places:]:
-                        args["_note"].setdefault("unreadable", set()).add(h["id"])
-                for hit, future in zip(hits, reads, strict=False):
+                    reads.append(future)
+
+                for k in range(places):
+                    start(k)
+                if not quiet:
+                    for event in turns[places:]:  # files that got no place are not waited for
+                        event.set()
+                    if isinstance(args.get("_note"), dict):  # they were not opened: counted, never named
+                        for h in hits[places:]:
+                            args["_note"].setdefault("unreadable", set()).add(h["id"])
+                for k, hit in enumerate(hits):
                     file_id = hit["id"]
-                    finished, got = _within_limit(future)
+                    if k >= len(reads):
+                        if not quiet:
+                            break
+                        # the next file only when the one before was read and does not fit, and time is left for it
+                        short = limit - time.monotonic() < DRIVE_NEXT
+                        if short or not DRIVE_PLACES.acquire(blocking=False):
+                            late_file = True
+                            DRIVE_WHY["out_of_time" if short else "no_place"] += 1
+                            if isinstance(args.get("_note"), dict):
+                                args["_note"].setdefault("unreadable", set()).update(h["id"] for h in hits[k:])
+                            break
+                        start(k)
+                    finished, got = _within_limit(reads[k], ends[k])
                     if not finished:  # this file is late: counted, never named; a lower one that is read may still fit
+                        quits[k].set()  # and its work ends here: nothing of it goes on after the question
                         late_file = True
                         DRIVE_WHY["out_of_time"] += 1
+                        turns[k].set()  # a later file is not held back by this one
                         if isinstance(args.get("_note"), dict):
                             args["_note"].setdefault("unreadable", set()).add(file_id)
                         continue
@@ -1012,7 +1107,7 @@ def _asked(source, args, state, now):
                                 ""  # client matter (TGP, TPG) in the file's name or the passage shown: it shows nothing
                             )
                         fits = (
-                            _drive_fits(name, part, args["question"])
+                            _drive_fits(name, part, args["question"], retried)
                             if quiet
                             else drive_text.answers(f"{name} {part}", args["question"])
                         )
@@ -1058,6 +1153,8 @@ def _asked(source, args, state, now):
                     },
                 }
             finally:
+                for event in quits.values():  # the question is over: no read goes on working for it
+                    event.set()
                 pool.shutdown(wait=False, cancel_futures=True)  # a late call is left behind, never waited for
         target = {
             "source": source,
@@ -1632,7 +1729,7 @@ def _on_topic(question, out, args, near, seconds):
 
 
 def _gate(out, state, args, remember):
-    """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows
+    """WP4: at most three cited facts and one place more each for Jira and Drive, canonical first; for a natural question nothing already shown to this client shows
     again but the canonical status and the memories that answer, and a memory that answers keeps a place."""
     shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
     before = set(shown)
@@ -1669,7 +1766,13 @@ def _gate(out, state, args, remember):
         ),
         None,
     )  # a repeated question still answers with its canonical status, once
+    # Jira and Drive are asked for every ordinary question and bring a place of their own: they never cost a memory its place
+    brought = {i["fact"]["source"] for i in got["items"] if not i["subject"].startswith("status ")} & {"jira", "drive"}
     room = context_gate.MAX_ITEMS - bool(status)
+    if remember and brought:
+        far = lambda i: i["fact"]["source"] == "honcho" and (i["fact"].get("_near") or RELATED) < RELATED
+        got["items"] = [i for n, i in enumerate(got["items"]) if n < room or not far(i)]  # only what fits fills them
+        room += len(brought)
     kept = _keep_memory(got["items"], room) if remember else got["items"][:room]
     if remember:
         keys, later = [i["key"] for i in kept], SHOWN.get()
