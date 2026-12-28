@@ -806,7 +806,11 @@ def _jira_words(question):
     (out, left, run, day) neither ask nor count. Jira gets the words as written ("stale"), not as counted ("stal"): its
     own word endings would not meet the cut ones."""
     asked = drive_text.asked_words(question)
-    asked = (asked - jira_ticket.LOW - FIELD_WORDS) or asked
+    asked = (asked - jira_ticket.LOW) or asked
+    # a short question needs every word, a longer one three in five: a field word goes only when that asks no more of a ticket
+    fewer = asked - FIELD_WORDS
+    if fewer and jira_ticket.needed(len(fewer)) <= jira_ticket.needed(len(asked)):
+        asked = fewer
     written = {}
     for word in drive_text.cased(question):
         for stem in drive_text.asked_words(word):
@@ -1060,7 +1064,8 @@ def _asked(source, args, state, now):
             }
         if source == "drive":
             account = "bytalos" if re.search(r"\bbytalos\b", args["question"], re.I) else "personal"
-            search, read = state.get("drive_search"), state.get("drive_read")
+            # a question opens what it finds, so it asks only for files that can be opened; a summary names any file
+            search, read = state.get("drive_find") or state.get("drive_search"), state.get("drive_read")
             if not callable(search) or not callable(read) or not _drive_allowed(args, state, account, "drive_search"):
                 return None
             quiet = bool(args.get("_quiet"))  # an ordinary question: a file that does not fit is no fact and no failure
@@ -2061,6 +2066,10 @@ def _owner_facts(question, args, state):
             for t in followup["owed_by_jim"]["items"]
         ]
         sources.append(followup["source"])
+    jira = commitments.get("jira") or {}
+    if jira.get("status") == "ok" and jira["owed_by_jim"]["items"]:
+        owed += [f"{t['key']} {t['text']} (due {t['due']})" for t in jira["owed_by_jim"]["items"]]
+        sources.append(jira["source"])
     if owed:
         cite = {"source": " + ".join(sources), "revision": pack.get("generated_ct")}
         facts.append(
@@ -2102,9 +2111,23 @@ def _says(text, name):
     )
 
 
+# words that say what is asked, not which project: never enough to pick one
+_ASKING = frozenset(
+    "the and for with from about into what whats how where when who which why is are was were has have had changed change "
+    "changes new latest status current currently summary summarize summarise understanding project projects tell me my our "
+    "jim know should this that its doing does going stand state update updates".split()
+)
+
+
+def _project_words(text):
+    return {w for w in graph_life_key.norm(text).split() if len(w) > 2 and w not in _ASKING}
+
+
 def _project(question, args, state, deadline):
-    """-> ("Project:<name>", its row or None) for the one project the question names, else (None, None). Rows come from
-    the jim_context pack, under the caller's own live jim_context grant; graph projects are matched by slug."""
+    """-> ("Project:<name>", its row or None, []) for the one project the question names, (None, None, [names]) when two or
+    more fit it equally well, else (None, None, []). Rows come from the jim_context pack, under the caller's own live
+    jim_context grant; graph projects are matched by slug. A project is found by its everyday name: the words of the
+    question against the words of each title; the best is the one most of whose title words the question holds."""
     said = f" {graph_life_key.norm(question)} "
     try:
         nodes = _serve(state)[0]
@@ -2112,20 +2135,30 @@ def _project(question, args, state, deadline):
         nodes = {}
     for node_id in nodes:
         if node_id.startswith("Project:") and f" {graph_life_key.norm(node_id[8:].replace('-', ' '))} " in said:
-            return node_id, None
+            return node_id, None, []
     read = state.get("jim_context")
     if read is None or not _canonical_allowed(args, state, "jim_context"):
-        return None, None
+        return None, None, []
     pack = memory_router._finish(memory_router._start(lambda _q: read(), question), deadline)
     if not isinstance(pack, dict):
-        return None, None
+        return None, None, []
     projects = pack.get("projects") or {}
-    hits = []
+    asked, scored = _project_words(question), []
     for row in projects.get("projects") or []:
         head = graph_life_key.norm(re.split(r"[(:]| - ", str(row.get("summary") or ""))[0])
-        if len(head) > 3 and f" {head} " in said:
-            hits.append({**row, "name": head, "fetched_ct": projects.get("fetched_ct")})
-    return (f"Project:{hits[0]['name']}", hits[0]) if len(hits) == 1 else (None, None)
+        words = _project_words(head)
+        shared = len(words & asked)
+        if len(head) > 3 and shared and shared * 2 >= len(words):  # at least half the title's own words
+            scored.append(
+                ((shared, shared / len(words)), {**row, "name": head, "fetched_ct": projects.get("fetched_ct")})
+            )
+    if not scored:
+        return None, None, []
+    best = max(score for score, _ in scored)
+    top = [row for score, row in scored if score == best]
+    if len(top) > 1:
+        return None, None, sorted({row["name"] for row in top})
+    return f"Project:{top[0]['name']}", top[0], []
 
 
 def _summary(question, args, state, now):
@@ -2147,7 +2180,20 @@ def _summary(question, args, state, now):
         target = found["entity"] if found else None
         if not target:
             guess = _within(find_by, lambda: _project(question, args, state, find_by))
-            target, row = (None, None) if guess is memory_router._LATE else guess
+            target, row, choice = (None, None, []) if guess is memory_router._LATE else guess
+            if choice:  # two projects fit the words equally well: they are named, none is guessed
+                return {
+                    "status": "AMBIGUOUS",
+                    "candidates": [{"project": name} for name in choice],
+                    "why": f"{len(choice)} active projects fit the words you asked equally well: name the one you mean",
+                    "facts": [],
+                    "conflicts": [],
+                    "used": [],
+                    "skipped": {},
+                    "skill": _skill("current-understanding"),
+                    "plan": [],
+                    "fetched_at": ct_stamp.stamp(now),
+                }
     if not target or target.split(":", 1)[0] not in ("Person", "Company", "Project"):
         return None
     kind, name = target.split(":", 1)
@@ -2234,25 +2280,62 @@ def _summary(question, args, state, now):
         }
 
     def jira(_question):
-        more = {"revised": _iso(row.get("updated")), "ref": row["key"]}
-        facts = [{"subject": "status", "value": row.get("status") or "unknown", **more}]
+        # the day the status changed, never the day the ticket was last touched; a due date says no day of its own
+        facts = [
+            {
+                "subject": "status",
+                "value": row.get("status") or "unknown",
+                "revised": _iso(row.get("status_changed")),
+                "ref": row["key"],
+            }
+        ]
         if row.get("due"):
-            facts.append({"subject": "due", "value": row["due"], **more})
+            facts.append({"subject": "due", "value": row["due"], "revised": "", "ref": row["key"]})
         return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": row.get("fetched_ct")}}
+
+    def people(_question):
+        """A person's relationship as the jim_context pack gives it (Jim's own words or the people graph): the served graph
+        does not carry it. Read under the caller's own jim_context grant, beside the other sources."""
+        read = state.get("jim_context")
+        pack = read() if callable(read) else None
+        part = (pack.get("people") if isinstance(pack, dict) else None) or {}
+        wanted = graph_life_key.norm(name)
+        facts = [
+            {
+                "subject": "relationship",
+                "value": str(p["relationship"]),
+                "revised": "",
+                "ref": str(p.get("relationship_source") or "people graph"),
+                "slot": "relationship",
+            }
+            for p in part.get("people") or []
+            if isinstance(p, dict)
+            and graph_life_key.norm(p.get("name")) == wanted
+            and str(p.get("relationship") or "unknown") != "unknown"
+            and not graph_workspace_exclude.left_out({"relationship": str(p["relationship"])})
+            and not graph_workspace_exclude.names_bytalos({"relationship": str(p["relationship"])})
+        ][:1]
+        return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": part.get("fetched_ct")}}
 
     def authorized(source, _phase):
         if source == "drive":
             account = "bytalos" if re.search(r"\bbytalos\b", question, re.I) else "personal"
             return all(_drive_allowed(args, state, account, tool) for tool in ("drive_search", "drive_read"))
-        if source == "jira":
+        if source in ("jira", "people"):
             return _canonical_allowed(args, state, "jim_context")
         if not _canonical_allowed(args, state, SOURCE_TOOL[source]):
             return False
         return source != "graph" or not _graph_reads_canonical(args, state) or _canonical_routes_allowed(args, state)
 
-    providers = {"graph": graph, "honcho": honcho, "drive": drive, "jira": jira}
+    providers = {"graph": graph, "honcho": honcho, "drive": drive, "jira": jira, "people": people}
     _memory_items(state, args, name)  # the one read, made before the providers run side by side, so they share it
-    order = [s for s in providers if (s != "jira" or row) and (s != "graph" or not row)]
+    order = [
+        s
+        for s in providers
+        if (s != "jira" or row)
+        and (s != "graph" or not row)
+        and (s != "people" or (kind == "Person" and callable(state.get("jim_context"))))
+    ]
     left = max(0.0, min(memory_router.BUDGET, deadline - TAIL_SECONDS - time.monotonic()))
     out = memory_router.reason(question, providers, authorized, sources=order, budget=left)
     if shared:

@@ -14,8 +14,10 @@ from datetime import date, datetime, timedelta, timezone
 import re
 import time
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import ct_stamp, followup_threads
 from lifeos.platform.clock import CT
+from lifeos.platform.graph import graph_workspace_exclude as exclude
+from lifeos.platform.jira.jira_ticket import OWED_PROJECTS
 from lifeos.platform.notion.notion_ids import configured_id
 
 OPS = {
@@ -42,6 +44,7 @@ SYSTEM_MAILBOX = re.compile(
 PLAN_WORDS = re.compile(r"\b(relocat\w*|move to|moving to|London)\b", re.I)
 GOALS_CHARS = 1500
 TITLE_CHARS = 120
+JIRA_OWED_READ = 25
 QUARTER_TITLE = re.compile(r"^Q([1-4]) (20[0-9]{2})\b")
 LABELS = {"owed-by-jim": "owed_by_jim", "owed-to-jim": "owed_to_jim"}
 MACHINE_PAGE = "Jim Astro Data (Machine)"
@@ -440,6 +443,33 @@ def _followup(state, now):
     return out
 
 
+def _jira_owed(state, now):
+    """Open tickets assigned to Jim that carry a due date: something he owes. Read now, never copied into a store.
+    Personal projects only; asked only while the switch COMMITMENTS says `on`."""
+    source = "Jira: Jim's dated tickets"
+    read = state.get("jira_owed")
+    if read is None:
+        return _unknown(source)
+    try:
+        rows = read(JIRA_OWED_READ)
+    except Exception:  # noqa: BLE001
+        return _unknown(source)
+    items = [
+        {"key": row["key"], "text": str(row.get("summary") or "")[:TITLE_CHARS], "due": row["due"]}
+        for row in rows
+        if row.get("due")
+        and row["key"].partition("-")[0] in OWED_PROJECTS
+        and not exclude.left_out([row.get("summary") or ""])
+        and not exclude.names_bytalos([row.get("summary") or ""])
+    ]
+    return {
+        "status": "ok",
+        "source": source,
+        "fetched_ct": _ct(now),
+        "owed_by_jim": {"count": len(items), "items": items[:LIMIT]},
+    }
+
+
 def _projects(state, now):
     source = "Jira: JFM In Progress"
     read = state.get("jira")
@@ -454,7 +484,8 @@ def _projects(state, now):
         "source": source,
         "fetched_ct": _ct(now),
         "projects": [
-            {k: row.get(k) for k in ("key", "summary", "status", "due", "updated")} for row in rows[: LIMIT + 2]
+            {k: row.get(k) for k in ("key", "summary", "status", "due", "updated", "status_changed")}
+            for row in rows[: LIMIT + 2]
         ],
     }
 
@@ -472,6 +503,8 @@ def run(op, args, state):
         "followup": _followup,
         "projects": _projects,
     }
+    if state.get("commitments_on"):
+        parts["jira_owed"] = _jira_owed
     timing = {}
 
     def timed(name):
@@ -487,11 +520,14 @@ def run(op, args, state):
         done = {name: pool.submit(timed, name) for name in parts}
         got = {name: future.result() for name, future in done.items()}
     vision, text = got["goals"]
+    commitments = {"todoist": got["todoist"], "followup": got["followup"]}
+    if "jira_owed" in got:
+        commitments["jira"] = got["jira_owed"]
     return {
         "goals": vision,
         "location": _location(now, text, got["pointers"]),
         "people": got["people"],
-        "commitments": {"todoist": got["todoist"], "followup": got["followup"]},
+        "commitments": commitments,
         "projects": got["projects"],
         "seconds": timing,
         "generated_ct": _ct(now),
@@ -503,6 +539,7 @@ def wire(environ, state, sources):
     """Fill the state from the sources the gateway already holds: the Notion read client and fetcher, the people graph, the Todoist reader, the Followup read and the Jira search."""
     state.update(sources)
     state["zone"] = CT
+    state["commitments_on"] = followup_threads.switched_on(environ)
     state["ids"] = lambda name: configured_id(name, environ)
     state.setdefault("people_table", lambda since: read_people_table(since, environ))
 

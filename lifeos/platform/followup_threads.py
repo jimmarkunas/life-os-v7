@@ -29,6 +29,7 @@ CLASSES = {"waiting", "owed", "value_add", "outcome_thread"}
 # Commitments (step 43): off unless the switch COMMITMENTS says `on`. The person is read from the words of the item, so it is always
 # a guess; nothing is stored, sent or created.
 _NAME = r"[A-Z][a-z'\-]+(?: [A-Z][a-z'\-]+){0,2}"
+_NAMED_OWNER = re.compile(rf"^({_NAME})\s*:")
 _NAMED_LAST = re.compile(rf"(?<![A-Za-z])(?:with|to|from) ({_NAME})$")
 _NAMED_FIRST = re.compile(rf"^(?:(?:with|to|from) )?({_NAME})(?=\s*:| (?:for|to|about|on|re|the|a|an)\b|$)")
 _NOT_A_NAME = frozenset(
@@ -46,7 +47,7 @@ def switched_on(environ=None):
 
 def person_in(outcome):
     """-> the person the words of an item seem to name, else None. A guess, never a fact."""
-    for pattern in (_NAMED_LAST, _NAMED_FIRST):
+    for pattern in (_NAMED_OWNER, _NAMED_LAST, _NAMED_FIRST):
         found = pattern.search(str(outcome or "").strip())
         if found and not set(found.group(1).split()) & _NOT_A_NAME:
             return found.group(1)
