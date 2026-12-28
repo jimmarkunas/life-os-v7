@@ -32,6 +32,11 @@ class Mask(unittest.TestCase):
             ("Shed passphrase: tulip kite river | Owner: Pat", "kite river"),
             ("Pass: tulip kite | Owner: Pat", "tulip kite"),
             ("PW: tulip | Owner: Pat", "tulip"),
+            ("Password: tulip.2026 | Owner: Pat", "tulip.2026"),
+            ("Password: TULIP-2026 | Owner: Pat", "TULIP-2026"),
+            ("Password: 2026-12-28 | Owner: Pat", "2026-12-28"),
+            ("Password: ok tulip | Owner: Pat", "tulip"),
+            ("The password is kept in tulipville | Pat", "tulipville"),
             ("Pat password - tulip9", "tulip9"),
             ("Pat\nPassword:\ntulip kite", "tulip kite"),
             ("The new password is new tulip | Pat", "tulip"),
@@ -67,7 +72,9 @@ class Mask(unittest.TestCase):
                 "Decision: Test | Pass: 12 of 14 | Login: x",
             ],
         )
-        self.assertNotIn("tulip", " ".join(mask.table([["Site", "Pass"], ["Shed", "tulip kite"]])))
+        self.assertNotIn(
+            "tulip", " ".join(mask.table([["Site", "Pass"], ["Shed", "tulip kite"], ["Barn", "tulip.net"]]))
+        )
         rows = [["Shed", "Password", "Color"], ["North", "two words", "red"], ["South", "Doppler", "blue"]]
         self.assertEqual(
             mask.table(rows)[1:],

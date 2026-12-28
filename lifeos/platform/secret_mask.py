@@ -39,7 +39,7 @@ _TITLE = re.compile(rf"^\W*(?:[\w'-]+ ){{0,2}}(?:{_WORDS}|pass)\W*(?:\([^)]*\))?
 _LABEL = re.compile(
     rf"^\W*(?:[\w'-]+ ){{0,2}}(?:{_WORDS})\s*:?\W*$", re.I
 )  # alone on its line: the value may be on the next
-_COUNT = re.compile(r"^\W*\d+ ?(?:of|/) ?\d+\b", re.I)
+_COUNT = re.compile(r"\d{1,3} ?(?:of|/) ?\d{1,3}\W*", re.I)
 _KNOWN = re.compile(  # what stands there when it is no secret: a state, or the place where the secret is kept
     r"^\W*(?:|in|the|a|an|at|by|not|no|none|yes|n/?a|tbd|unknown|set|unset|reset|new|old|changed|rotated|kept|stored|held|needed|"
     r"required|missing|done|ok|pass(?:ed)?|fail(?:ed)?|doppler|bitwarden|keychain|1password|vault|google|github|oracle|"
@@ -53,14 +53,10 @@ _ORDINARY = re.compile(  # a ticket, day, time, version, count or address
 
 
 def _chosen(value):
-    """Does what stands behind a password's name look like the password? All of it is judged: one may be several words."""
-    words = value.strip().split()
-    if _COUNT.match(value) or (_ORDINARY.match(words[0]) and not words[0].strip("\"'").isdigit()):
-        return False
-    if all(_KNOWN.match(w) for w in words):
-        return False
-    says = _KNOWN.match(words[0]) and not re.match(r"\W*(?:the|a|an|new|old|set|by|only)\b", words[0], re.I)
-    return not says or any(re.search(r"\d", w) and not _ORDINARY.match(w) for w in words)
+    """Is what stands behind a password's name to be hidden? Yes, whatever its form: a password may look like a word, a
+    day, a ticket or an address, so nothing is guessed. It stays only when every word is a known one for a state or a
+    place ("in Bitwarden", "rotated"), or it is a count ("12 of 14")."""
+    return not (_COUNT.fullmatch(value.strip()) or all(_KNOWN.match(w) for w in value.split()))
 
 
 def _given(value):
