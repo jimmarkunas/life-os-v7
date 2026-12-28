@@ -17,7 +17,7 @@ Read for live-window state and replies; see [start.md](start.md) for lifecycle r
 <!-- rule:agent-dispatch-evidence -->
 - To ping a window, use `agent_dispatch`; it reports delivery, a new start or refusal. A new Orca tab alone does not prove the window began work.
 - `agent_reply` reads the answer to one dispatch from that window's transcript or its signed Buzz report. Match it by the dispatch key and ticket; do not use a later unrelated turn as evidence.
-- If a delivery is held until a window becomes idle, keep it pending until the route reports delivery or refusal. Do not poll or send a second dispatch under a new key.
+- A dispatch refused as `window_busy` is not stored and is not delivered later. Send it again with the same key when a window is free.
 - Reply states distinguish an answer (`replied`), work still running (`working`), no answer (`no_reply_yet`), and a refusal with its reason. Match an answer by dispatch key and ticket.
 
 ## Boundaries

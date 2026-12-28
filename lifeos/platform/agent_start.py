@@ -308,26 +308,6 @@ def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp, mono
             return {"state": "live", **row, "recent": [x[:300] for x in lines[1:21]]}
 
         @staticmethod
-        def hold(agent, ticket, key, text, surface=None, window=None):
-            """-> {"state": "held"} once the Mac keeps the message until the window is idle (it delivers it itself, confirms it and records the end), else {"state": "failed", ...}."""
-            if (
-                not valid_agent(agent)
-                or not TICKET.match(ticket)
-                or not KEY.match(key)
-                or surface not in (None, *SURFACES)
-                or (window is not None and not (str(window).isdigit() and len(str(window)) <= 8))
-            ):
-                return {"state": "failed", "reason": "invalid_argument"}
-            code, out = call(
-                ["hold", agent, ticket, key] + ([surface] if surface else []) + ([str(window)] if window else []), text
-            )
-            return (
-                {"state": "held"}
-                if code == 0 and out.startswith("held ")
-                else {"state": "failed", "reason": "hold_failed"}
-            )
-
-        @staticmethod
         def reply(agent, key, window=None):
             """-> {"state": replied | working | no_reply_yet | dispatch_not_found | transcript_not_found | none_live, ...}: that window's answer
             to the dispatch with that key, read on the Mac from the window's own transcript; {"error": ...} when the Mac cannot be asked."""

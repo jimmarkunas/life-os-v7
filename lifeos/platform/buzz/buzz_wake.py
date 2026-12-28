@@ -227,12 +227,12 @@ class Wake:
                     ),
                 },
             )
-            if out.get("state") in ("started", "held_until_idle"):
+            if out.get("state") == "started":
                 self.watch(lambda: self._await_ack(e, to, agent, window, out, pending))
             else:
                 self.pending.pop(e["id"], None)
             self._rec(
-                "wake" if out.get("state") in ("started", "held_until_idle") else "not_delivered",
+                "wake" if out.get("state") == "started" else "not_delivered",
                 e,
                 f"{agent}: {out.get('state')}",
             )
@@ -261,7 +261,7 @@ class Wake:
                 self.pending.pop(e["id"], None)
                 self._rec("ack", e, f"{agent}: handoff_ack")
                 return
-            if out.get("state") not in ("started", "held_until_idle"):
+            if out.get("state") != "started":
                 self.pending.pop(e["id"], None)
                 return
             if started and self.clock() >= deadline:
