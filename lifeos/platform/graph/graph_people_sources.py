@@ -497,7 +497,9 @@ def _linkedin_people(run_day, excluded):
                 "SELECT p.person_key, p.display_name, p.connected_on, p.last_observed, "
                 "s.company_name, s.title, s.source_observed_at, s.position_state, "
                 "(SELECT MAX(imported_at) FROM v7_network_batches WHERE status='COMPLETE' AND imported_at IS NOT NULL), "
-                "(SELECT MAX(connected_on) FROM v7_network_people WHERE status='ACTIVE') "
+                "(SELECT MAX(connected_on) FROM v7_network_people WHERE status='ACTIVE'), "
+                "(SELECT COUNT(*) FROM v7_network_batches WHERE status<>'COMPLETE' AND id > "
+                "(SELECT COALESCE(MAX(id), 0) FROM v7_network_batches WHERE status='COMPLETE')) "
                 "FROM v7_network_people p LEFT JOIN v7_network_positions s ON s.person_id=p.id "
                 "WHERE p.status='ACTIVE' ORDER BY p.id, s.first_observed"
             )
@@ -525,6 +527,11 @@ def _linkedin_people(run_day, excluded):
     if datetime.now(CENTRAL_ZONE) - imported > timedelta(days=7):
         # an old import still holds dated positions: load them, reported partial and stale (dropping them retired every Drive company link)
         excluded.update(people_linkedin_degraded=1, people_linkedin_partial=1, people_linkedin_reason="stale")
+    if records[0][10]:
+        # a newer import stopped halfway, so old and new rows are mixed: never "only old", whatever the age
+        excluded.update(
+            people_linkedin_degraded=1, people_linkedin_partial=1, people_linkedin_reason="import_unfinished"
+        )
     rows = []
     for person_key, name, connected, observed, company, title, position_day, state, *_ in records:
         day = position_day or observed or connected or run_day
@@ -765,6 +772,9 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, 
         return who
 
     def edge(etype, src, dst, ref, day, basis="confirmed"):
+        held = edges.get((etype, src, dst))
+        if etype == "WORKS_AT" and held and held["evidence_at"] > day:
+            return  # an older source never replaces a newer word of the same employer
         edges[(etype, src, dst)] = dict(
             type=etype, src=src, dst=dst, ws="Personal", evidence_at=day, basis=basis, ref=ref
         )

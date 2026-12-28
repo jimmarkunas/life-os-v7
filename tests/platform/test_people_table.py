@@ -168,7 +168,15 @@ class PeopleTable(unittest.TestCase):
         self.assertIn("Sam Sample", str(nodes))
         self.assertEqual({e["ref"] for e in edges}, {"drive:people2-2026-12-01"})
         self.assertEqual({e["evidence_at"] for e in edges}, {"2026-12-01"})
-        for bad, why in (("error", "store_error"), ("partial", "cut_short")):
+        table.replace("contacts", [{**row("contacts", "Sam Sample"), "day": "2027-01-05"}], now=later)
+        edges = J.table_people_records(
+            "2027-02-13", {}, table, later, only=("contacts", "linkedin"), old_ok=("linkedin",)
+        )[1]
+        self.assertEqual(
+            [(e["ref"].split(":")[0], e["evidence_at"]) for e in edges if e["type"] == "WORKS_AT"],
+            [("contacts", "2027-01-05")],
+        )
+        for bad, why in (("error", "store_error"), ("partial", "import_unfinished")):
             table.record("linkedin", bad, why, now=later)
             self.assertNotIn("Sam Sample", str(read()[1]), bad)
         table.replace("linkedin", [], now=later)
