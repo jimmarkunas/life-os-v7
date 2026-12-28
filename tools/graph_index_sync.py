@@ -207,7 +207,7 @@ def quarter_pages(notion, parent):
     raise graph_sources.SourceError("SOURCE_INCOMPLETE")
 
 
-def jfm_records_live(environ, excluded, now):
+def jfm_records_live(environ, excluded, now, workspace_g2=False):
     """JFM goals and tasks (read-only Jira, credential by name from Bitwarden) and the Notion quarter pages they link to. Any failed read is SOURCE_INCOMPLETE: nothing partial is loaded."""
     secrets = load_secrets({**SOURCE_NAMES, **JIRA_NAMES})
     notion = Notion(
@@ -218,7 +218,7 @@ def jfm_records_live(environ, excluded, now):
     try:
         jira = Jira((environ.get("JIRA_BASE_URL") or "").strip(), secrets["jira_email"], secrets["jira_token"])
         pages = quarter_pages(notion, configured_id("VISION_MASTER_PAGE_ID", environ))
-        return graph_jfm_sources.jfm_records(jira, now.date().isoformat(), excluded, pages)
+        return graph_jfm_sources.jfm_records(jira, now.date().isoformat(), excluded, pages, workspace_g2=workspace_g2)
     except (JiraError, NotionError):
         raise graph_sources.SourceError("SOURCE_INCOMPLETE") from None
 

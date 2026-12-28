@@ -35,6 +35,8 @@ _ADDRESS = re.compile(r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}")
 SECRETS = {
     "notion": "lifeos/edge/NOTION_READONLY_TOKEN",
     "FOLLOWUP_TODOIST_PERSONAL_TOKEN": "lifeos/github-actions/TODOIST_READ_ACCESS",
+    "jira_email": "openclaw/jira/email",
+    "jira_token": "LIFEOS-OpenClaw-Jira",
     **{
         name: f"lifeos/edge/{name}"
         for name in (
@@ -105,9 +107,9 @@ def _words(value):
         return [word for item in value for word in _words(item)]
     if not isinstance(value, dict):
         return []
-    found = [value[n] for n in ("plain_text", "name", "string") if isinstance(value.get(n), str)]
+    found = [exclude.address_words(value[n]) for n in ("plain_text", "name", "string") if isinstance(value.get(n), str)]
     linked = [value[n] for n in ("url", "href", "email") if isinstance(value.get(n), str)]
-    found += [" ".join(word for word in re.split(r"[^A-Za-z]+", text) if word) for text in linked]
+    found += [exclude.address_words(text) for text in linked]
     found += [str(name) for name, item in value.items() if isinstance(item, dict) and "type" in item]
     return found + [word for item in value.values() if isinstance(item, (dict, list)) for word in _words(item)]
 
@@ -504,7 +506,7 @@ def link_people(records, named):
 # ------------------------------------------------------------------------------------------------------------ the list
 
 
-def readers(environ, now, load_secrets, named=None):
+def readers(environ, now, load_secrets, named=None, jira_factory=None):
     """{(workspace, list item): read} with the logins of today. A login that is missing makes its sources unavailable."""
     now = now.replace(tzinfo=None)
     named = named if followup_threads.switched_on(environ) else None
@@ -552,8 +554,36 @@ def readers(environ, now, load_secrets, named=None):
     def base(source, approved, kind, field):
         return database(notion(), rows("Personal", source), approved, kind, field, ids())
 
+    def career_evidence():
+        from lifeos.sources.pipeline import graph_workspace_career as career
+
+        source_id = configured_id("CAREER_EVIDENCE_SOURCE", secrets())
+        if not source_id:
+            raise _fail()
+        raw = [
+            row
+            for page in notion_pages.query(
+                notion(), source_id, {"page_size": 100}, _fail, incomplete="SOURCE_INCOMPLETE", read="SOURCE_INCOMPLETE"
+            )
+            for row in page["results"]
+        ]
+        return career.records(raw, today)
+
+    def jira_projects():
+        from lifeos.sources.pipeline import graph_workspace_jira as projects
+
+        values = secrets()
+        if jira_factory is None:
+            raise Unavailable("SOURCE_INCOMPLETE")
+        jira = jira_factory(
+            (environ.get("JIRA_BASE_URL") or "").strip(), values.get("jira_email", ""), values.get("jira_token", "")
+        )
+        return projects.records(jira, today)
+
     return {
         ("Personal", "move pages"): page_reader("Personal", "notion:move-pages", MOVE_PAGES),
+        ("Personal", "career evidence"): career_evidence,
+        ("Personal", "Jira work and move tickets"): jira_projects,
         ("Personal", "skills and tools"): lambda: base("notion:skills-and-tools", SKILLS_AND_TOOLS, "Skill", "skill"),
         ("Personal", "target companies"): lambda: base("notion:target-companies", TARGET_COMPANIES, "Company", "co"),
         ("Personal", "target companies workbook"): lambda: workbook(
