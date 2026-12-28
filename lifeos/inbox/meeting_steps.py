@@ -141,7 +141,7 @@ def reader(environ, now, owner_names=OWNER_NAMES):
     """-> captures(workspace, account) for the Followup stage: the last two weeks of meetings the Granola helper holds.
     The helper answers on its own socket on Oracle, or at its private address from a runner on the tailnet. No helper, or a
     read that fails, gives nothing but one fixed log line (the stage reads its other sources as before)."""
-    state = {}  # MEETING_STEPS_HOST is set nowhere yet: opening that address to this stage is Jim's yes to give
+    state = {}  # Jim allowed MEETING_STEPS_HOST for the hourly followup job only (Dec 28 2026); list and show, nothing else
     granola_read.wire(environ, state)
     if not state.get("path"):
         state.update(path=(environ.get("MEETING_STEPS_HOST") or "").strip() or None, send=_send)

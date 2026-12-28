@@ -526,11 +526,12 @@ class BitwardenConsumerTests(unittest.TestCase):
                         ):
                             self.assertTrue(settings_at is not None and i > settings_at, (name, job, label))
                             continue
-                        if key in UUIDS:
+                        alias = {
+                            ("interview", "INTERVIEW_ACCEPTANCE_JSON"): "INTERVIEW_ACCEPTANCE_NEGATIVE_JSON",
+                            ("followup", "MEETING_STEPS_HOST"): "IMESSAGE_ALERTS_HOST",
+                        }.get((job, key))
+                        if key in UUIDS or alias:
                             m = self.OUTPUT.fullmatch(str(value).strip())
-                            alias = {
-                                ("interview", "INTERVIEW_ACCEPTANCE_JSON"): "INTERVIEW_ACCEPTANCE_NEGATIVE_JSON"
-                            }.get((job, key))
                             self.assertTrue(
                                 m and m.group(2) in {key, alias} and m.group(1) == loader["id"], (name, job, label, key)
                             )

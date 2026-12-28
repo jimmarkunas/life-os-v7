@@ -205,6 +205,8 @@ DOMAIN_SECRETS = {  # the only secrets each domain job may see
         "GMAIL_OAUTH_REFRESH_TOKEN",
         "FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH",
         "FOLLOWUP_TODOIST_PERSONAL_TOKEN",
+        "IMESSAGE_ALERTS_HOST",  # handed to the stage as MEETING_STEPS_HOST (Jim allowed it Dec 28 2026)
+        "MEETING_STEPS_HOST",
     },
     "outlook": DB | {"GCAL_CALENDAR_ID", "NTFY_TOPIC", "OUTLOOK_CLIENT_ID"},
     "bills": DB
