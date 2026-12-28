@@ -16,6 +16,7 @@ import time
 
 from lifeos.platform import ct_stamp
 from lifeos.platform.clock import CT
+from lifeos.platform.graph import graph_workspace_exclude as exclude
 from lifeos.platform.notion.notion_ids import configured_id
 
 OPS = {
@@ -42,6 +43,7 @@ SYSTEM_MAILBOX = re.compile(
 PLAN_WORDS = re.compile(r"\b(relocat\w*|move to|moving to|London)\b", re.I)
 GOALS_CHARS = 1500
 TITLE_CHARS = 120
+JIRA_OWED_READ = 25
 QUARTER_TITLE = re.compile(r"^Q([1-4]) (20[0-9]{2})\b")
 LABELS = {"owed-by-jim": "owed_by_jim", "owed-to-jim": "owed_to_jim"}
 MACHINE_PAGE = "Jim Astro Data (Machine)"
@@ -440,6 +442,29 @@ def _followup(state, now):
     return out
 
 
+def _jira_owed(state, now):
+    """Open tickets assigned to Jim that carry a due date: something he owes. Read now, never copied into a store."""
+    source = "Jira: Jim's dated tickets"
+    read = state.get("jira_owed")
+    if read is None:
+        return _unknown(source)
+    try:
+        rows = read(JIRA_OWED_READ)
+    except Exception:  # noqa: BLE001
+        return _unknown(source)
+    items = [
+        {"key": row["key"], "text": str(row.get("summary") or "")[:TITLE_CHARS], "due": row["due"]}
+        for row in rows
+        if row.get("due") and not exclude.left_out([row.get("summary") or ""])
+    ]
+    return {
+        "status": "ok",
+        "source": source,
+        "fetched_ct": _ct(now),
+        "owed_by_jim": {"count": len(items), "items": items[:LIMIT]},
+    }
+
+
 def _projects(state, now):
     source = "Jira: JFM In Progress"
     read = state.get("jira")
@@ -470,6 +495,7 @@ def run(op, args, state):
         "people": _people,
         "todoist": _todoist,
         "followup": _followup,
+        "jira_owed": _jira_owed,
         "projects": _projects,
     }
     timing = {}
@@ -491,7 +517,7 @@ def run(op, args, state):
         "goals": vision,
         "location": _location(now, text, got["pointers"]),
         "people": got["people"],
-        "commitments": {"todoist": got["todoist"], "followup": got["followup"]},
+        "commitments": {"todoist": got["todoist"], "followup": got["followup"], "jira": got["jira_owed"]},
         "projects": got["projects"],
         "seconds": timing,
         "generated_ct": _ct(now),

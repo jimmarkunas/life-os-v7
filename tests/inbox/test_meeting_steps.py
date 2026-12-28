@@ -1,0 +1,147 @@
+"""Meeting next steps become Followup evidence; a dated ticket of Jim's own is read when commitments are asked. Made-up data only."""
+
+import unittest
+from datetime import date, datetime, timezone
+from unittest import mock
+
+from lifeos.inbox import followup, meeting_steps as ms
+from lifeos.platform import granola_read, jim_context
+from lifeos.platform.graph import graph_tools as gt
+
+DAY = date(2026, 12, 14)  # a Monday
+NOTES = """## Summary
+- Pat Sample said the plan is fine.
+
+## Next steps
+- Jim: send the sample deck to Pat by 2026-12-18
+- **Pat Sample** to review the draft by Friday
+- Lee Example will book the room on Dec 20
+- Somebody should tidy the notes
+- send the invoice
+
+## Decisions
+- Alex Example: ignore this line, it is under another heading
+"""
+
+
+class Parse(unittest.TestCase):
+    def test_owner_decides_direction_and_the_date_is_read_only_when_stated(self):
+        got = {s["outcome"]: s for s in ms.steps(NOTES, DAY)}
+        self.assertEqual(
+            got["Send the sample deck to Pat"],
+            {"owner": "jim", "who": "Jim", "outcome": "Send the sample deck to Pat", "due": "2026-12-18"},
+        )
+        self.assertEqual((got["Review the draft"]["owner"], got["Review the draft"]["due"]), ("external", "2026-12-18"))
+        self.assertEqual((got["Book the room"]["who"], got["Book the room"]["due"]), ("Lee Example", "2026-12-20"))
+
+    def test_no_named_owner_and_other_headings_are_skipped(self):
+        outcomes = {s["outcome"] for s in ms.steps(NOTES, DAY)}
+        self.assertEqual(len(outcomes), 3)
+        self.assertFalse(any("tidy" in o or "invoice" in o or "ignore" in o for o in outcomes))
+
+    def test_a_step_without_a_date_has_none(self):
+        (step,) = ms.steps("### Action items\n- Jim: call the plumber", DAY)
+        self.assertIsNone(step["due"])
+
+    def test_owner_names_come_from_the_setting(self):
+        (step,) = ms.steps("## Next steps\n- Sam: file the form", DAY, owner_names=("sam",))
+        self.assertEqual(step["owner"], "jim")
+
+
+def meeting(ident="abcdef123456", title="Weekly sync"):
+    return {"id": ident, "start": "2026-12-14T15:00:00+00:00", "title": title}
+
+
+class Evidence(unittest.TestCase):
+    def test_rows_have_the_intake_shape_and_directions(self):
+        rows = ms.evidence(meeting(), NOTES)
+        by = {r["outcome_key"]: r for r in rows}
+        mine, theirs = by["Send the sample deck to Pat"], by["Review the draft"]
+        self.assertEqual(
+            (mine["kind"], mine["owner"], mine["checkpoint"], mine["checkpoint_source"]),
+            ("promise", "jim", "2026-12-18", "source"),
+        )
+        self.assertEqual((theirs["kind"], theirs["owner"]), ("waiting_on", "external"))
+        self.assertTrue(all(r["workspace"] == "personal" and r["link"].startswith("https://") for r in rows))
+
+    def test_client_matter_and_the_other_workspace_are_left_out(self):
+        self.assertEqual(ms.evidence(meeting(title="TGP weekly"), NOTES), [])
+        self.assertEqual(ms.evidence(meeting(title="Bytalos sync"), NOTES), [])
+        self.assertEqual(ms.evidence(meeting(), "## Next steps\n- Jim: send the TGP report"), [])
+
+    def test_the_same_promise_from_two_sources_is_one_commitment(self):
+        steps = ms.evidence(meeting(), "## Next steps\n- Jim: send the sample deck to Pat by 2026-12-18")
+        other = dict(steps[0], link="https://example.com/task/1", checkpoint=None, checkpoint_source="suggested")
+        projection = followup.project(steps + [other], datetime(2026, 12, 15, tzinfo=timezone.utc))
+        self.assertEqual(len(projection.native), 1)
+        self.assertIn("evidence 2", projection.native[0]["notes"])
+
+
+class Reader(unittest.TestCase):
+    def setUp(self):
+        self.listed = {"meetings": [meeting()]}
+        self.now = lambda: datetime(2026, 12, 15, 12, tzinfo=timezone.utc)
+
+    def run_reader(self, workspace="personal", path="/x", fail=False):
+        def search(args, state):
+            if fail:
+                raise granola_read.GranolaError("source_unavailable")
+            return self.listed
+
+        with (
+            mock.patch.object(granola_read, "wire", lambda env, state: state.update(path=path)),
+            mock.patch.object(granola_read, "search", search),
+            mock.patch.object(granola_read, "read", lambda args, state: {"text": NOTES}),
+        ):
+            return ms.reader({}, self.now)(workspace, "acct")
+
+    def test_reads_the_helpers_meetings_for_personal_only(self):
+        self.assertEqual(len(self.run_reader()), 3)
+        self.assertEqual(self.run_reader(workspace="bytalos"), [])
+
+    def test_no_helper_or_a_failed_read_gives_nothing(self):
+        self.assertEqual(self.run_reader(path=None), [])
+        self.assertEqual(self.run_reader(fail=True), [])
+
+
+class JiraOwed(unittest.TestCase):
+    ROWS = [
+        {"key": "LIFE-1", "summary": "Renew the sample permit", "due": "2026-12-30"},
+        {"key": "LIFE-2", "summary": "No date here", "due": None},
+        {"key": "LIFE-3", "summary": "TGP filing", "due": "2026-12-31"},
+    ]
+
+    def test_dated_own_tickets_are_read_now_and_client_matter_is_left_out(self):
+        got = jim_context._jira_owed({"jira_owed": lambda n: self.ROWS}, datetime(2026, 12, 15, tzinfo=timezone.utc))
+        self.assertEqual(
+            got["owed_by_jim"]["items"], [{"key": "LIFE-1", "text": "Renew the sample permit", "due": "2026-12-30"}]
+        )
+
+    def test_no_reader_or_a_failing_one_says_unknown(self):
+        now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+        self.assertEqual(jim_context._jira_owed({}, now)["status"], "unknown")
+        self.assertEqual(jim_context._jira_owed({"jira_owed": lambda n: 1 / 0}, now)["status"], "unknown")
+
+    def test_the_commitments_question_lists_them_as_owed_by_jim(self):
+        pack = {
+            "commitments": {
+                "jira": {
+                    "status": "ok",
+                    "source": "Jira: Jim's dated tickets",
+                    "owed_by_jim": {
+                        "items": [{"key": "LIFE-1", "text": "Renew the sample permit", "due": "2026-12-30"}]
+                    },
+                }
+            },
+            "generated_ct": "now",
+        }
+        with mock.patch.object(gt, "_canonical_allowed", lambda *a: True):
+            facts = gt._owner_facts("What does Jim owe this week?", {}, {"jim_context": lambda: pack})
+        (fact,) = facts
+        self.assertEqual(fact["subject"], "owed by Jim")
+        self.assertIn("LIFE-1 Renew the sample permit (due 2026-12-30)", fact["value"])
+        self.assertIn("Jira", fact["cite"]["source"])
+
+
+if __name__ == "__main__":
+    unittest.main()

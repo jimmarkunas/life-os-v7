@@ -31,6 +31,7 @@ WORK_JQL = (
     "ORDER BY priority DESC, duedate ASC"
 )
 WORK_FIELDS = "summary,status,priority,duedate,updated"
+OWED_JQL = "assignee = currentUser() AND statusCategory != Done AND issuetype != Epic AND duedate is not EMPTY ORDER BY duedate ASC"
 ACTIVE_JQL = 'project = JFM AND status = "In Progress" ORDER BY priority DESC, updated DESC'
 WORK_DEFAULT, WORK_MAX, SUMMARY_MAX = 15, 25, 120
 OPS = {
@@ -422,4 +423,5 @@ def wire(environ, state):
         state["search_text"] = text_searcher(base, email, token)
         state["list"] = lister(base, email, token)
         state["search_active"] = searcher(base, email, token, jql=ACTIVE_JQL)
+        state["search_owed"] = searcher(base, email, token, jql=OWED_JQL)
         state["check_get"] = ticket_check.getter(base, email, token)

@@ -632,7 +632,7 @@ def main():
         "people": (lambda n: auradb_tools.key_people(GRAPH, n)) if auradb_tools and GRAPH.get("client") and GRAPH.get("store") else None,
         "todoist": (lambda: todoist_governed.run("todoist_tasks", {"limit": 200}, TODOIST)) if todoist_governed else None,
         "followup": (lambda: followup_threads.run("followup_threads", {}, {})) if followup_threads else None,
-        "jira": JIRAT.get("search_active")})
+        "jira": JIRAT.get("search_active"), "jira_owed": JIRAT.get("search_owed")})
     if jim_context and graph_tools:
         GRAPH["jim_context"] = lambda: jim_context.run("jim_context", {}, JIMCTX)  # an owner question naming no record answers from the pack
     if canon_drift and source_lookup and LOOKUP["fetchers"].get("notion"):
