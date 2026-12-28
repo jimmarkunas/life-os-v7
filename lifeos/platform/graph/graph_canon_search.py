@@ -28,7 +28,8 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 # The approved root pages: the start of a sha256 of each id, as this repository is public. In this order: product and
 # development, infrastructure, assistant configuration, goals, the Bytalos plan, the application protocol, career; then what
 # hangs beside career: resume and portfolio, the content calendar, three brand strategies, and the table of
-# career evidence. The page above them is no root: health, money, tokens and client notes hang there too, and
+# career evidence; and the doctrine every assistant follows (without the one rule named in _KEPT_BACK). The page above them
+# is no root: health, money, tokens and client notes hang there too, and
 # the pages on how Jim writes hold family stories and words of clients. Nor is the brand
 # page: courses, saved libraries and design files of others hang there.
 # Below those, added Dec 2026: single safe pages from beside and below the roots, never a branch that holds anything
@@ -47,6 +48,7 @@ ROOTS = (
     "6464953a8c12f1e4",
     "c2a13090e34a33ba",
     "f860db6bc6b164dd",
+    "cd11904c7accec47",
     "faa255759f770994",
     "238ae5409423b8dc",
     "d6432003da5ac948",
@@ -71,10 +73,13 @@ ROOTS = (
     "8ba741346d8bdc1a",
     "3627cef02b0e4c53",
 )
+BRANCHES = 14  # that many of them, the first, are whole branches; the rest are single pages
 # A table of job adverts. The listing leaves out most of its older rows; they are counted and not read.
 ADVERTS = ("33d643ff4fa4edb4",)
 # The head of a table of test questions with their answers: such a page would answer the test with itself.
 _TEST = re.compile(r"(?:^|\| *)questions?\b.*\| *(?:right|correct|expected) answers?\b", re.I)
+# One rule of the doctrine is for three assistants only, and an answer here goes to every one of them.
+_KEPT_BACK = re.compile(r"^\W*SAT-P15\b|\bSAT-P15 the well test\b|\bis the well clean\b", re.I)
 # Money papers of an earlier job hang below career.
 _MONEY = re.compile(r"\bpay ?(?:stub|slip|check)s?\b|\bw-?2(?:.?s)?\b|\bunemployment\b|\btax (?:return|form)s?\b", re.I)
 # A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays; what
@@ -341,6 +346,7 @@ class CanonSearch:
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
         self._changing = threading.Lock()  # what is held here and what the file holds change together
         self._listed, self.failed, self.whole, self.gave_up = None, 0, False, False
+        self.not_shown = 0
         try:
             self._load()
         except (sqlite3.DatabaseError, ValueError, TypeError):  # damaged: it holds nothing that Notion does not have
@@ -370,6 +376,13 @@ class CanonSearch:
             for page in {page for page, text in tests if _TEST.search(text)}:
                 db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
                 db.execute("DELETE FROM passage WHERE page = ?", (page,))
+            # and so for the one rule kept back: its passages may be held since a release without this rule
+            held = db.execute(
+                "SELECT rowid, heading || char(10) || text FROM words WHERE heading || text LIKE '%well%' OR heading LIKE '%SAT-P15%'"
+            )
+            for ident in [ident for ident, text in held if _KEPT_BACK.search(text)]:
+                db.execute("DELETE FROM words WHERE rowid = ?", (ident,))
+                db.execute("DELETE FROM passage WHERE id = ?", (ident,))
             if (
                 self._about(db, "below") != "1"
             ):  # nobody wrote down yet what hangs below the pages: each is read once more
@@ -439,8 +452,8 @@ class CanonSearch:
                     concurrent.futures.wait([reading], 1)
                 reading.result()
             self._measure()
-            # "complete" only when every page known, every approved root included, has been read: one that could not be
-            # read, or a root not yet listed or read, keeps the answer saying that pages are still loading
+            # "complete" only when every page known, every approved branch included, has been read: one that could not be
+            # read, or a branch not yet listed or read, keeps the answer saying that pages are still loading
             if (full or was) and self.failed == 0 and self._roots_read():
                 with self._open() as db:
                     self._about(db, "whole", "1")
@@ -451,11 +464,13 @@ class CanonSearch:
             self._listed = time.monotonic() if full else self._listed
 
     def _roots_read(self):
-        """True when every approved root is known and, for a page, read; a table is known when its rows were asked for."""
+        """True when every approved branch is known and every known root page is read; a table is known when its rows were
+        asked for. A single page that a full round of Notion did not show is not loading: it is counted, not waited for."""
         with self._open() as db:
             nodes = {mark(i): kind for i, kind in db.execute("SELECT id, kind FROM node")}
             read = {mark(i) for (i,) in db.execute("SELECT id FROM page")}
-        return all(r in nodes and (nodes[r] != "page_id" or r in read) for r in ROOTS)
+        self.not_shown = sum(r not in nodes for r in ROOTS)
+        return all(r in nodes for r in ROOTS[:BRANCHES]) and all(r in read for r in ROOTS if nodes.get(r) == "page_id")
 
     def _unfinished(self):
         """Pages are known that are not read: the answer says so until they are."""
@@ -638,6 +653,7 @@ class CanonSearch:
             in_table = self._get(db, ident, "page_id")[1].startswith("data_source_id:")
         row = _shown(self._client.call("GET", f"/pages/{ident}").get("properties") or {}) if in_table else ""
         cut = passages({**got, "top": [{"type": "paragraph", "lines": [row]}, *got["top"]]} if row else got)
+        cut = [(heading, text) for heading, text in cut if not _KEPT_BACK.search(f"{heading}\n{text}")]
         below = self._below(got["text"].replace("-", ""))  # first: a page whose children are not known is read again
         # Notion gives the minute of an edit, so what was read within two minutes of it is read again
         final = now - got["modified"].timestamp() > 120
@@ -740,6 +756,7 @@ class CanonSearch:
                 "passages": one("passage"),
                 "unmeasured": one("passage WHERE vector IS NULL"),
                 "failed": self.failed,
+                "roots_not_shown": self.not_shown,
                 "left_out": json.loads(self._about(db, "left_out") or "{}"),
             }
 
