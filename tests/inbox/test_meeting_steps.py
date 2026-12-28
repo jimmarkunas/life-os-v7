@@ -187,7 +187,7 @@ class Reader(unittest.TestCase):
 
         with mock.patch("builtins.print") as said:
             self.run_reader()
-        said.assert_called_once_with("followup: meeting steps listed 5, left out 4, read 1, steps 3")
+        said.assert_called_once_with("followup: meeting steps listed 5, left out 4, read 1, empty summaries 0, steps 3")
         for case, reason in (({"path": None}, "not_configured"), ({"fail": True}, "source_unavailable")):
             with mock.patch("builtins.print") as said:
                 self.assertEqual(self.run_reader(**case), [])

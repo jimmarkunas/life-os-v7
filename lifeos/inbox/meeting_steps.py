@@ -2,7 +2,8 @@
 
 Pure parsing plus one reader for the Granola helper the gateway already holds. A step that names no owner is skipped.
 The owner Jim means Jim owes; any other named person means Jim is owed. Personal only; nothing is stored here: the
-evidence goes to the existing Followup intake, which dedupes the same promise by its outcome text."""
+evidence goes to the existing Followup intake, which dedupes the same promise by its outcome text. Each read prints
+one count-only line (meetings listed, left out, read, empty summaries, steps), so a run that finds nothing says why."""
 
 from datetime import date, datetime, timedelta
 import re
@@ -197,14 +198,15 @@ def reader(environ, now, owner_names=OWNER_NAMES):
             ]
             kept = [m for m in recent if not granola_read.client_meeting(m)]
             listed = sorted(kept, key=lambda m: str(m.get("start") or ""), reverse=True)[:MAX_MEETINGS]
-            rows = []
+            rows, empty = [], 0
             for meeting in listed:
                 read = granola_read.read({"id": meeting["id"], "part": "summary"}, state)
+                empty += not str(read.get("text") or "").strip()
                 rows += evidence(meeting, read["text"], workspace, owner_names)
             # counts only, so a run that finds nothing says so in numbers instead of looking like success
             print(
                 f"followup: meeting steps listed {len(recent)}, left out {len(recent) - len(kept)},"
-                f" read {len(listed)}, steps {len(rows)}"
+                f" read {len(listed)}, empty summaries {empty}, steps {len(rows)}"
             )
             return rows
         except (granola_read.GranolaError, KeyError, TypeError, AttributeError, OSError):

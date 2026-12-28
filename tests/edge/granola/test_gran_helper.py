@@ -38,14 +38,20 @@ def frame(body):
 class Fake:
     """A stand-in for the grans CLI: records every command and answers like it."""
 
-    def __init__(self, signed_in=True, sync_exit=0, hang=False, show_out=None):
+    def __init__(self, signed_in=True, sync_exit=0, hang=False, show_out=None, panels=0):
         self.calls, self.signed_in, self.sync_exit, self.hang, self.show_out = [], signed_in, sync_exit, hang, show_out
+        self.panels, self.waits = panels, []  # panels: an exit code, or "hang"
 
     def __call__(self, argv, capture_output=True, timeout=None, stdin=None):
         self.calls.append(argv[1:])
+        self.waits.append(timeout)
         if self.hang:
             raise subprocess.TimeoutExpired(argv, timeout)
         head = argv[1]
+        if argv[1:3] == ["sync", "panels"]:
+            if self.panels == "hang":
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return subprocess.CompletedProcess(argv, self.panels, b"", b"")
         if head == "sync":
             return subprocess.CompletedProcess(argv, self.sync_exit, b"", b"boom words that must never be returned")
         if head == "auth":
@@ -119,13 +125,13 @@ class Helper(unittest.TestCase):
         db.close()
         return n
 
-    def call(self, body, fake=None, raw=None):
+    def call(self, body, fake=None, raw=None, clock=None):
         fake = fake or Fake()
         out = io.BytesIO()
         gh.main(
             io.BytesIO(raw if raw is not None else frame(body)),
             out,
-            gh.Context(run=fake, grans="/g", db=self.db, contract=contract),
+            gh.Context(run=fake, grans="/g", db=self.db, contract=contract, **({"clock": clock} if clock else {})),
         )
         head, _, rest = out.getvalue().partition(b"\n")
         self.assertEqual(head, b"gran1 %d" % len(rest))
@@ -137,10 +143,34 @@ class Helper(unittest.TestCase):
         db.close()
         return n
 
-    def test_sync_runs_documents_then_transcripts_and_reports_counts_from_the_database(self):
+    def test_sync_runs_documents_then_transcripts_then_recent_panels_and_reports_counts_from_the_database(self):
         reply, fake = self.call({"op": "sync", "nonce": "n1"})
-        self.assertEqual(fake.calls, [["sync", "documents"], ["sync", "transcripts"]])
-        self.assertEqual(reply, {"ok": True, "code": "OK", "nonce": "n1", "documents": 2, "transcripts": 2, "exit": 0})
+        self.assertEqual(fake.calls, [["sync", "documents"], ["sync", "transcripts"], gh.PANELS])
+        self.assertEqual(
+            reply,
+            {
+                "ok": True,
+                "code": "OK",
+                "nonce": "n1",
+                "documents": 2,
+                "transcripts": 2,
+                "panels": "ok",
+                "summaries": 2,  # one in the document, one as a panel; the deleted meeting is not counted
+                "exit": 0,
+            },
+        )
+
+    def test_a_failed_slow_or_late_panels_sync_never_fails_the_sync_and_the_whole_sync_stays_in_its_budget(self):
+        for panels, flag in ((1, "failed"), ("hang", "timeout")):
+            fake = Fake(panels=panels)  # every call takes its whole limit: the slowest a sync can be
+            reply, _ = self.call({"op": "sync", "nonce": "n"}, fake, clock=lambda f=fake: sum(f.waits))
+            self.assertEqual((reply["ok"], reply["panels"], reply["documents"]), (True, flag, 2))
+            self.assertEqual(fake.waits, [35, 35, 14])
+            self.assertLessEqual(sum(fake.waits), gh.SYNC_BUDGET)
+        fake, started = Fake(), []
+        late = lambda: started.append(1) or (sum(fake.waits) + 12 if len(started) > 1 else 0)  # noqa: E731
+        reply, _ = self.call({"op": "sync", "nonce": "n"}, fake, clock=late)  # 12 s went elsewhere first
+        self.assertEqual((reply["ok"], reply["panels"], fake.waits), (True, "skipped", [35, 35]))
 
     def test_a_failed_sync_is_a_fixed_code_and_never_the_cli_output(self):
         reply, _ = self.call({"op": "sync", "nonce": "n"}, Fake(sync_exit=1))
