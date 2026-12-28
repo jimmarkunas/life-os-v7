@@ -2307,6 +2307,8 @@ def _summary(question, args, state, now):
             if isinstance(p, dict)
             and graph_life_key.norm(p.get("name")) == wanted
             and str(p.get("relationship") or "unknown") != "unknown"
+            and not graph_workspace_exclude.left_out({"relationship": str(p["relationship"])})
+            and not graph_workspace_exclude.names_bytalos({"relationship": str(p["relationship"])})
         ][:1]
         return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": part.get("fetched_ct")}}
 
@@ -2613,28 +2615,6 @@ def _answer_sources(args, state, stop):
     if canon:
         providers["notion"] = lambda _q: pages()
     on_demand = _graph_reads_canonical(args, state)
-
-    def people(_question):
-        """A person's relationship as the jim_context pack gives it (Jim's own words or the people graph): the served graph
-        does not carry it. Read under the caller's own jim_context grant, beside the other sources."""
-        read = state.get("jim_context")
-        pack = read() if callable(read) else None
-        part = (pack.get("people") if isinstance(pack, dict) else None) or {}
-        wanted = graph_life_key.norm(name)
-        facts = [
-            {
-                "subject": "relationship",
-                "value": str(p["relationship"]),
-                "revised": "",
-                "ref": str(p.get("relationship_source") or "people graph"),
-                "slot": "relationship",
-            }
-            for p in part.get("people") or []
-            if isinstance(p, dict)
-            and graph_life_key.norm(p.get("name")) == wanted
-            and str(p.get("relationship") or "unknown") != "unknown"
-        ][:1]
-        return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": part.get("fetched_ct")}}
 
     def authorized(source, _phase):
         if source == "drive":

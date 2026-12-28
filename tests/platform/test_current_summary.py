@@ -222,6 +222,10 @@ class CurrentSummary(unittest.TestCase):
         unknown = {"people": {"status": "ok", "people": [{"name": "Pat Sample", "relationship": "unknown"}]}}
         said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda: unknown)["summary"]
         self.assertEqual(said["unknown"], ["relationship"])
+        for words in ("client at TGP", "works at Bytalos"):  # client matter and the work side stay out of this line
+            client = {"people": {"status": "ok", "people": [{"name": "Pat Sample", "relationship": words}]}}
+            shown = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda p=client: p)
+            self.assertNotIn(words, repr(shown))
         denied = self.ask("What should I know before talking to Pat Sample?", client="nobody", jim_context=lambda: pack)
         self.assertNotIn("former colleague", repr(denied))
 
