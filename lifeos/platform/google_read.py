@@ -62,6 +62,7 @@ QUESTION_BOOK_BYTES = 256_000
 # One file is parsed at a time in the whole service: downloads may overlap (the gateway allows three), parsing does not.
 PARSE = threading.Lock()
 SMALL_TEXT = 100_000  # a text file shorter than this may be searched while a better-ranked file is still on its way
+TOKEN_SECONDS = 1800  # Google gives an access token for an hour; it is used for half of that
 QUESTION_SECONDS = (
     4.2  # a read for a question ends its sockets by then (or by the answer's own end), so a place is given back
 )
@@ -120,34 +121,48 @@ def _http(request, opener, timeout=15):
 class Google:
     """`creds(account, service)` -> {"client_id", "client_secret", "refresh_token"} or None (not configured)."""
 
-    def __init__(self, creds, opener=urllib.request.urlopen):
-        self.creds, self.opener, self.tokens = creds, opener, {}
+    def __init__(self, creds, opener=urllib.request.urlopen, kept=None):
+        # `kept`: the gateway's checked access tokens, held in its memory from one call to the next (see `_token`)
+        self.creds, self.opener, self.tokens, self.kept = creds, opener, {}, {} if kept is None else kept
 
     def _token(self, account, service):
         """The access token for one account and service, checked once: Google must report the named account's
-        address (`wrong_account` otherwise)."""
-        if (account, service) not in self.tokens:
-            token = self._exchange(account, service)
-            who, _ = _http(
-                urllib.request.Request(
-                    WHO[service],
-                    headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
-                    method="GET",
-                ),
-                self.opener,
-            )
-            who = who or {}
-            email = (who.get("user") or who).get("emailAddress")
-            if (
-                not isinstance(email, str)
-                or hashlib.sha256(email.strip().lower().encode()).hexdigest() != OWNER_SHA256[account]
-            ):
-                raise GoogleError("wrong_account")
-            self.tokens[(account, service)] = token
-        return self.tokens[(account, service)]
-
-    def _exchange(self, account, service):
+        address (`wrong_account` otherwise). It is used again for TOKEN_SECONDS while the same credential stands behind
+        it: each sign-in is two more calls to Google, and a question reads several files. A refused token is dropped."""
+        if (account, service) in self.tokens:
+            return self.tokens[(account, service)]
         got = self.creds(account, service)
+        mark = hashlib.sha256(repr(sorted(got.items())).encode()).digest() if isinstance(got, dict) else None
+        held = self.kept.get((account, service))
+        if held and held[1] == mark and time.monotonic() < held[2]:
+            self.tokens[(account, service)] = held[0]
+            return held[0]
+        token = self._exchange(got, service)
+        who, _ = _http(
+            urllib.request.Request(
+                WHO[service],
+                headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+                method="GET",
+            ),
+            self.opener,
+        )
+        who = who or {}
+        email = (who.get("user") or who).get("emailAddress")
+        if (
+            not isinstance(email, str)
+            or hashlib.sha256(email.strip().lower().encode()).hexdigest() != OWNER_SHA256[account]
+        ):
+            raise GoogleError("wrong_account")
+        self.tokens[(account, service)] = token
+        self.kept[(account, service)] = (token, mark, time.monotonic() + TOKEN_SECONDS)
+        return token
+
+    def _refused(self, account, service):
+        """Google no longer takes this token (consent withdrawn, or it ended early): the next call signs in again."""
+        self.tokens.pop((account, service), None)
+        self.kept.pop((account, service), None)
+
+    def _exchange(self, got, service):
         if not isinstance(got, dict) or not all(
             isinstance(got.get(k), str) and got[k] for k in ("client_id", "client_secret", "refresh_token")
         ):
@@ -196,10 +211,18 @@ class Google:
             except GoogleError:
                 raise
             except urllib.error.HTTPError as error:
+                if error.code == 401:
+                    self._refused(account, service)
+                    raise GoogleError("consent_revoked") from None
                 raise GoogleError("not_found" if error.code == 404 else "google_unavailable", _why(error)) from None
             except Exception as error:  # noqa: BLE001
                 raise GoogleError("google_unavailable", _why(error)) from None
-        return _http(request, self.opener, self._wait(due))[0]
+        try:
+            return _http(request, self.opener, self._wait(due))[0]
+        except GoogleError as error:
+            if error.reason == "consent_revoked":
+                self._refused(account, service)
+            raise
 
     @staticmethod
     def _wait(due):
@@ -813,9 +836,8 @@ def run(op, args, state):
             if given.get("calendar_id", "primary") != "primary":
                 raise GoogleError("bad_id")
             given["include_attendees"] = "with_words"
-    result = getattr(Google(state["creds"], **({"opener": state["opener"]} if state.get("opener") else {})), op)(
-        account, **given
-    )
+    more = {"opener": state["opener"]} if state.get("opener") else {}
+    result = getattr(Google(state["creds"], kept=state.setdefault("kept", {}), **more), op)(account, **given)
     if loader and op == "drive_search":  # whatever it asks for, the graph loader sees the approved workbook or nothing
         result["results"] = [f for f in result["results"] if file_mark(f.get("id")) == SPONSOR_WORKBOOK]
     now = state["now"]() if state.get("now") else None
