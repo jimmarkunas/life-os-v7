@@ -131,29 +131,43 @@ class AskJiraAndDrive(unittest.TestCase):
         for text in (
             f"| API key | Value |\n| --- | --- |\n| sample123 | {answer} |",  # the column under the heading
             f"| Note | Password |\n| --- | --- |\n| {answer} | sample123 |\n| other | abc9 |",
-            f"API key:\nsample123\n{answer}",  # the label on one line, the value on the next
-            f"## Passwords\n\n- sample123\n\n{answer}",  # a heading over a list
-            f"The API key\n```\nsample123\n```\n{answer}",  # a label over a code block
-            f"### Token\n\n    sample123\n\n{answer}",
+            f"{answer}\n\nAPI key:\nsample123",  # the label on one line, the value on the next
+            f"{answer}\n\n## Passwords\n\n- sample123",  # a heading over a list
+            f"{answer}\n\nThe API key\n```\nsample123\n```",  # a label over a code block
+            f"{answer}\n\n### Token\n\n    sample123",
         ):
             got = self.shown({"text": text})
             self.assertTrue(got and "Tuesday" in got[0]["value"], text)
             self.assertNotIn("sample123", got[0]["value"], text)
 
-    def test_a_heading_table_title_or_short_line_that_holds_the_name_of_a_secret_hides_what_hangs_under_it(self):
+    def test_a_heading_table_title_or_short_line_that_holds_the_name_of_a_secret_hides_all_that_hangs_under_it(self):
         answer = "The staging window is Tuesday."
         for text in (
-            f"## API key values\n- sample123\n- other456\n\n{answer}",  # a heading over a list
+            f"{answer}\n\n## API key values\n- sample123\n- other456",  # a heading over a list
             f"| Note | API key value |\n| --- | --- |\n| {answer} | sample123 |",  # a table titled with the name
-            f"### Tokens in rotation\n\n- sample123\n- other456\n\n{answer}",
-            f"Recovery codes for the staging account:\nsample123\nother456\n\n{answer}",  # a line, then its lines
-            f"## Release notes\n\n{answer}\n\n## Private key backup\n```\nsample123\n```\nmore sample123\n\n## Other",
+            f"{answer}\n\n### Tokens in rotation\n\n- sample123\n\nThe token is sample123.",
+            f"{answer}\n\n## Token values\n\nThe token is sample123.\nmore sample123",  # a sentence too
+            f"{answer}\n\nRecovery codes for the staging account:\nsample123\nother456",
+            f"{answer}\n\n## Private key backup\n```\nsample123\n```\nmore sample123\n\n## Other",
         ):
             got = self.shown({"text": text})
             self.assertTrue(got and "Tuesday" in got[0]["value"], text)
             self.assertNotIn("sample123", got[0]["value"], text)
         plain = "The credential list and the restricted secret rows are checked.\nThe staging window is Tuesday evening"
         self.assertIn("Tuesday", self.shown({"text": plain})[0]["value"])  # the three words alone are no label
+
+    def test_a_line_with_a_secrets_name_and_something_like_its_value_goes_out_but_plain_work_sentences_stay(self):
+        answer = "The staging window is Tuesday."
+        for line in ("My password was Tuesday9.", 'The API key equals "blue"', "The token is sample123."):
+            got = self.shown({"text": f"{answer}\n{line}"})
+            self.assertTrue(got and "Tuesday" in got[0]["value"], line)
+            self.assertNotIn(line[:20], got[0]["value"], line)
+        for line in (
+            "The token was renewed in LOS8-30.",
+            "Rotate the API key every 90 days.",
+            "PR #2745 checks tokens on Dec 27, 2026.",
+        ):
+            self.assertEqual(drive_text.labelled(f"{answer}\n{line}"), f"{answer}\n{line}")  # nothing is left out
 
     def test_two_shared_words_do_not_make_an_answer_to_a_longer_question(self):
         out = self.ask(

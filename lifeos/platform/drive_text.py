@@ -212,8 +212,22 @@ def _names(text):
     return bool(_HOLDS.search(plain) or _LABEL_NAME.match(plain))
 
 
-def _sentence(line):
-    return line.rstrip().endswith((".", "!", "?")) and line.count(" ") > 2
+_NOT_VALUE = re.compile(
+    r"\b[A-Z][A-Z0-9]*-\d+\b|#\d+|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}(?::\d{2})?\s?(?:[AP]M)?\b|\b(?:19|20)\d{2}\b"
+    r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b|`[^`\n]*(?:[/.()])[^`\n]*`",
+    re.I,
+)  # a ticket key, a PR number, a date, a time, a file path or a function name
+_VALUE_LIKE = re.compile(
+    r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{6,}(?![A-Za-z0-9])|\d{4,}"
+    r"|(?:\b(?:is|was|equals?)\b|[:=])\s*[\"'`\u201c\u2018][^\"'`\u201d\u2019\n]+[\"'`\u201d\u2019]",
+    re.I,
+)  # a word with letters and digits of 6 or more, 4 digits in a row, or something in quotes after is, was, equals, ':' or '='
+
+
+def _valued(line):
+    """True when a line holds the name of a secret and something that looks like its value."""
+    plain = re.sub(r"[*_]", " ", line)
+    return bool(_HOLDS.search(plain)) and bool(_VALUE_LIKE.search(_NOT_VALUE.sub(" ", plain)))
 
 
 def _label(line):
@@ -252,8 +266,8 @@ def _block(lines, start, hidden):
 def labelled(text):
     """The text with every value that stands under its label left out with it. A label is a heading, a table title, or a short
     line that is no sentence, that holds the name of a secret (password, PIN, API key, token, card number...). Left out: the
-    table column; for a heading, everything up to the next heading of its level or above (full sentences stay); for a line,
-    the lines up to the next blank line or sentence; and any code block. A sentence that only uses the word (credential,
+    table column; for a heading, everything up to the next heading of its level or above (sentences too); for a line,
+    the lines up to the next blank line; and any code block. Anywhere, a line with a name and a value on it. A sentence that only uses the word (credential,
     secret, restricted) is no label and stays."""
     lines, rows, i = text.split("\n"), [], 0
     while i < len(lines):  # tables first: the column under a title that names a secret
@@ -266,7 +280,8 @@ def labelled(text):
         else:
             rows.append(lines[i])
             i += 1
-    lines, hidden, i = rows, set(), 0
+    lines, i = rows, 0
+    hidden = {n for n, line in enumerate(lines) if _valued(line)}  # a name with a value on one line, sentence or not
     while i < len(lines):
         line = lines[i]
         i += 1
@@ -282,7 +297,7 @@ def labelled(text):
                 if _FENCE.match(lines[j]):
                     j = _block(lines, j, hidden)
                     continue
-                if not _sentence(lines[j]) and lines[j].strip() and not head:
+                if lines[j].strip() and not head:
                     hidden.add(j)
                 j += 1
             continue
@@ -291,7 +306,7 @@ def labelled(text):
         if j < len(lines) and _FENCE.match(lines[j]):
             _block(lines, j, hidden)
             continue
-        while j < len(lines) and lines[j].strip() and not _HEADING.match(lines[j]) and not _sentence(lines[j]):
+        while j < len(lines) and lines[j].strip() and not _HEADING.match(lines[j]):
             hidden.add(j)
             j += 1
     return "\n".join(LEFT_OUT if n in hidden else line for n, line in enumerate(lines))
