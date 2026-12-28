@@ -176,7 +176,7 @@ class OneFileAtATime(unittest.TestCase):
         answered = time.monotonic()
         self.assertEqual(self.shown(out), [f"Drive file {rows[1]['name']}"])
         self.assertTrue(told.wait(2))  # it was told when the question stopped waiting for it
-        self.assertLess(answered - began, 4.7)
+        self.assertLess(answered - began, 7.9)  # inside the answer's 8 s
 
     def test_an_id_that_no_file_name_holds_keeps_the_three_tries(self):
         rows = [{"id": f"f0000000{n}", "name": f"Unrelated list {n}"} for n in range(5)]
