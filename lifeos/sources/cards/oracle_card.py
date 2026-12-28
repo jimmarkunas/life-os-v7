@@ -97,7 +97,7 @@ def run(
     concord_fetch=None,
     reminder_send=None,
 ):
-    host = (environ.get("IMESSAGE_ALERTS_HOST") or "").strip()
+    host = (environ.get("ORACLE_EDGE_HOST") or "").strip()
     anchor = (environ.get("JIRA_CARD_BLOCK_ID") or "").strip()
     if not host or not anchor:
         raise card._fail("ORACLE_NOT_CONFIGURED")

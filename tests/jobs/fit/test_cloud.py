@@ -13,7 +13,7 @@ from tests.jobs.fit.test_fit import GOOD, PROFILE
 
 T = datetime.datetime(2026, 10, 18, 22, 0, 0)
 REF = "0123456789abcdef"
-SHADOW = {"V7_CLOUD_FIT": "shadow", "V7_CLOUD_FIT_PROFILE_REF": REF, "IMESSAGE_ALERTS_HOST": "oracle.example"}
+SHADOW = {"V7_CLOUD_FIT": "shadow", "V7_CLOUD_FIT_PROFILE_REF": REF, "ORACLE_EDGE_HOST": "oracle.example"}
 STATIC = (
     "score",
     "decision",
@@ -167,7 +167,7 @@ class _OffByDefault(Base):
         for environ, code in (
             ({**SHADOW, "V7_CLOUD_FIT_PROFILE_REF": ""}, "PROFILE_REF_UNCONFIGURED"),
             ({**SHADOW, "V7_CLOUD_FIT_PROFILE_REF": "Jim, 15 years"}, "PROFILE_REF_UNCONFIGURED"),
-            ({**SHADOW, "IMESSAGE_ALERTS_HOST": ""}, "FIT_EDGE_NO_HOST"),
+            ({**SHADOW, "ORACLE_EDGE_HOST": ""}, "FIT_EDGE_NO_HOST"),
             ({**SHADOW, "V7_CLOUD_FIT_PER_RUN": "0"}, "PER_RUN_ZERO"),
         ):
             counts = self.run_cloud(environ, endpoint)

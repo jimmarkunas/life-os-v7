@@ -84,7 +84,7 @@ jobs:
           LIFEOS_ACQ_SSH_PRIVATE_KEY: ${{ steps.bws_granola.outputs.LIFEOS_ACQ_SSH_PRIVATE_KEY }}
           LIFEOS_ACQ_SSH_USER: ${{ steps.bws_granola.outputs.LIFEOS_ACQ_SSH_USER }}
           NOTION_INTERVIEW_TOKEN: ${{ steps.bws_granola.outputs.NOTION_INTERVIEW_TOKEN }}
-          IMESSAGE_ALERTS_HOST: ${{ steps.bws_granola.outputs.IMESSAGE_ALERTS_HOST }}
+          ORACLE_EDGE_HOST: ${{ steps.bws_granola.outputs.ORACLE_EDGE_HOST }}
           GRANOLA_LIVE: ${{ env.LIVE == 'true' && inputs.gate_granola_auto == 'on' && 'true' || 'false' }}
         run: python -m lifeos.run granola-auto $([ "$GRANOLA_LIVE" = "true" ] && echo --live)
       - name: Granola auto warning

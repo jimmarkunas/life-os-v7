@@ -82,7 +82,7 @@ class Stage(unittest.TestCase):
 
         def check(label, environ, answer, path, frames, want):
             oracle = Oracle(answer)
-            env = {"IMESSAGE_ALERTS_HOST": "oracle.example", "FIT_EDGE_MODE": "A", **environ}
+            env = {"ORACLE_EDGE_HOST": "oracle.example", "FIT_EDGE_MODE": "A", **environ}
             out = edge.run(0, False, env, oracle, path or manifest())
             self.assertEqual(({k: out.get(k) for k in want}, len(oracle.frames)), (want, frames))
 
@@ -98,7 +98,7 @@ class Stage(unittest.TestCase):
             ("missing file", {}, None, Path("/nonexistent/fixtures.json"), 0, missing),
             ("unknown label", {"FIT_EDGE_MODE": "Z"}, None, None, 0, missing),
             ("modified fixture", {}, None, manifest("0" * 64), 0, {"status": "FIT_EDGE_FIXTURE_HASH"}),
-            ("no host", {"IMESSAGE_ALERTS_HOST": ""}, None, None, 0, unconfigured),
+            ("no host", {"ORACLE_EDGE_HOST": ""}, None, None, 0, unconfigured),
             ("no mode", {"FIT_EDGE_MODE": ""}, None, None, 0, unconfigured),
             ("probe answered ok", negative, lambda f: {}, None, 5, {**probe, "unexpected_reply": 5}),
             ("probe answered bytes", negative, lambda f: b"something", None, 5, {**probe, "unexpected_reply": 5}),

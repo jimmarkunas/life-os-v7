@@ -23,7 +23,7 @@
           LIFEOS_ACQ_SSH_USER: ${{ steps.bws_finish.outputs.LIFEOS_ACQ_SSH_USER }}
           NOTION_API_TOKEN: ${{ steps.bws_finish.outputs.NOTION_API_TOKEN }}
           TINYFISH_API_KEY: ${{ steps.bws_finish.outputs.TINYFISH_API_KEY }}
-          IMESSAGE_ALERTS_HOST: ${{ steps.bws_finish.outputs.IMESSAGE_ALERTS_HOST }}
+          ORACLE_EDGE_HOST: ${{ steps.bws_finish.outputs.ORACLE_EDGE_HOST }}
           V7_CLOUD_FIT: ${{ env.V7_CLOUD_FIT || 'off' }}  # off unless the repository variable says shadow or canary; on is refused in code
           V7_CLOUD_FIT_PROFILE_REF: ""  # the 16-hex reference to Oracle's own brief, a SECRET so it is masked: a repository variable is printed in this step's env header and the repo is public
           TICK_CAP_LINKEDIN: ""  # declared empty so the V7 settings page can fill it; the code's own default applies when both are empty

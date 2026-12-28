@@ -144,7 +144,7 @@ def reader(environ, now, owner_names=OWNER_NAMES):
     state = {}  # the Granola helper's private address, the one the Granola job reads (Jim, Dec 28 2026)
     granola_read.wire(environ, state)
     if not state.get("path"):
-        state.update(path=(environ.get("IMESSAGE_ALERTS_HOST") or "").strip() or None, send=_send)
+        state.update(path=(environ.get("ORACLE_EDGE_HOST") or "").strip() or None, send=_send)
 
     def captures(workspace, account):
         if workspace != "personal":

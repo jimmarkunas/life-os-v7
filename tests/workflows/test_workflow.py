@@ -150,12 +150,12 @@ DOMAIN_SECRETS = {  # the only secrets each domain job may see
         "LIFEOS_ACQ_SSH_PORT",
         "NOTION_INTERVIEW_TOKEN",
         "HIRING_PIPELINE_PAGE_ID",
-        "IMESSAGE_ALERTS_HOST",
+        "ORACLE_EDGE_HOST",
         "NOTION_JOB_LEDGER_DATA_SOURCE_ID",
     },
     "weekly_review": {
         "NOTION_JIRA_TOKEN",
-        "IMESSAGE_ALERTS_HOST",
+        "ORACLE_EDGE_HOST",
         "JIRA_CARD_BLOCK_ID",
         "WEEKLY_REVIEW",
         "WEEKLY_REVIEW_PAGE_ID",
@@ -169,7 +169,7 @@ DOMAIN_SECRETS = {  # the only secrets each domain job may see
     | {
         "LIFEOS_ACQ_SSH_PORT",
         "NTFY_TOPIC",
-        "IMESSAGE_ALERTS_HOST",
+        "ORACLE_EDGE_HOST",
         "NOTION_JIRA_TOKEN",
         "FOLLOWUP_TODOIST_PERSONAL_TOKEN",
         "AMAZON_CARD_BLOCK_ID",
@@ -205,7 +205,7 @@ DOMAIN_SECRETS = {  # the only secrets each domain job may see
         "GMAIL_OAUTH_REFRESH_TOKEN",
         "FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH",
         "FOLLOWUP_TODOIST_PERSONAL_TOKEN",
-        "IMESSAGE_ALERTS_HOST",
+        "ORACLE_EDGE_HOST",
     },
     "outlook": DB | {"GCAL_CALENDAR_ID", "NTFY_TOPIC", "OUTLOOK_CLIENT_ID"},
     "bills": DB
@@ -354,7 +354,7 @@ DOMAIN_SECRETS = {  # the only secrets each domain job may see
         "CLOUD_BACKLOG",
         "FIT_PROFILE_EXTRA_JSON",
         "FIT_PROFILE_JSON",
-        "IMESSAGE_ALERTS_HOST",
+        "ORACLE_EDGE_HOST",
         "LIFEOS_ACQ_SSH_JUMP_HOST",
         "LIFEOS_ACQ_SSH_JUMP_KEY",
         "LIFEOS_ACQ_SSH_JUMP_KNOWN_HOSTS",
@@ -443,7 +443,7 @@ UUIDS = {
     "DOPPLER_WRITE_TOKEN": "f5870c04-ad40-4f86-8e29-b517002352b6",  # record id only, never a value
     "TAILSCALE_OAUTH_CLIENT_ID": "454e12df-637f-4f65-9ec1-b4e30052942f",  # record ids only, never values
     "TAILSCALE_OAUTH_CLIENT_SECRET": "e54f0a84-84c3-47d8-8b5b-b4e30052d6e9",
-    "IMESSAGE_ALERTS_HOST": "6590208b-506d-4238-ab10-b4e30051b25f",
+    "ORACLE_EDGE_HOST": "6590208b-506d-4238-ab10-b4e30051b25f",
     "LIFEOS_ACQ_SSH_JUMP_KEY": "192db2d1-be66-4fca-b9b5-b4e900240507",  # the v7-store-fwd relay key
     # copies of former GitHub values, read through the masking loader (identifiers and addresses, never a plain.
     "LIFEOS_ACQ_SSH_JUMP_HOST": "4d0c7449-ed0a-46c1-9c2c-b503015f8d54",
@@ -479,16 +479,16 @@ HRL_FINISH = (
     | JUMP
     | TS
     | HRL
-    | {"NTFY_TOPIC", "TAILSCALE_OAUTH_CLIENT_ID", "TAILSCALE_OAUTH_CLIENT_SECRET", "IMESSAGE_ALERTS_HOST"}
+    | {"NTFY_TOPIC", "TAILSCALE_OAUTH_CLIENT_ID", "TAILSCALE_OAUTH_CLIENT_SECRET", "ORACLE_EDGE_HOST"}
 )
 _GMAIL = {"GMAIL_OAUTH_CLIENT_ID", "GMAIL_OAUTH_CLIENT_SECRET", "GMAIL_OAUTH_REFRESH_TOKEN"}
 MANUAL_UNREAD = {  # what the old finish job loaded that no stage of the manual job reads (tools/secret_usage.py)
-    "manual_acquire": _GMAIL | {"IMESSAGE_ALERTS_HOST", "NTFY_TOPIC", "OPEN_JOBS_CONTACT"},
+    "manual_acquire": _GMAIL | {"ORACLE_EDGE_HOST", "NTFY_TOPIC", "OPEN_JOBS_CONTACT"},
     "manual_fit": _GMAIL | {"NTFY_TOPIC", "OPEN_JOBS_CONTACT"},
-    "manual_publish": {"IMESSAGE_ALERTS_HOST", "NTFY_TOPIC", "OPEN_JOBS_CONTACT"},
-    "manual_scaleup": _GMAIL | {"IMESSAGE_ALERTS_HOST", "NTFY_TOPIC", "OPEN_JOBS_CONTACT"},
-    "manual_reports": _GMAIL | {"IMESSAGE_ALERTS_HOST", "NTFY_TOPIC"},
-    "manual_maintenance": _GMAIL | {"IMESSAGE_ALERTS_HOST", "OPEN_JOBS_CONTACT"},
+    "manual_publish": {"ORACLE_EDGE_HOST", "NTFY_TOPIC", "OPEN_JOBS_CONTACT"},
+    "manual_scaleup": _GMAIL | {"ORACLE_EDGE_HOST", "NTFY_TOPIC", "OPEN_JOBS_CONTACT"},
+    "manual_reports": _GMAIL | {"ORACLE_EDGE_HOST", "NTFY_TOPIC"},
+    "manual_maintenance": _GMAIL | {"ORACLE_EDGE_HOST", "OPEN_JOBS_CONTACT"},
 }
 PARITY_NAMES = set(
     re.findall(
@@ -534,13 +534,13 @@ LOADED = {
             "NOTION_INTERVIEW_TOKEN",
             "TAILSCALE_OAUTH_CLIENT_ID",
             "TAILSCALE_OAUTH_CLIENT_SECRET",
-            "IMESSAGE_ALERTS_HOST",
+            "ORACLE_EDGE_HOST",
         },
         "granola": {
             "NOTION_INTERVIEW_TOKEN",
             "TAILSCALE_OAUTH_CLIENT_ID",
             "TAILSCALE_OAUTH_CLIENT_SECRET",
-            "IMESSAGE_ALERTS_HOST",
+            "ORACLE_EDGE_HOST",
         },
     },
     "hermes-stage": {
@@ -570,9 +570,7 @@ LOADED = {
             "GMAIL_OAUTH_CLIENT_ID",
         }
     },
-    "fit-edge-test": {
-        "fit_edge": {"TAILSCALE_OAUTH_CLIENT_ID", "TAILSCALE_OAUTH_CLIENT_SECRET", "IMESSAGE_ALERTS_HOST"}
-    },
+    "fit-edge-test": {"fit_edge": {"TAILSCALE_OAUTH_CLIENT_ID", "TAILSCALE_OAUTH_CLIENT_SECRET", "ORACLE_EDGE_HOST"}},
     "diag": {
         "diag": DB,
         "trace": DB | {"GMAIL_OAUTH_CLIENT_SECRET", "GMAIL_OAUTH_REFRESH_TOKEN", "GMAIL_OAUTH_CLIENT_ID"},

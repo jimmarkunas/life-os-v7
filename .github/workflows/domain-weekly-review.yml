@@ -77,7 +77,7 @@ jobs:
           LIFEOS_NOTION_IDS: ""
           NOTION_WEEKLY_REVIEWS_DATA_SOURCE_ID: ""
           NOTION_JIRA_TOKEN: ${{ steps.bws_weekly_review.outputs.NOTION_JIRA_TOKEN }}
-          IMESSAGE_ALERTS_HOST: ${{ steps.bws_weekly_review.outputs.IMESSAGE_ALERTS_HOST }}
+          ORACLE_EDGE_HOST: ${{ steps.bws_weekly_review.outputs.ORACLE_EDGE_HOST }}
         run: python -m lifeos.run weekly-review --limit 0 $([ "$LIVE" = "true" ] && echo --live)
       - name: Weekly LIFE OS Review warning (does not fail the Jobs run)
         if: ${{ always() && steps.weeklyreview.outcome == 'failure' }}

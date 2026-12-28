@@ -102,7 +102,7 @@ class CloudFitCanary(Base):
             "unusable judgment": (self.CANARY, Endpoint(lambda data: reply(data, judgment_raw="not json"))),
             "no reply": (self.CANARY, Endpoint(lambda data: b"")),
             "missing profile reference": ({**self.CANARY, "V7_CLOUD_FIT_PROFILE_REF": ""}, Endpoint()),
-            "missing Oracle host": ({**self.CANARY, "IMESSAGE_ALERTS_HOST": ""}, Endpoint()),
+            "missing Oracle host": ({**self.CANARY, "ORACLE_EDGE_HOST": ""}, Endpoint()),
         }
         for label, (environ, endpoint) in bad.items():
             self.setUp()

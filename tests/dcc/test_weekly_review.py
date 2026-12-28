@@ -596,7 +596,7 @@ class OracleDrive(unittest.TestCase):
         self,
     ):
         n = Notion()
-        out = go(n, env={"IMESSAGE_ALERTS_HOST": "127.0.0.1:1"})  # nothing listens: the connection fails
+        out = go(n, env={"ORACLE_EDGE_HOST": "127.0.0.1:1"})  # nothing listens: the connection fails
         self.assertEqual(out["weeks"][0]["degraded"], ["Drive"])
         text = " ".join(
             b[b["type"]]["rich_text"][0]["text"]["content"]

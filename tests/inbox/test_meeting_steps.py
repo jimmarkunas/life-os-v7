@@ -156,7 +156,7 @@ class Reader(unittest.TestCase):
             out = json.dumps(reply).encode()
             return b"gran1 %d\n" % len(out) + out
 
-        env = {"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock", "IMESSAGE_ALERTS_HOST": "oracle.example"}
+        env = {"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock", "ORACLE_EDGE_HOST": "oracle.example"}
         with mock.patch.object(socket_exchange, "exchange", send):
             self.assertEqual(len(ms.reader(env, self.now)("personal", "acct")), 3)
         self.assertEqual(asked, [("oracle.example", "list"), ("oracle.example", "show")])

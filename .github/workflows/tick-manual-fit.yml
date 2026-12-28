@@ -151,7 +151,7 @@ jobs:
           LIFEOS_ACQ_SSH_PRIVATE_KEY: *a17
           LIFEOS_ACQ_SSH_USER: *a18
           NOTION_API_TOKEN: *a19
-          IMESSAGE_ALERTS_HOST: ${{ steps.bws_finish.outputs.IMESSAGE_ALERTS_HOST }}
+          ORACLE_EDGE_HOST: ${{ steps.bws_finish.outputs.ORACLE_EDGE_HOST }}
           V7_CLOUD_FIT_BACKLOG_MAX: ${{ inputs.prep_pipeline == 'true' && env.V7_CLOUD_FIT_SCHEDULED || env.V7_CLOUD_FIT_BACKLOG_MAX || '0' }}
           V7_CLOUD_FIT_BACKLOG_BUDGET: ${{ inputs.prep_pipeline != 'true' && env.V7_CLOUD_FIT_BACKLOG_BUDGET || '' }}
           V7_CLOUD_FIT_BACKLOG_PAGE: ${{ inputs.prep_pipeline != 'true' && env.V7_CLOUD_FIT_BACKLOG_PAGE || '' }}

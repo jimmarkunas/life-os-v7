@@ -20,7 +20,7 @@ from tests.oraclecloud.test_system_table import limits as good_limits
 
 NOW = dt.datetime(2026, 11, 25, 15, 0, tzinfo=dt.timezone.utc)  # 9:00 AM in Chicago
 ENV = {
-    "IMESSAGE_ALERTS_HOST": " 100.64.0.9 ",
+    "ORACLE_EDGE_HOST": " 100.64.0.9 ",
     "JIRA_CARD_BLOCK_ID": "jira",
     "NOTION_JIRA_TOKEN": "unused",
     "LIFEOS_NOTION_SYSTEM_HEALTH_SOURCE": "src-id",
@@ -201,7 +201,7 @@ class Run(unittest.TestCase):
         self.assertEqual(page.log, [])  # no database row is touched
 
     def test_not_configured_without_a_host_or_the_jira_anchor(self):
-        for env in ({"JIRA_CARD_BLOCK_ID": "jira"}, {"IMESSAGE_ALERTS_HOST": "h"}):
+        for env in ({"JIRA_CARD_BLOCK_ID": "jira"}, {"ORACLE_EDGE_HOST": "h"}):
             with self.assertRaises(card.OracleCardError) as error:
                 self.run_card(database(), env=env)
             self.assertEqual(str(error.exception), "ORACLE_NOT_CONFIGURED")

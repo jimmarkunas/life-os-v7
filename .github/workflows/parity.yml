@@ -67,7 +67,7 @@ jobs:
           GMAIL_OAUTH_CLIENT_ID: ${{ steps.bws_parity.outputs.GMAIL_OAUTH_CLIENT_ID }}
           GMAIL_OAUTH_CLIENT_SECRET: ${{ steps.bws_parity.outputs.GMAIL_OAUTH_CLIENT_SECRET }}
           GMAIL_OAUTH_REFRESH_TOKEN: ${{ steps.bws_parity.outputs.GMAIL_OAUTH_REFRESH_TOKEN }}
-          IMESSAGE_ALERTS_HOST: ${{ steps.bws_parity.outputs.IMESSAGE_ALERTS_HOST }}
+          ORACLE_EDGE_HOST: ${{ steps.bws_parity.outputs.ORACLE_EDGE_HOST }}
           INTERVIEW_ACCEPTANCE_JSON: ${{ steps.bws_parity.outputs.INTERVIEW_ACCEPTANCE_JSON }}
           INTERVIEW_ACCEPTANCE_NEGATIVE_JSON: ${{ steps.bws_parity.outputs.INTERVIEW_ACCEPTANCE_NEGATIVE_JSON }}
           JIRA_API_TOKEN: ${{ steps.bws_parity.outputs.JIRA_API_TOKEN }}
