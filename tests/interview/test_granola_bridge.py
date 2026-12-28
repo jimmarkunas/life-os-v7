@@ -6,7 +6,7 @@ from lifeos.interview import granola_bridge as gb, granola_match, granola_oracle
 from lifeos.interview.models import Ownership
 from tests.interview.test_granola_write import make_notion, ROUND, UUID, envelope
 
-ENV = {"NOTION_INTERVIEW_TOKEN": "t", "HIRING_PIPELINE_PAGE_ID": "p", "IMESSAGE_ALERTS_HOST": "oracle.test"}
+ENV = {"NOTION_INTERVIEW_TOKEN": "t", "HIRING_PIPELINE_PAGE_ID": "p", "ORACLE_EDGE_HOST": "oracle.test"}
 DAY = "2026-10-13"
 
 

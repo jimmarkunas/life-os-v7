@@ -66,6 +66,8 @@ KINDS = {
 # They live only in Aura and the private sources; the repository, a log and a test never hold a real one. Absent is allowed, so a load that has no name stays valid.
 OPTIONAL = {
     **{k: ("name",) for k in ("Company", "Page", "Skill", "Industry")},
+    "Project": ("name",),
+    "Decision": ("name",),
     "Person": ("name", "alias", "rel", "relc"),
     "Role": ("name", "start", "end"),
     "Meeting": ("name", "next", "count"),
@@ -239,7 +241,16 @@ def validate_node(node):
     return node
 
 
-def validate_edge(edge, ids):
+_NAME_MATCH = re.compile(r"-name-match(?:-\d{4}-\d{2}-\d{2})?$")
+
+
+def name_only(ref):
+    """True for a source that ties a person to a link by name alone: such a link is inferred, never confirmed."""
+    return isinstance(ref, str) and _NAME_MATCH.search(ref) is not None
+
+
+def validate_edge(edge, ids, stored=False):
+    """`stored`: a row read back from the graph or a backup, which may date from before the name-match rule."""
     etype = edge.get("type")
     if etype not in EDGE_TYPES:
         raise Refused("EDGE_NOT_ALLOWED")
@@ -250,6 +261,8 @@ def validate_edge(edge, ids):
         if edge["ws"] not in WORKSPACES:
             raise Refused("VALUE_NOT_ALLOWED:ws")
         if edge["basis"] not in ("confirmed", "inferred"):
+            raise Refused("VALUE_NOT_ALLOWED:basis")
+        if not stored and edge["basis"] == "confirmed" and name_only(edge["ref"]):
             raise Refused("VALUE_NOT_ALLOWED:basis")
         for name in ("evidence_at", "ref"):
             if not isinstance(edge[name], str) or _NOTION_ID.search(edge[name]) or not _PATTERN[name].match(edge[name]):
@@ -271,14 +284,14 @@ def edge_key(edge):
     return (edge["type"], edge["src"], edge["dst"])
 
 
-def validate_all(nodes, edges):
+def validate_all(nodes, edges, stored=False):
     """-> ({node id: node}, {edge key: edge}) when every record is allowed, else Refused. No namespace or cap rule here."""
     by_id = {}
     for node in nodes:
         by_id[node_id(validate_node(dict(node)))] = {**node, "suppressed": bool(node.get("suppressed", False))}
     by_edge = {}
     for edge in edges:
-        validate_edge(edge, by_id)
+        validate_edge(edge, by_id, stored)
         by_edge[edge_key(edge)] = {**edge, "suppressed": bool(edge.get("suppressed", False))}
     return by_id, by_edge
 

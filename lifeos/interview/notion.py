@@ -160,7 +160,7 @@ def parent_scan(client, root, context=None):
             elif kind == "child_page":
                 if current is None:
                     continue
-                found.append(Parent(block["id"], title, current))
+                found.append(Parent(block["id"], title, current, edited=str(block.get("last_edited_time") or "")[:10]))
             elif block.get("has_children") and kind in ("toggle", "column", "column_list"):
                 walk(block["id"], current, depth + 1)
 

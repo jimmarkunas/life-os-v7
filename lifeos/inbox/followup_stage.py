@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from lifeos.inbox import followup
+from lifeos.inbox import followup, meeting_steps
 from lifeos.inbox.followup_store import FollowupRejected, FollowupStore, FollowupStoreError, SOURCES
 from lifeos.inbox.ledger import Ledger, digest
 from lifeos.inbox.model import UNRELEASED_WORKSPACES, WORKSPACES
@@ -506,9 +506,14 @@ def build(environ, live=False, clock=None):
         Scope(workspace, label, tuple(sorted({source for source, _ in members})))
         for (workspace, label), members in sorted(scopes.items())
     )
+    first = next(
+        (s.account for s in made if s.workspace == "personal"), None
+    )  # meeting steps enter once, not per account
+    steps = meeting_steps.reader(environ, clock)
     return Wiring(
         store=store,
         scopes=made,
+        captures=lambda workspace, account: steps(workspace, account) if account == first else [],
         grants=grants_for(environ, credential_names()),
         fetchers=fetchers,
         audit=make_audit(Ledger(shared.connect)),

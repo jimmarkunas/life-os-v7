@@ -399,7 +399,7 @@ def _writer(environ):
 
 
 def run(limit, live, environ=os.environ, now=None, fetcher=fetch, client=None, keygen=os.urandom, tasks=None):
-    host = (environ.get("IMESSAGE_ALERTS_HOST") or "").strip()
+    host = (environ.get("ORACLE_EDGE_HOST") or "").strip()
     anchor = (
         environ.get("CALENDAR_CARD_BLOCK_ID") or ""
     ).strip()  # the Communications callout sits in the Calendar card's column

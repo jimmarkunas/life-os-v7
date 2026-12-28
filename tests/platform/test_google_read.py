@@ -374,6 +374,31 @@ class Reads(unittest.TestCase):
         client, _ = google(scope="https://www.googleapis.com/auth/drive")
         self.assertEqual(client.drive_search("personal", "q")["account"], "personal")
 
+    def test_a_sign_in_is_kept_between_calls_and_dropped_when_the_credential_changes_or_google_refuses_it(self):
+        fake, given = FakeGoogle(), {"client_id": "cid", "client_secret": "s" * 10, "refresh_token": "personal"}
+        state = {"creds": lambda account, service: dict(given), "opener": lambda *a, **k: ask(*a, **k)}
+        signed_in = lambda: sum(url == G.TOKEN_URL for _, url, _ in fake.requests)
+        ask, search = fake, lambda: G.run("drive_search", {"account": "personal", "query": "q"}, state)
+        with mock.patch.dict(G.OWNER_SHA256, SYNTHETIC_OWNER_SHA256):
+            search(), search()
+            self.assertEqual(signed_in(), 1)
+            given["client_secret"] = "t" * 10  # another credential stands behind it: never the old token
+            search()
+            self.assertEqual(signed_in(), 2)
+
+            def refuses(request, timeout=None):
+                raise urllib.error.HTTPError(request.full_url, 401, "no", {}, io.BytesIO(b"{}"))
+
+            ask = refuses
+            with self.assertRaisesRegex(G.GoogleError, "consent_revoked"):
+                search()
+            ask = fake
+            search()
+            self.assertEqual(signed_in(), 3)
+            with mock.patch.object(G.time, "monotonic", return_value=G.time.monotonic() + G.TOKEN_SECONDS + 1):
+                search()
+            self.assertEqual(signed_in(), 4)
+
     def test_a_revoked_consent_a_narrow_scope_and_no_credential_have_fixed_reasons(self):
         for client, reason in (
             (google(revoked=True)[0], "consent_revoked"),
@@ -488,6 +513,18 @@ class Calendar(unittest.TestCase):
         self.assertNotIn("description", fields)
         self.assertNotIn("summary", fields)
         self.assertNotIn("self@example.com", json.dumps(graph))
+
+    def test_the_graph_loader_gets_one_work_calendar_and_one_drive_file(self):
+        fake = FakeGoogle()
+        state = {"creds": creds_for, "opener": fake}
+        args = {"account": "bytalos", "time_min": T0, "time_max": T1, "_client": "graph-refresh"}
+        first = G.run("calendar_events", args, state)["results"][0]
+        self.assertTrue("summary" in first and first["attendees"])
+        with self.assertRaises(G.GoogleError):
+            G.run("calendar_events", {**args, "calendar_id": "other@example.com"}, state)
+        search = {"account": "personal", "query": "made-up", "_client": "graph-refresh"}
+        self.assertTrue(G.run("drive_search", {**search, "_client": "claude-chat"}, state)["results"])
+        self.assertEqual(G.run("drive_search", search, state)["results"], [])
 
     def test_calendar_events_passes_an_opaque_page_token_to_google(self):
         client, fake = google()

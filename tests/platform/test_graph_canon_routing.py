@@ -17,12 +17,14 @@ CITE = {"source": "notion", "pages": []}
 
 class Pages:
     def __init__(self, *values, gap=None):
-        self.values, self.gap, self.calls = values, gap, 0
+        self.values, self.gap, self.calls, self.weak = values, gap, 0, False
 
     def ask(self, _question, note):
         self.calls += 1
         if self.gap:
             note["canon"] = self.gap
+        if self.weak:
+            note["weak"] = True
         facts = [{"subject": f"Kites: {v}", "value": v} for v in self.values]
         return {"facts": facts, "freshness": "fresh", "revision": CITE}
 
@@ -59,10 +61,24 @@ class RulePagesInAnAnswer(unittest.TestCase):
     def test_loading_is_said_and_nothing_related_is_no_gap(self):
         out = ask(Pages(gap="loading"), ["Tail color: red"])
         self.assertEqual((out["status"], out["skipped"]["notion"]), ("PARTIAL", "loading"))
-        self.assertEqual((out["notice"], len(out["facts"])), ("rule pages still loading", 1))
+        self.assertEqual((out["notice"], len(out["facts"])), ("some pages are still loading", 1))
         out = ask(Pages())
         self.assertEqual((out["status"], out["facts"]), ("UNKNOWN", []))
         self.assertNotIn("notion", out["skipped"])
+
+    def test_ten_passages_and_a_memory_all_come_and_a_poor_fit_is_said(self):
+        pages = Pages(*(f"Passage {n}." for n in range(10)))
+        out = ask(pages, ["Tail color: red"])
+        self.assertEqual([f["value"] for f in out["facts"]], [*pages.values, "Tail color: red"])
+        self.assertNotIn("notice", out)
+        self.assertTrue(out["untrusted_text"])
+        pages.weak = True
+        out = ask(pages)
+        self.assertEqual((len(out["facts"]), "nothing clearly fits" in out["notice"]), (10, True))
+        pages.gap = "loading"  # a missing source is named and hides nothing
+        denied = lambda rows: [r for r in rows if r["tool"] != "memory_recall"]
+        said = ask(pages, access=build(grants=denied))["notice"]
+        self.assertRegex(said, "^nothing clearly fits.*; some pages are still loading; could not be asked: memory$")
 
     def test_four_at_once_keep_what_arrived_and_name_what_is_late(self):
         """Live, Dec 26 2026: a slow first read and one late source gave "ask_sources: timeout" with no facts."""
@@ -79,6 +95,9 @@ class RulePagesInAnAnswer(unittest.TestCase):
         out, started = {}, time.monotonic()
         with (
             mock.patch.object(gt, "READ_BUDGET", 2.0),
+            mock.patch.object(
+                gt, "QUESTIONS", threading.BoundedSemaphore(4)
+            ),  # all beside each other; the queue has its own test
             mock.patch.multiple(gt, ANSWER_SECONDS=1.6, FIND_SECONDS=0.5, TAIL_SECONDS=0.2, MEMORY_READ=0.1),
             mock.patch.object(gt.graph_index, "serve", slow),
         ):
@@ -90,6 +109,29 @@ class RulePagesInAnAnswer(unittest.TestCase):
             self.assertEqual([f["value"] for f in answer["facts"]], ["Two people launch."])
             self.assertEqual((answer["status"], answer["skipped"]["graph"]), ("PARTIAL", "timeout"))
             self.assertEqual(answer["skipped"]["honcho"], "timeout")
+
+    def test_the_graph_is_read_once_for_all_questions_and_an_old_copy_is_not_answered_from(self):
+        reads, clock = [], [100.0]
+
+        def read():
+            time.sleep(0.05)
+            reads.append(1)
+            if len(reads) == 3:
+                raise gt.GraphError("source_unavailable")
+            return {"a": 1}, {}, {}
+
+        held = gt.Held(read)
+        with mock.patch.object(gt.time, "monotonic", lambda: clock[0]):
+            threads = [threading.Thread(target=held.get) for _ in range(4)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+            held.get()[0].clear()  # what one question does to its copy is its own
+            self.assertEqual((held.get()[0], len(reads)), ({"a": 1}, 1))
+            clock[0] += gt.HELD_MOST
+            held.get()
+            clock[0] += gt.HELD_MOST
+            self.assertRaises(gt.GraphError, held.get)
+        self.assertEqual(len(reads), 3)
 
     def test_the_question_is_embedded_once(self):
         asked = []

@@ -314,11 +314,13 @@
   "EDGE_FIELDS_REQUIRED": ["platform", "blocked", false, "A link for the workspace graph lacked one of its required fields, so nothing was written.", "Fix the source record; an unknown date is written as unknown."],
   "NOT_ALLOWED": ["platform", "blocked", false, "The reader holds no live grant for any workspace the request named, so nothing was read.", "Ask for a workspace the reader may see; a new grant needs Jim's yes."],
   "NO_LOAD": ["platform", "retry", false, "The workspace graph area has not been loaded yet.", "Run the load first."],
+  "NO_RESULTS": ["platform", "state", false, "Connected search completed and found no matching records or links.", "None; try a different question if needed."],
   "PROPERTY_MISSING": ["platform", "blocked", false, "A workspace graph record lacked a field its kind must have, so nothing was written.", "Fix the source record; see docs/platform/graph-index-ontology.md."],
   "PROPERTY_NOT_ALLOWED": ["platform", "blocked", false, "A workspace graph record had a field its kind does not allow, such as a name on a kind that keeps none, so nothing was written.", "Fix the source record; see docs/platform/graph-index-ontology.md."],
   "READER_UNKNOWN": ["platform", "blocked", false, "The caller of a workspace graph read could not be identified, so nothing was read.", "Sign in as a registered client."],
   "REAL_DATA_NOT_APPROVED": ["platform", "blocked", false, "The workspace graph load held a row whose source its area does not take: real data in the test area, or a source the approved list (gate G2) does not name for that workspace in the real area. Nothing was written, or the one row was left out and counted.", "Name the source on the approved list in a reviewed change, or leave it out."],
   "ROW_OUTSIDE_SCOPE": ["platform", "blocked", false, "A graph read returned a row from a workspace the reader may not see, so the whole answer was refused.", "Check the workspace filter of the statement before any further read."],
+  "DUPLICATE_RECORD": ["platform", "blocked", false, "The graph analytics input contains duplicate record ids, so no findings were returned.", "Check the graph reader's selected records."],
   "ENDPOINT_LEFT_OUT": ["platform", "blocked", false, "A workspace graph link was left out because a record at one of its ends was left out; the rest of its source still loads.", "Read the count of the end that was left out and its reason."],
   "EMAIL_TEXT_LEFT_OUT": ["platform", "blocked", false, "A row of the workspace graph held an email text field or opened like an email subject line, so it was left out: email text and subjects stay out of the graph.", "None; it stays out."],
   "SECRET_LEFT_OUT": ["platform", "blocked", false, "A row of the workspace graph held a secret (a password, a key, a token, a card or account number) or a word that names one, so it was left out.", "None; it stays out."],
@@ -346,6 +348,7 @@
   "SOURCE_NOT_CONFIGURED": ["platform", "blocked", false, "A source the workspace graph reads is not configured (the quarter page), so it counts unavailable, not empty, and the real-data load stops.", "Set the page by name in the settings, then run the load again."],
   "SOURCE_NO_ISSUES": ["platform", "blocked", false, "The Jira read for the workspace graph returned no goals or tasks, which is a fault and not an empty source, so the real-data load stops.", "Check the Jira read and its project, then run the load again."],
   "NAME_IS_CONTACT_DATA": ["platform", "blocked", false, "A person or company name in a source row was an email address, a phone number or a street address, so the row was left out and counted; the rest of its source still loads.", "None; it stays out."],
+  "SUPPORT_GROUP_LEFT_OUT": ["platform", "blocked", false, "A company name in a source row was that of a support or recovery group, so the row and its links were left out and counted; the rest of its source still loads.", "None; it stays out."],
   "SOURCE_STALE": ["platform", "blocked", false, "A source the workspace graph reads has not been refreshed within its time, so the real-data load counts it unavailable and loads nothing.", "Let its job run, then run the load again."],
   "SOURCE_WORKSPACE": ["platform", "blocked", false, "A record read for the graph index is outside the one allowed Jira project, so nothing was loaded.", "Fix the query or the project; no partial load."],
   "SOURCE_SHAPE": ["platform", "blocked", false, "A record read for the graph index has an unusable shape, so nothing was loaded.", "Look at the source read; no partial load."],
@@ -357,5 +360,7 @@
   "AURA_STATEMENT_REFUSED": ["platform", "blocked", false, "The Aura client was asked to send a statement that is not on its list, so nothing was sent.", "Fix the caller; the list changes only by a reviewed change."],
   "AURA_UNREACHABLE": ["platform", "retry", true, "The Aura instance did not answer.", "Run again; if the instance is paused, Jim resumes it in the console."],
   "AURA_REJECTED": ["platform", "blocked", false, "Aura refused the request or the address is not an Aura instance.", "Check the credential names; ask Jim."],
-  "AURA_BAD_REPLY": ["platform", "retry", true, "Aura answered in a shape the client does not accept.", "Run again."]
+  "AURA_BAD_REPLY": ["platform", "retry", true, "Aura answered in a shape the client does not accept.", "Run again."],
+  "DEADLINE_EXCEEDED": ["platform", "retry", false, "Connected search did not finish within the caller's remaining time budget; the base answer stays available.", "Ask again if the connected search is still needed."],
+  "GRAPH_ERROR": ["platform", "degraded", false, "Connected search could not complete; no connected data was returned.", "Check the graph load and fixed Aura status before retrying."]
 }

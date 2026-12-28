@@ -171,20 +171,21 @@ class _CloseLinkTests(unittest.TestCase):
 
 
 class _LifecycleTests(unittest.TestCase):
-    """a Retired page closes the pursuit, and a role that has waited two weeks says so."""
+    """Only a Job Ledger decision closes a pursuit, and a role that has waited two weeks says so."""
 
     def retired(self, page_id, company, role):
         return {**parent(page_id, company, role, 1), "retired": True}
 
-    def test_a_retired_page_closes_the_pursuit_it_names_and_only_that_one(self):
+    def test_a_retired_page_does_not_close_any_pursuit(self):
         got = compile_(
             [applied("Walmart", "Senior Manager"), applied("Walmart", "Director"), applied("Acme", "PM")],
             [self.retired("r1", "Walmart", "Senior Manager")],
         )
         self.assertEqual(
-            sorted((r["company"], r["role"]) for r in got["rows"]), [("Acme", "PM"), ("Walmart", "Director")]
+            sorted((r["company"], r["role"]) for r in got["rows"]),
+            [("Acme", "PM"), ("Walmart", "Director"), ("Walmart", "Senior Manager")],
         )
-        self.assertEqual(got["closed"], 1)
+        self.assertEqual(got["closed"], 0)
 
     def test_an_active_page_for_the_same_role_means_it_is_live_again_and_wins(self):
         got = compile_(

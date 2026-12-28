@@ -52,8 +52,10 @@ lifeos/platform/graph/graph_canon_search.py
 lifeos/platform/graph/graph_canonical.py
 lifeos/platform/graph/graph_connected.py
 lifeos/platform/graph/graph_index.py
+lifeos/platform/graph/graph_jira_index.py
 lifeos/platform/graph/graph_life_key.py
 lifeos/platform/graph/graph_memory_statement.py
+lifeos/platform/graph/graph_proactive.py
 lifeos/platform/graph/graph_sources.py
 lifeos/platform/graph/graph_tools.py
 lifeos/platform/graph/graph_workspace.py
@@ -89,6 +91,7 @@ lifeos/platform/orchestrator.py
 lifeos/platform/rest.py
 lifeos/platform/rule_groom.py
 lifeos/platform/rule_materializer.py
+lifeos/platform/secret_mask.py
 lifeos/platform/service_owners.json
 lifeos/platform/service_owners.py
 lifeos/platform/skill_manifest.py

@@ -18,6 +18,7 @@ ssh -o BatchMode=yes "$HOST" "
   echo \"gateway release:   \$(readlink /opt/lifeos-buzz-mcp/current)\"
   echo \"hermes backend:    \$(systemctl is-active hermes-eval-backend)\"
   echo \"hermes gateway:    \$(systemctl is-active hermes-eval-buzz)\"
+  echo \"registrations:     \$(sudo grep -c 'MCP server .lifeos-buzz. (HTTP): registered' $LOG)\"
   line=\$(sudo grep 'MCP server .lifeos-buzz. (HTTP): registered' $LOG | tail -1)
   echo \"last registration: \$(echo \"\$line\" | cut -c1-19)\"
   echo \"tools registered:  \$(echo \"\$line\" | grep -o 'registered [0-9]* tool' | grep -o '[0-9]*')\"

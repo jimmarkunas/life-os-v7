@@ -109,7 +109,7 @@ class MovedJobsKeepTheEnvironmentTheirStageReads(unittest.TestCase):
             "CLOUD_BACKLOG",
             "FIT_PROFILE_EXTRA_JSON",
             "FIT_PROFILE_JSON",
-            "IMESSAGE_ALERTS_HOST",
+            "ORACLE_EDGE_HOST",
             "LIFEOS_ACQ_DB_NAME",
             "LIFEOS_ACQ_DB_PASSWORD",
             "LIFEOS_ACQ_DB_USER",

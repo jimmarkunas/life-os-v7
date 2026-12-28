@@ -257,7 +257,7 @@ class Stage(unittest.TestCase):
         counts = stage.run(
             0,
             live,
-            {"IMESSAGE_ALERTS_HOST": "oracle.example", "NTFY_TOPIC": "topic"},
+            {"ORACLE_EDGE_HOST": "oracle.example", "NTFY_TOPIC": "topic"},
             now,
             lambda host, hours: raw if not isinstance(body, dict) or body["lookback_hours"] == hours else b"",
             lambda: contextlib.nullcontext(db),
@@ -329,7 +329,7 @@ class Stage(unittest.TestCase):
             stage.run(
                 0,
                 True,
-                {"IMESSAGE_ALERTS_HOST": "h", "NTFY_TOPIC": "t"},
+                {"ORACLE_EDGE_HOST": "h", "NTFY_TOPIC": "t"},
                 DAY,
                 lambda h, n: (json.dumps(payload([ev("a")])) + "\n").encode(),
                 lambda: contextlib.nullcontext(db),

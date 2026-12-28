@@ -207,7 +207,9 @@ def restore(client, store, snapshot, now):
         held, held_edges, foreign = client.read_namespace(ns)  # a relationship may end at a node that was never deleted
         if foreign:
             raise gi.Refused("NAMESPACE_OCCUPIED")
-        nodes, edges = gi.validate_all([*held.values(), *snapshot["nodes"].values()], snapshot["edges"].values())
+        nodes, edges = gi.validate_all(
+            [*held.values(), *snapshot["nodes"].values()], snapshot["edges"].values(), stored=True
+        )
         nodes = {k: v for k, v in nodes.items() if k in snapshot["nodes"]}
         if any(held[k] != nodes[k] for k in set(nodes) & set(held)) or any(
             held_edges[k] != edges[k] for k in set(edges) & set(held_edges)

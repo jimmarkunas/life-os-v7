@@ -37,7 +37,7 @@ sudo install -d -o root -g root /opt/lifeos-buzz-mcp/releases/<sha> /etc/lifeos-
 sudo cp lifeos/edge/buzz/oracle/lifeos-buzz-mcp.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now lifeos-buzz-mcp
 curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8787/mcp -d '{}'      # expect 401
 ```
-Capacity: unit caps memory at 256 MB and CPU at 50% of one core; the host has about 20 GB available. Does not restart OpenClaw or LIFE OS Close.
+Capacity: unit caps memory at 512 MB and CPU at one core of four (Jim, December 28, 2026, 12:02 AM CT; before 256 MB and half a core). These are ceilings, not reservations: what the gateway does not use stays free for Hermes, OpenClaw and the rest; the host has about 20 GB available. Does not restart OpenClaw or LIFE OS Close.
 
 ## Rollback
 `tailscale --socket=<tailscaled-buzz socket> funnel --https=443 off` (closes public exposure first; the socket path is in `systemctl cat tailscaled-buzz`), `sudo systemctl disable --now lifeos-buzz-mcp`, remove the unit, `/etc/lifeos-buzz-mcp`, `/opt/lifeos-buzz-mcp` and the `buzz-mcp` user; remove the four member identities in Buzz and the OAuth client at the identity provider. To roll back only a release, repoint `current` to the previous `releases/<sha>` and restart the unit.
@@ -135,16 +135,106 @@ Client `codex` signs in with a scoped bearer credential `lm1.codex.<secret>`. Th
 The release holds exactly `deploy/buzz-mcp/release-manifest.txt`: the service's import closure, the two access files and the five `bin/` tools (`gateway-watch`, `honcho-alert`, `place-credentials`, `selfhost-probe`, `store-credential`). A test keeps the manifest equal to that closure.
 
 ```
+set -eu
 # Mac: build from the merged commit (prints one sha256 per file)
 python3 tools/buzz_release.py build $FULL /tmp/buzz-$SHA.tgz && scp /tmp/buzz-$SHA.tgz opc@lifeos-edge-01:/tmp/
 # Oracle: new immutable directory, then hash-check it against the commit before switching
 REL=/opt/lifeos-buzz-mcp/releases/$SHA; sudo install -d -m 0755 $REL && sudo tar -xzf /tmp/buzz-$SHA.tgz -C $REL --no-same-owner
 python3 tools/buzz_release.py verify $FULL <copy of $REL>    # 0 differences, nothing missing or extra
 sudo -u buzz-mcp env PYTHONPATH=$REL python3 -s -B -c "import lifeos.buzz.mcp"   # dry load as the service user
-sudo ln -sfn releases/$SHA /opt/lifeos-buzz-mcp/current && sudo systemctl restart lifeos-buzz-mcp
+# Oracle, only when a finished page index is to go along (see "The page index goes along" below): stage it, checked, beside the live one
+INDEX=${INDEX:-}   # the notion-search.db that tools/ask_sources_check.py finished with this release's code, its run over
+STATE=/var/lib/lifeos-buzz-mcp
+sudo rm -f $STATE/notion-search.db.new
+if [ -n "$INDEX" ]; then
+  sudo -u "$(sudo stat -c %U "$INDEX")" env PYTHONPATH=$REL python3 -s -B - "$INDEX" <<'PY' || { echo "the page index is not finished; stopping before switch" >&2; exit 1; }
+import os, sqlite3, sys
+from lifeos.platform.graph.graph_canon_search import RULES
+os.umask(0o077)
+ready = sys.argv[1] + ".ready"
+if os.path.exists(ready):
+    os.remove(ready)
+held, copy = sqlite3.connect(sys.argv[1]), sqlite3.connect(ready)
+held.backup(copy)
+copy.execute("PRAGMA journal_mode = DELETE")
+one = lambda query: (copy.execute(query).fetchone() or (None,))[0]
+every, left = one("SELECT count(*) FROM passage"), one("SELECT count(*) FROM passage WHERE vector IS NULL")
+good = one("PRAGMA quick_check(1)") == "ok" and one("SELECT value FROM about WHERE name = 'rules'") == RULES
+good = good and one("SELECT value FROM about WHERE name = 'whole'") == "1" and left * 100 <= every
+print("pages", one("SELECT count(*) FROM page"), "passages", every, "not measured", left, "ready" if good else "NOT READY")
+sys.exit(not good)
+PY
+  sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$INDEX.ready" $STATE/notion-search.db.new && sudo rm "$INDEX.ready"
+  test "$(sudo stat -c '%U:%G %a' $STATE/notion-search.db.new)" = "buzz-mcp:buzz-mcp 600" || { echo "the page index has the wrong owner or mode; stopping before switch" >&2; exit 1; }
+fi
+# Oracle: if this SHA is already current, source PREVIOUS_FROM_RECORD from the prior successful release record.
+CURRENT=$(basename "$(readlink -f /opt/lifeos-buzz-mcp/current)")
+if [ "$CURRENT" = "$SHA" ]; then
+  PREVIOUS=${PREVIOUS_FROM_RECORD:-}
+  test -n "$PREVIOUS" || { echo "same release already current; set its recorded previous release" >&2; exit 1; }
+else
+  PREVIOUS=$CURRENT
+fi
+test "$PREVIOUS" != "$SHA" || { echo "previous release equals target" >&2; exit 1; }
+test -d "/opt/lifeos-buzz-mcp/releases/$PREVIOUS" || { echo "previous release is not installed" >&2; exit 1; }
+ROLLBACK_UNIT=buzz-release-rollback-$SHA
+sudo systemd-run --unit="$ROLLBACK_UNIT" --on-active=10min --collect --setenv=EXPECTED="$SHA" --setenv=ROLLBACK_TO="$PREVIOUS" /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'if [ "$(readlink -f /opt/lifeos-buzz-mcp/current)" = "/opt/lifeos-buzz-mcp/releases/$EXPECTED" ]; then ln -sfn "releases/$ROLLBACK_TO" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp hermes-eval-backend hermes-eval-buzz; fi' || { echo "rollback guard failed to arm; stopping before switch" >&2; exit 1; }
+TIMER_ROW=$(sudo systemctl list-timers --all --no-legend "$ROLLBACK_UNIT.timer")
+printf '%s\n' "$TIMER_ROW"
+printf '%s\n' "$TIMER_ROW" | grep -Fq "$ROLLBACK_UNIT.timer" || { echo "rollback timer is not listed; stopping before switch" >&2; exit 1; }
+sudo systemctl is-active --quiet "$ROLLBACK_UNIT.timer" || { echo "rollback timer is not active; stopping before switch" >&2; exit 1; }
+sudo env EXPECTED="$SHA" /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'cd /var/lib/lifeos-buzz-mcp && if [ -f notion-search.db.new ]; then systemctl stop lifeos-buzz-mcp; rm -f notion-search.before.db*; for END in "" -wal -shm; do [ ! -e "notion-search.db$END" ] || mv "notion-search.db$END" "notion-search.before.db$END"; done; mv notion-search.db.new notion-search.db; fi; ln -sfn "releases/$EXPECTED" /opt/lifeos-buzz-mcp/current && systemctl restart lifeos-buzz-mcp'
+# Refresh Hermes only after Buzz active + 401; keep the rollback guard armed.
+registrations() { sed -n 's/^registrations: *\([0-9][0-9]*\)$/\1/p'; }
+BEFORE=$(sh tools/hermes_relist.sh --check | registrations)   # counted after the Buzz restart: only a later one is proof
+test -n "$BEFORE" || { echo "Hermes registrations cannot be counted; keep rollback armed" >&2; exit 1; }
+sh tools/hermes_relist.sh
+HERMES_CHECK=$(sh tools/hermes_relist.sh --check)
+printf '%s\n' "$HERMES_CHECK"
+AFTER=$(printf '%s\n' "$HERMES_CHECK" | registrations)
+test "${AFTER:-0}" -gt "$BEFORE" || { echo "Hermes has not registered since this release's restart; keep rollback armed" >&2; exit 1; }
+if printf '%s\n' "$HERMES_CHECK" | grep -q 'MISSING'; then echo "Hermes is missing a required tool; keep rollback armed" >&2; exit 1; fi
+for TOOL in day_snapshot calendar_events todoist_tasks memory_recall; do
+  printf '%s\n' "$HERMES_CHECK" | grep -Fq "  has $TOOL" || { echo "Hermes tool check incomplete; keep rollback armed" >&2; exit 1; }
+done
+EXPECTED=$(printf '%s\n' "$HERMES_CHECK" | sed -n 's/^gateway release: *releases\///p')
+test "$EXPECTED" = "$SHA" || { echo "Hermes check is for a different release; keep rollback armed" >&2; exit 1; }
+# The final SSH call passes the checked release to Oracle; it does not rely on the earlier Oracle shell's variables.
+ssh -o BatchMode=yes opc@lifeos-edge-01 "sudo env EXPECTED='$EXPECTED' /usr/bin/flock -x /run/lock/lifeos-buzz-release.lock /bin/sh -c 'test \"\$(readlink -f /opt/lifeos-buzz-mcp/current)\" = \"/opt/lifeos-buzz-mcp/releases/\$EXPECTED\" && systemctl is-active --quiet lifeos-buzz-mcp && test \"\$(curl -s -o /dev/null -w \"%{http_code}\" -X POST http://127.0.0.1:8787/mcp -d \"{}\")\" = 401 && systemctl is-active --quiet hermes-eval-backend && systemctl is-active --quiet hermes-eval-buzz && systemctl is-active --quiet buzz-release-rollback-\$EXPECTED.timer && systemctl stop buzz-release-rollback-\$EXPECTED.service buzz-release-rollback-\$EXPECTED.timer'"
 ```
 
-Rollback: point `current` back at the previous release directory and restart; the service keeps no ledger or database.
+The timer is transient and collected; it leaves no timer unit file. A same-SHA rerun uses the original `PREVIOUS` from its successful release record instead of treating the target as its own rollback. The release stops before switching if that record is absent, points at the target, or is not installed. Arming and confirming the timer are mandatory before the switch. The rollback shares a lock with the switch and final check, and only changes `current` if it still names the guarded SHA; rollback restarts Buzz and both Hermes services. Hermes must have written a registration after this release's Buzz restart: the lines in its log are counted before and after the Hermes restart, and a count that did not grow (also after a log rotation) keeps the guard armed. The check output must name this SHA and contain every expected `has` line with no `MISSING`. Only then does the locked Oracle command confirm that exact release, Buzz active + 401, both Hermes services and an active rollback timer before stopping the rollback service and timer. If the guard expires during checks, rollback wins the lock and the final command refuses to disarm it.
+
+**The whole question test before a release (LOS8-30, Jim, Dec 27 2026).** One run, read only, beside the live service, which is not touched: the service's own user, environment, credentials and limits, the merged code, a copy of the finished index and a private question file. `--service` closes what could write (memory store, Agent Inbox, Google write logins) and starts no loader and no port. Only counts and seconds are printed; the answers go to `answers.json`.
+
+```
+set -eu; umask 077; T=/var/tmp/lifeos-ask-test   # CODE: a clean checkout of the merged commit; INDEX, QUESTIONS: private files
+sudo test ! -e $T || { echo "an earlier run is still there" >&2; exit 1; }
+trap 'rm -f "$INDEX.ask"; sudo rm -rf /var/tmp/lifeos-ask-test' EXIT   # before anything is copied, so that a failure leaves nothing
+sudo install -d -o buzz-mcp -g buzz-mcp -m 0700 $T $T/run
+git -C "$CODE" archive HEAD lifeos tools deploy | sudo -u buzz-mcp tar -x -C $T
+python3 - "$INDEX" "$INDEX.ask" <<'PY'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as held, sqlite3.connect(sys.argv[2]) as copy: held.backup(copy)
+PY
+sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$INDEX.ask" $T/run/notion-search.db
+sudo install -o buzz-mcp -g buzz-mcp -m 0600 "$QUESTIONS" $T/run/questions.json
+CREDS=(); while read -r LINE; do CREDS+=(-p "$LINE"); done < <(systemctl cat lifeos-buzz-mcp | grep '^LoadCredentialEncrypted=.')
+ENVS=(); while read -r LINE; do ENVS+=(-p "$LINE"); done < <(systemctl cat lifeos-buzz-mcp | grep '^EnvironmentFile=.')
+sudo systemd-run --unit=lifeos-ask-test --collect --wait --pipe -q "${CREDS[@]}" "${ENVS[@]}" -p User=buzz-mcp -p Group=buzz-mcp \
+  -p WorkingDirectory=$T -p Environment="PYTHONPATH=$T PYTHONDONTWRITEBYTECODE=1" -p ReadWritePaths=$T/run -p ProtectSystem=strict -p ProtectHome=yes \
+  -p PrivateTmp=no -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p RestrictAddressFamilies="AF_INET AF_INET6" -p UMask=0077 \
+  -p MemoryMax=512M -p CPUQuota=100% -p TasksMax=64 -p RuntimeMaxSec=1800 \
+  /usr/bin/python3 -s -B tools/ask_sources_check.py $T/run --ask $T/run/questions.json --service
+sudo cat $T/run/answers.json > "$QUESTIONS.answers.json"   # private to its owner; then everything under $T is removed
+sudo cat $T/run/notion-search.db > "$INDEX.tickets" && mv "$INDEX.tickets" "$INDEX"   # now with the Jira tickets: the index the release takes along
+```
+
+**The page index goes along (LOS8-29).** The search behind `ask_sources` keeps what it read of the Notion pages in `notion-search.db` in the service's state folder. Without a finished one the gateway reads and measures every page itself and says "some pages are still loading" for about two hours. So set `INDEX` when the live file is missing, unfinished or made by other rules (`RULES` in `graph_canon_search.py`); leave it empty otherwise. The step copies the index, checks the copy (sound, same rules, every page read, at most 1 passage in 100 not measured) and stages it as the service's own file with mode 0600. The switch swaps it in while the service is stopped, as a file that is in use must not be replaced; that adds a second or two. The service then reads only what changed since. The one before stays as `notion-search.before.db`, one copy only, until the next swap.
+
+A rollback of the release needs no step for the index: a release with the same rules reads the new file, and one with other rules or without the search is not harmed by it. To put the index itself back, one command: `ssh opc@lifeos-edge-01 'sudo flock -x /run/lock/lifeos-buzz-release.lock sh -c "cd /var/lib/lifeos-buzz-mcp && test -f notion-search.before.db && systemctl stop lifeos-buzz-mcp && rm -f notion-search.db notion-search.db-wal notion-search.db-shm && for END in \"\" -wal -shm; do [ ! -e notion-search.before.db\$END ] || mv notion-search.before.db\$END notion-search.db\$END; done; systemctl start lifeos-buzz-mcp"'`, then the 401 check.
+
+Rollback: point `current` back at the previous release directory and restart; the service keeps no ledger, and the page index can always be read again.
 
 **The rollback line (LIFE-1238), one command, safe at any hour.** Keep the previous release directory's 12-character sha with every release record, then run: `ssh opc@lifeos-edge-01 'sudo ln -sfn releases/<previous12> /opt/lifeos-buzz-mcp/current && sudo systemctl restart lifeos-buzz-mcp; sleep 5; systemctl is-active lifeos-buzz-mcp; curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8787/mcp -d "{}"'` and expect `active` then `401`. A release switch does the same on its own: it points `current` at the new directory, restarts, waits five seconds and, unless the service is active and answers 401, points `current` back at the previous directory and restarts (the switch prints `SWITCHED <dir>` or `FAILED rolling back`). Releases are immutable and nothing is deleted without Jim's yes, so any earlier directory is a valid target. The current and previous directories are in the Jira record of each release.
 

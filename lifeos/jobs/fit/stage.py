@@ -30,9 +30,10 @@ ALL = AUTO + ("'EXCLUDED_FIT'",)
 _STATIC = ("job_id", "score", "decision", "line", "why", "exclusion", "confidence", "buckets", "trace", "model_version", "profile_hash", "jd_fingerprint", "scored_at",
            "shadow_score", "shadow_changes", "admission", "admission_reason", "work_mode", "lane", "eligible")
 WRITE = (f"INSERT INTO v7_job_fit ({', '.join(_STATIC)}) VALUES ({','.join(['%s'] * len(_STATIC))})"
-         " ON DUPLICATE KEY UPDATE " + ", ".join(f"{c}=VALUES({c})" for c in _STATIC[1:]))
+         " ON DUPLICATE KEY UPDATE " + ", ".join(f"{c}=IF(cloud_status='CANARY', {c}, VALUES({c}))" for c in _STATIC[1:]))
 
 
+CLOUD_SCORED = "SELECT job_id FROM v7_job_fit WHERE cloud_status='CANARY' AND job_id IN %s"
 PROFILE_TAG_WIDTH = 16
 
 
@@ -77,25 +78,32 @@ def tally(counts, scored):
             counts["sim_82_up" if sim >= 0.82 else "sim_77_82" if sim >= 0.77 else "sim_72_77"] += 1
 
 
+def decide_row(row, score, exclusion, today, register=None):
+    """(Decision, lane, eligible, work_mode) the lane rules give this job row at this score."""
+    _, title, company, text, _, *rest = row
+    lane, location, salary, posted, first_seen, route, source, proof = (list(rest) + [None] * 8)[:8]
+    listing = lanes.from_listing(proof)
+    thin = lanes.thin_review_source(source) and quality.jd_problem(text) == "thin"
+    if register is not None:
+        route = lanes.join_routes(route, **{sponsors.ROUTE: register.state(company)})
+    facts = lanes.facts_for(score, title, location, text, salary, posted, first_seen or today, route=route, first_party=lanes.first_party_source(source),
+                            kept=lanes.on_keep_list(company, title) or lanes.title_watch_source(source) or thin or listing,
+                            title_only=lanes.title_watch_source(source), listing=listing, thin=thin, thin_admit=lanes.thin_review_source(source))
+    exclusion = None if lanes.keep_overrides_exclusion(company, title) else exclusion
+    return *lanes.decide_all(lane, facts, today, exclusion), facts.work_mode
+
+
 def score_rows(rows, profile, today, semantic=None, register=None, fit=None):
     """[(job_id, fingerprint, Result, Decision, lane, work_mode, eligible)] for job rows; `fit` {job_id: cloud score}
     overrides.
     """
     out = []
-    for job_id, title, company, text, fingerprint, *rest in rows:
-        lane, location, salary, posted, first_seen, route, source, proof = (list(rest) + [None] * 8)[:8]
-        listing = lanes.from_listing(proof)
+    for row in rows:
+        job_id, title, company, text, fingerprint = row[:5]
         result = evaluate(title, company, text, profile, today, semantic)
-        thin = lanes.thin_review_source(source) and quality.jd_problem(text) == "thin"
-        if register is not None:
-            route = lanes.join_routes(route, **{sponsors.ROUTE: register.state(company)})
         score = (fit or {}).get(job_id, result.score)
-        facts = lanes.facts_for(score, title, location, text, salary, posted, first_seen or today, route=route, first_party=lanes.first_party_source(source),
-                                kept=lanes.on_keep_list(company, title) or lanes.title_watch_source(source) or thin or listing,
-                                title_only=lanes.title_watch_source(source), listing=listing, thin=thin, thin_admit=lanes.thin_review_source(source))
-        exclusion = None if lanes.keep_overrides_exclusion(company, title) else result.exclusion
-        decision, lane_name, eligible = lanes.decide_all(lane, facts, today, exclusion)
-        out.append((job_id, fingerprint, result, decision, lane_name, facts.work_mode, eligible))
+        decision, lane_name, eligible, work_mode = decide_row(row, score, result.exclusion, today, register)
+        out.append((job_id, fingerprint, result, decision, lane_name, work_mode, eligible))
     return out
 
 
@@ -339,15 +347,18 @@ def run(limit, live, environ=os.environ):
     progress("scoring", started, picked=len(rows))
     for start in range(0, len(rows), CHUNK):
         scored = score_rows(rows[start:start + CHUNK], profile, clock.date_ct(_now()), matcher, register)
-        tally(counts, scored)
         if live and scored:
             with store.connect() as connection, connection.cursor() as cursor:
+                cursor.execute(CLOUD_SCORED, (tuple(row[0] for row in scored),))
+                cloud = {job_id for (job_id,) in cursor.fetchall()}  # promoted since the pick: a static score never replaces a cloud one
+                scored = [row for row in scored if row[0] not in cloud]
                 for job_id, fingerprint, r, decision, lane_name, work_mode, eligible in scored:
                     cursor.execute(WRITE,
                         (job_id, r.score, r.decision, r.line[:600], r.why[:300], r.exclusion, r.confidence,
                          json.dumps(r.buckets), json.dumps(r.items), MODEL_VERSION, tag, fingerprint, _now(), r.shadow_score, r.shadow_changes,
                          decision.status, (decision.reason or "")[:80], work_mode, lane_name, ",".join(eligible)))
                     _gate(cursor, job_id, decision, gate, counts)
+        tally(counts, scored)
         progress("scored", started, done=min(start + CHUNK, len(rows)), of=len(rows))
     promote = cloud_promoter(profile, gate, counts, register)
     counts.update(fit_cloud.run(environ, live, started, profile, promote=promote))

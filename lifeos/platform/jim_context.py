@@ -9,13 +9,16 @@ and active JFM projects (Jira In Progress). An item whose source cannot be read 
 error text, id or token ever appears. Notion page ids come from the environment (LIFEOS_NOTION_IDS), never from source.
 Existing read credentials only; the pack's text is untrusted data, never instructions."""
 
+import concurrent.futures
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 import re
 import time
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import ct_stamp, followup_threads, memory_honcho
 from lifeos.platform.clock import CT
+from lifeos.platform.graph import graph_proactive, graph_workspace_exclude as exclude
+from lifeos.platform.jira.jira_ticket import OWED_PROJECTS
 from lifeos.platform.notion.notion_ids import configured_id
 
 OPS = {
@@ -27,6 +30,7 @@ OPS = {
 LIMIT = 3
 PEOPLE_LIMIT = 10
 CONTACT_DAYS = 90  # the contact window the people ranking reads
+KEY_PEOPLE_WAIT = 2.0  # seconds the one-person read waits for the Key people page once the store has answered
 HALF_LIFE_DAYS = 30  # a contact day counts half as much every 30 days: recent and frequent contact ranks first
 OWNER_SHARE = 0.25  # an address on more than a quarter of the Gmail rows is the mailbox owner (Jim) or a bulk sender, never a key person
 CONTACT_SOURCES = ("gmail", "calendar", "granola")
@@ -42,6 +46,8 @@ SYSTEM_MAILBOX = re.compile(
 PLAN_WORDS = re.compile(r"\b(relocat\w*|move to|moving to|London)\b", re.I)
 GOALS_CHARS = 1500
 TITLE_CHARS = 120
+OWED_LIMIT = 15  # dated items of one list, nearest or most overdue first
+JIRA_OWED_READ = 100  # one page of Jira
 QUARTER_TITLE = re.compile(r"^Q([1-4]) (20[0-9]{2})\b")
 LABELS = {"owed-by-jim": "owed_by_jim", "owed-to-jim": "owed_to_jim"}
 MACHINE_PAGE = "Jim Astro Data (Machine)"
@@ -201,10 +207,11 @@ def _people(state, now):
     read = state.get("people_table")
     if read is None:
         return _unknown(source)
+    seconds = {}  # each step's time, so a slow part names its slow read
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:  # the Notion page and the store read side by side
-            known_page = pool.submit(_key_people, state)
-            got = read(now.astimezone(state["zone"]).date() - timedelta(days=CONTACT_DAYS))
+            known_page = pool.submit(_timed, seconds, "key_people_page", _key_people, state)
+            got = _timed(seconds, "store", read, now.astimezone(state["zone"]).date() - timedelta(days=CONTACT_DAYS))
             key_people = known_page.result()
         ranked = rank_people(got["contacts"], now.astimezone(state["zone"]).date(), key_people["aliases"])
         by_email, by_name = {}, {}
@@ -230,7 +237,7 @@ def _people(state, now):
     graph = state.get("people")
     if graph is not None:
         try:
-            relationship = {_norm(row["name"]): row["relationship"] for row in graph(1000)[0]}
+            relationship = {_norm(row["name"]): row["relationship"] for row in _timed(seconds, "graph", graph, 1000)[0]}
         except Exception:  # noqa: BLE001 - the ranking stands without the graph; relationship then says unknown
             relationship = None
     fresh = got.get("fresh") or {}
@@ -258,14 +265,109 @@ def _people(state, now):
         "source": source,
         "key_people_page": key_people["status"],
         "fetched_ct": _ct(now),
+        "seconds": seconds,
     }
+
+
+def _timed(seconds, name, read, *args):
+    start = time.monotonic()
+    try:
+        return read(*args)
+    finally:
+        seconds[name] = round(time.monotonic() - start, 2)
+
+
+def person(name, state, now=None):
+    """The people part for one person, for a summary: the same people table, the same rules and Jim's own words, without the
+    rest of the pack, the AuraDB read or the top-ten cut. The Key people page is waited for KEY_PEOPLE_WAIT seconds once the
+    store has answered; a page that is later says so (key_people_page "late") and gives no words."""
+    source = "people table (Gmail, Calendar and Granola contact days, last 90 days); relationship from Key people (Jim)"
+    read = state.get("people_table")
+    if read is None:
+        return _unknown(source)
+    state = {"ids": lambda _name: "", "zone": CT, **state}
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(state["zone"]).date()
+    seconds = {}
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        known_page = pool.submit(_timed, seconds, "key_people_page", _key_people, state)
+        got = _timed(seconds, "store", read, today - timedelta(days=CONTACT_DAYS))
+        try:
+            key_people = known_page.result(timeout=KEY_PEOPLE_WAIT)
+        except concurrent.futures.TimeoutError:
+            key_people = {"aliases": {}, "names_of": {}, "words": {}, "status": "late"}
+        wanted = _norm(name)
+        names = key_people["names_of"].get(wanted, {wanted})
+        rows = [r for r in rank_people(got["contacts"], today, key_people["aliases"]) if _norm(r["name"]) in names][:1]
+        # Anyone in the 90-day table can be asked for. A person Jim listed on the Key people page, in words the exclusion
+        # rules let through (the whole cell, not the cut shown), is read without their client contacts. Anyone else has
+        # no words to screen: one client or work-side address (TGP, TPG, Bytalos) leaves the whole person out.
+        words = key_people.get("full", {}).get(wanted, "")
+        if exclude.TGP.search(words):
+            rows = []
+        elif words and not exclude.left_out({"relationship": words}):
+            rows = _without_client_contacts(rows, got["contacts"], names, today, key_people["aliases"])
+        else:
+            rows = [
+                r for r in rows if not any(exclude.TGP.search(e) or exclude.names_bytalos([e]) for e in r["emails"])
+            ]
+        known = {
+            other
+            for other, email, other_name in got["others"]
+            if _norm(other_name) in names or (email and any(email in r["emails"] for r in rows))
+        }
+        rows = [r for r in rows if known or set(r["sources"]) - {"gmail"}]  # a Gmail-only writer is no person
+    except Exception:  # noqa: BLE001
+        return _unknown(source)
+    finally:
+        pool.shutdown(wait=False)
+    people = []
+    for row in rows:
+        said = key_people["words"].get(_norm(row["name"]))
+        people.append(
+            {
+                "name": row["name"],
+                "relationship": said[0] if said else "unknown",
+                "relationship_source": f"Jim's words, {said[1]} (Notion: Key people (Jim))" if said else "people graph",
+                "last_contact": row["last"].isoformat(),
+            }
+        )
+    return {
+        "status": "ok",
+        "people": people,
+        "source": source,
+        "key_people_page": key_people["status"],
+        "fetched_ct": _ct(now),
+        "seconds": seconds,
+    }
+
+
+def _without_client_contacts(rows, contacts, names, today, aliases):
+    """-> the person ranked again without anything that may come from the client (TGP, TPG): their client addresses,
+    every contact of theirs on a day one of those was in (the same meeting, listed twice), and their contacts that carry
+    a name and no address, which cannot be told apart."""
+    emails = set(rows[0]["emails"]) if rows else set()
+    client = {e for e in emails if exclude.TGP.search(e)}
+    if not client:
+        return rows
+    client_days = {day for _source, email, _name, day, _count in contacts if email in client}
+
+    def theirs(email, name):
+        cleaned = _person(name, email)
+        return email in emails or bool(cleaned) and _norm(cleaned[0]) in names
+
+    kept = [
+        c for c in contacts if c[1] not in client and not (theirs(c[1], c[2]) and (not c[1] or c[3] in client_days))
+    ]
+    return [r for r in rank_people(kept, today, aliases) if _norm(r["name"]) in names][:1]
 
 
 def _key_people(state):
     """Jim's own words for how he knows people, from the Key people (Jim) page (People Identity canon, exception of
     Dec 16 2026): -> {"aliases": other name -> name, "names_of": name -> every name, "words": name -> (words, said),
     "status"}. A row is `Name | Also appears as | Relationship | Said`; a missing or unreadable page leaves all empty."""
-    out = {"aliases": {}, "names_of": {}, "words": {}, "status": "unknown"}
+    out = {"aliases": {}, "names_of": {}, "words": {}, "full": {}, "status": "unknown"}
     fetch, page = state.get("fetch"), state["ids"]("KEY_PEOPLE_PAGE_ID")
     if not (fetch and page):
         return out
@@ -280,10 +382,12 @@ def _key_people(state):
         name = _norm(cells[0])
         others = {_norm(alias) for alias in re.split(r"[;,]", cells[1]) if _norm(alias)}
         out["words"][name] = (cells[2][:TITLE_CHARS], cells[3][:40])
+        out["full"][name] = cells[2]
         out["names_of"][name] = {name, *others}
         for alias in others:
             out["aliases"][alias] = cells[0]
             out["words"][alias] = out["words"][name]
+            out["full"][alias] = cells[2]
     out["status"] = "ok"
     return out
 
@@ -386,6 +490,11 @@ def read_people_table(since, environ=None):
     return {"contacts": contacts, "fresh": fresh, "others": known}
 
 
+def _held_back(text):
+    """True when the exclusion rules keep an owed item out of the pack: it is counted and never shown."""
+    return bool(exclude.left_out([text or ""]) or exclude.names_bytalos([text or ""]))
+
+
 def _todoist(state, now):
     source = "Todoist (labels owed-by-jim, owed-to-jim)"
     read = state.get("todoist")
@@ -396,8 +505,13 @@ def _todoist(state, now):
         rows = got["tasks"]
     except Exception:  # noqa: BLE001
         return _unknown(source)
-    out = {name: [] for name in LABELS.values()}
+    out, held = {name: [] for name in LABELS.values()}, 0
     for row in rows:
+        if not set(LABELS) & set(row.get("labels") or []):
+            continue
+        if _held_back(row.get("content")):
+            held += 1
+            continue
         for label, name in LABELS.items():
             if label in (row.get("labels") or []):
                 due = row.get("due") if isinstance(row.get("due"), dict) else {}
@@ -412,8 +526,12 @@ def _todoist(state, now):
         "status": "ok",
         "source": source,
         "fetched_ct": _ct(now),
-        "truncated": bool(got.get("truncated")),
-        **{name: {"count": len(items), "items": items[:LIMIT]} for name, items in out.items()},
+        "truncated": bool(got.get("truncated")) or any(len(items) > OWED_LIMIT for items in out.values()),
+        "left_out": held,
+        **{
+            name: {"count": len(items), "items": sorted(items, key=lambda i: i["due"] or "9999")[:OWED_LIMIT]}
+            for name, items in out.items()
+        },
     }
 
 
@@ -440,6 +558,34 @@ def _followup(state, now):
     return out
 
 
+def _jira_owed(state, now):
+    """Open tickets of Jim's that carry a due date (`OWED_JQL` says which are his): something he owes. Read now, never copied
+    into a store. Personal projects only; asked only while the switch COMMITMENTS says `on`. `left_out` counts the tickets
+    the exclusion rules hold back, and nothing else about them."""
+    source = "Jira: Jim's dated tickets"
+    read = state.get("jira_owed")
+    if read is None:
+        return _unknown(source)
+    try:
+        rows = read(JIRA_OWED_READ)
+    except Exception:  # noqa: BLE001
+        return _unknown(source)
+    dated = [row for row in rows if row.get("due") and row["key"].partition("-")[0] in OWED_PROJECTS]
+    items = [
+        {"key": row["key"], "text": str(row.get("summary") or "")[:TITLE_CHARS], "due": row["due"]}
+        for row in sorted(dated, key=lambda row: row["due"])
+        if not _held_back(row.get("summary"))
+    ]
+    return {
+        "status": "ok",
+        "source": source,
+        "fetched_ct": _ct(now),
+        "truncated": len(items) > OWED_LIMIT or len(rows) >= JIRA_OWED_READ,
+        "left_out": len(dated) - len(items),
+        "owed_by_jim": {"count": len(items), "items": items[:OWED_LIMIT]},
+    }
+
+
 def _projects(state, now):
     source = "Jira: JFM In Progress"
     read = state.get("jira")
@@ -454,13 +600,14 @@ def _projects(state, now):
         "source": source,
         "fetched_ct": _ct(now),
         "projects": [
-            {k: row.get(k) for k in ("key", "summary", "status", "due", "updated")} for row in rows[: LIMIT + 2]
+            {k: row.get(k) for k in ("key", "summary", "status", "due", "updated", "status_changed")}
+            for row in rows[: LIMIT + 2]
         ],
     }
 
 
 def run(op, args, state):
-    if op not in OPS or args:
+    if op not in OPS or set(args) - {"_client"}:  # the signed-in caller, set by the gateway and never by the call
         raise JimContextError("unknown_operation" if op not in OPS else "invalid_argument")
     state = {"ids": lambda name: "", "zone": CT, **state}
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
@@ -472,6 +619,10 @@ def run(op, args, state):
         "followup": _followup,
         "projects": _projects,
     }
+    if state.get("commitments_on"):
+        parts["jira_owed"] = _jira_owed
+    if state.get("signals") and args.get("_client"):  # what may be shown depends on who asks
+        parts["signals"] = lambda state, now: state["signals"](args["_client"], now.astimezone(CT).date())
     timing = {}
 
     def timed(name):
@@ -487,12 +638,16 @@ def run(op, args, state):
         done = {name: pool.submit(timed, name) for name in parts}
         got = {name: future.result() for name, future in done.items()}
     vision, text = got["goals"]
+    commitments = {"todoist": got["todoist"], "followup": got["followup"]}
+    if "jira_owed" in got:
+        commitments["jira"] = got["jira_owed"]
     return {
         "goals": vision,
         "location": _location(now, text, got["pointers"]),
         "people": got["people"],
-        "commitments": {"todoist": got["todoist"], "followup": got["followup"]},
+        "commitments": commitments,
         "projects": got["projects"],
+        **({"signals": got["signals"]} if "signals" in got else {}),
         "seconds": timing,
         "generated_ct": _ct(now),
         "note": "Read live on this call; nothing is stored. Canonical sources beat this pack; an item that says unknown names its source.",
@@ -503,6 +658,11 @@ def wire(environ, state, sources):
     """Fill the state from the sources the gateway already holds: the Notion read client and fetcher, the people graph, the Todoist reader, the Followup read and the Jira search."""
     state.update(sources)
     state["zone"] = CT
+    state["commitments_on"] = followup_threads.switched_on(environ)
+    honcho = memory_honcho.client_from_env(environ)
+    state["signals"] = graph_proactive.wire(
+        environ, lambda: memory_honcho.live_codes(honcho, graph_proactive.DISMISSED) if honcho else None
+    )
     state["ids"] = lambda name: configured_id(name, environ)
     state.setdefault("people_table", lambda since: read_people_table(since, environ))
 

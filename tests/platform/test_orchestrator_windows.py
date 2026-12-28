@@ -176,6 +176,42 @@ class OneWindowPerTicket(unittest.TestCase):
         self.assertEqual((out["answer"], mac.started), ("refused:window_busy", []))
         self.assertEqual(out["fell_back_from"], "vsc-cc1")
 
+    def test_when_the_window_and_its_stand_in_are_busy_the_sender_is_told_that_nothing_is_stored(self):
+        both = "Not started: VSC-CC1 and VSC-CC2 are both working. Nothing is stored; send it again when one is free."
+        alone = "Not started: VSC-CC1 is working. Nothing is stored; send it again when it is free."
+        # the list may still call a window idle that has just begun to work: the Mac then refuses it
+        for first, second, asked, say in (
+            ("working", "working", [], both),
+            ("working", "idle", ["vsc-cc2"], both),
+            ("idle", "idle", ["vsc-cc1", "vsc-cc2"], both),
+            ("working", None, [], alone),
+        ):
+            mac = self.live({"state": "refused", "reason": "window_busy"}, screen=first)
+            if second:
+                self.sibling(mac, screen=second)
+            out, stt = self.go(mac)
+            self.assertEqual(
+                (out["state"], out["reason"], out["delivered"], out["say"]), ("refused", "window_busy", False, say)
+            )
+            self.assertEqual([a[0] for a in mac.started], asked)
+        free = self.live(self.DELIVERED)  # the same key, sent again once a window is free, is really sent
+        out = O.run(
+            "agent_dispatch", {**ARGS, "agent": "vsc-cc1", "idempotency_key": "idem-live"}, {**stt, "mac": free}
+        )
+        self.assertEqual((out["answer"], len(free.started)), ("started", 1))
+
+    def test_a_ticket_another_agent_holds_is_refused_with_its_name_and_never_moved_or_parked(self):
+        held = {"state": "refused", "reason": "ticket_busy", "held_by": "app-cc2"}
+        say = "Ticket LIFE-987 is held by APP-CC2; wait for its answer or use another ticket."
+        for screen, asked in (("idle", "vsc-cc1"), ("working", "vsc-cc2")):  # a busy window's stand-in is told the same
+            mac = self.live(held, screen=screen)
+            self.sibling(mac)
+            mac.hold = mock.Mock()
+            out, _ = self.go(mac, spawn=mock.Mock(side_effect=AssertionError("parked")))
+            self.assertEqual((out["answer"], out["held_by"], out["say"]), ("refused:ticket_busy", "app-cc2", say))
+            self.assertEqual([a[0] for a in mac.started], [asked])
+            mac.hold.assert_not_called()
+
     def test_a_window_that_is_not_promptable_goes_to_the_next_idle_one(self):
         mac = self.live({"state": "refused", "reason": "window_not_promptable"})
         self.sibling(mac)

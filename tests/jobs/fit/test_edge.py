@@ -96,7 +96,7 @@ def manifest(request=REQUEST, sha=None):
     return path
 
 
-ENV = {"IMESSAGE_ALERTS_HOST": HOST, "FIT_EDGE_MODE": "A"}
+ENV = {"ORACLE_EDGE_HOST": HOST, "FIT_EDGE_MODE": "A"}
 NEGATIVE = {**ENV, "FIT_EDGE_MODE": "negative"}
 
 
@@ -450,7 +450,7 @@ class Stage(unittest.TestCase):
             edge.run(0, False, {"FIT_EDGE_MODE": "A"}, Endpoint(), manifest())["status"], "FIT_EDGE_NOT_CONFIGURED"
         )  # no host
         self.assertEqual(
-            edge.run(0, False, {"IMESSAGE_ALERTS_HOST": HOST}, Endpoint(), manifest())["status"],
+            edge.run(0, False, {"ORACLE_EDGE_HOST": HOST}, Endpoint(), manifest())["status"],
             "FIT_EDGE_NOT_CONFIGURED",
         )  # no mode
 

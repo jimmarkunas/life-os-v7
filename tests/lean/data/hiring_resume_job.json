@@ -1,0 +1,12 @@
+{
+  "company": "Acme Grid", "role": "Technical Program Manager", "location": "USA - Remote",
+  "filename": "Jane_Doe_Resume_Acme_TPM_V9.docx",
+  "marker": [["paragraph", "v7-jd:1 | key=abc"]],
+  "sections": [
+    ["heading_2", "Summary"],
+    ["paragraph", "We build digital twins of electricity grids for the largest utilities. We build digital twins of electricity grids for the largest utilities. We build digital twins of electricity grids for the largest utilities."],
+    ["heading_2", "Responsibilities"],
+    ["bulleted_list_item", "Lead end-to-end delivery of complex enterprise programs."]
+  ],
+  "tail": [["toggle", "Network Leads"], ["paragraph", "not part of the description"]]
+}

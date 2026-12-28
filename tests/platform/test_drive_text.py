@@ -243,12 +243,37 @@ class DriveText(unittest.TestCase):
         limit = D.Limit()
         limit.rows = 50
         text = D.workbook(xlsx({"A": rows}), limit, D.wanted("Which row waits for blue paint?"))[0]
-        self.assertEqual((len(text.split("\n")), limit.unread, "[A, row 391] S-389" in text), (50, 351, True))
+        # only the first rows and the rows that hold an asked word are looked at; filler rows cannot answer and are not "unread"
+        self.assertEqual((len(text.split("\n")), limit.unread, "[A, row 391] S-389" in text), (6, 0, True))
+        limit = D.Limit()
+        limit.rows = 3
+        text = D.workbook(xlsx({"A": rows}), limit, D.wanted("Which row waits for blue paint?"))[0]
+        self.assertEqual((len(text.split("\n")), limit.unread), (3, 3))
         with mock.patch.object(D, "SECONDS_MAX", 0.2):
             limit, began = D.Limit(), time.monotonic()
             text = D.workbook(xlsx({"A": [["code; " * 5000, "x"] for _ in range(100)]}), limit)[0]
             self.assertLess(time.monotonic() - began, 2)
         self.assertEqual(limit.unread, 100 - len(text.split("\n")) + (not text))
+
+    def test_with_asked_words_a_line_is_shown_only_after_every_check_with_the_label_above_it(self):
+        filler = ["A made-up line about nothing in particular."] * 300
+        text = "\n".join(
+            [
+                *filler,
+                "Passwords",  # a label: it is checked even though it holds no asked word
+                "irrigation made-up-9z",  # an asked word, short, below the label: the value of a secret
+                *filler,
+                "The irrigation timer password: made-up-pw-1",  # an asked word and a private value
+                "The irrigation timer runs at six.",  # an asked word and nothing private
+                "A line that holds none of the words but a password: made-up-pw-2",
+            ]
+        )
+        out, hidden = D.without_private(text, None, {"irrigation", "timer"})
+        self.assertEqual(hidden, 2)
+        self.assertNotIn("made-up-9z", out)
+        self.assertNotIn("made-up-pw", out)
+        self.assertIn("The irrigation timer runs at six.", out)
+        self.assertNotIn("A line that holds none", out)  # not asked about: never shown, so never checked
 
     def test_the_part_that_answers_is_the_header_and_the_best_row_or_the_best_passage(self):
         rows = [["Id", "Owner", "State"]] + [[f"S-{n}", "Pat", f"made-up filler {n}"] for n in range(200)]
@@ -268,6 +293,16 @@ class DriveText(unittest.TestCase):
         self.assertIn("painted blue in May", said)
         self.assertLessEqual(len(said), 600)
         self.assertEqual(D.passage(page, "Who repairs bicycles?"), "")
+
+    def test_words_that_only_phrase_a_question_are_not_asked_of_a_record(self):
+        self.assertIn("current", " ".join(D.asked_words("What is the kite status currently?")))
+        self.assertNotIn("accord", D.asked_words("According to the ledger, who packs the kites?"))
+        self.assertNotIn("com", D.asked_words("What came of the kite trial?"))
+        self.assertIn("end", D.asked_words("When does the kite season end?"))
+
+    def test_an_opening_that_is_the_whole_subject_stays_in_the_second_search(self):
+        self.assertIn("kite", D.retry_question("According to my kite ledger, what do I end up with?"))
+        self.assertNotIn("ledger", D.retry_question("According to my ledger, when are the kites painted?"))
 
 
 if __name__ == "__main__":

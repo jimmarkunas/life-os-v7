@@ -57,7 +57,7 @@ def checks(run, embed, filtered):
         return gwr.Reader(run, gw.NS_TEST, "http", {"credential": name}, want, access=lambda: access)
 
     def search(way):
-        return gc.Search(way, gc.made_up_check, embed, filtered)
+        return gc.Search(way, embed, filtered, check=gc.made_up_check)
 
     question = "which made-up idea and project are there"
     partner, greedy = reader("partner"), reader("partner", gw.WORKSPACES)

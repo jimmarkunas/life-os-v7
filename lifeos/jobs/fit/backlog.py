@@ -126,7 +126,7 @@ def run(limit, live, environ=os.environ, client=None):
     if live:
         try:
             edge.limits(
-                (environ.get("IMESSAGE_ALERTS_HOST") or "").strip(), backlog=sum(counts["remaining_after"].values())
+                (environ.get("ORACLE_EDGE_HOST") or "").strip(), backlog=sum(counts["remaining_after"].values())
             )
             counts["backlog_reported"] = sum(counts["remaining_after"].values())
         except edge.EdgeError as error:

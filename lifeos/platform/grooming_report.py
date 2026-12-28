@@ -1,4 +1,4 @@
-"""The weekly Honcho and AuraDB grooming report (Production Contract, "Grooming report"): zero LLM, read-only, no cleanup.
+"""The weekly Honcho and AuraDB grooming report (V8 Production Contract, platform part, "Grooming report"): zero LLM, read-only, no cleanup.
 
 It lists what a person could groom and leaves every change to a separate, exact approval:
   * Honcho memory: exact duplicates (identical text, hashed in this process), and memories a tombstone hides (revoked or

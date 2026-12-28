@@ -164,7 +164,7 @@ def run(
     }
     context = context or RunContext.start(840)
     now = (now or datetime.now(TZ)).astimezone(TZ).replace(tzinfo=None)
-    host = (environ.get("IMESSAGE_ALERTS_HOST") or "").strip()
+    host = (environ.get("ORACLE_EDGE_HOST") or "").strip()
 
     def why(code):
         counts["why"][code] = counts["why"].get(code, 0) + 1

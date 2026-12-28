@@ -46,13 +46,10 @@ class Flaky(gi.MemoryClient):
 class PersonRouting(unittest.TestCase):
     def test_a_first_name_shared_by_two_people_is_ambiguous_between_those_people(self):
         st = served(gi.MemoryClient, ["Sam Alpha", "Sam Beta", "Other Person"])
-        titled = mock.Mock(return_value=[{"key": "LIFE-1", "summary": "Sam ticket"}])
-        with mock.patch.object(gt, "_title_match", titled):
-            target, ambiguous = gt._discover_target("What does Sam do?", st, {}, reader=True)
+        target, ambiguous = gt._discover_target("What does Sam do?", st, reader=True)
         self.assertIsNone(target)
         self.assertEqual(len(ambiguous), 2)
         self.assertTrue(all(set(c) <= {"key", "company"} and "summary" not in c for c in ambiguous))
-        titled.assert_not_called()
 
     def test_a_read_that_fails_twice_in_transit_is_served_on_the_third_try(self):
         st = served(Flaky, ["Sam Alpha"])
@@ -123,7 +120,6 @@ class NamedPeople(unittest.TestCase):
         graph(st, nodes, edges)
         with (
             mock.patch.object(gt, "_canonical_allowed", return_value=True),
-            mock.patch.object(gt, "_title_match") as titled,
         ):
             out = gt.ask_sources({"question": "people who could help with the Harbor move", "_client": "c"}, st)
         self.assertEqual(
@@ -133,7 +129,6 @@ class NamedPeople(unittest.TestCase):
         self.assertEqual(
             (out["facts"][0]["cite"]["source"], out["people"][0]["last_seen"]), ("graph_index", "2026-11-30")
         )
-        titled.assert_not_called()
         with mock.patch.object(gt, "_canonical_allowed", return_value=False):  # no live graph grant: no people
             self.assertNotIn("people", gt.ask_sources({"question": "people who know Harbor", "_client": "c"}, st))
 
@@ -155,7 +150,6 @@ class NamedPeople(unittest.TestCase):
             with (
                 mock.patch.object(gt, "_canonical_allowed", return_value=True),
                 mock.patch.object(gt, "_asked", return_value=[]) as asked,
-                mock.patch.object(gt, "_title_match", return_value=[]),
             ):
                 out = gt.ask_sources({"question": question, "_client": "c"}, st)
             self.assertNotIn("people", out, question)
@@ -182,7 +176,6 @@ class NamedPeople(unittest.TestCase):
         with (
             mock.patch.object(gt, "_canonical_allowed", return_value=True),
             mock.patch.object(gt, "_asked", return_value=[]) as asked,
-            mock.patch.object(gt, "_title_match", return_value=[]),
         ):
             gt.ask_sources({"question": "Is Harbor Records a person on the people list?", "_client": "c"}, st)
         self.assertEqual([c.args[0] for c in asked.call_args_list], ["honcho"])
@@ -210,7 +203,6 @@ class NamedPeople(unittest.TestCase):
         with (
             mock.patch.object(gt, "_canonical_allowed", return_value=True),
             mock.patch.object(gt, "_asked", return_value=[]) as asked,
-            mock.patch.object(gt, "_title_match", return_value=[]),
         ):
             for end in ends:
                 gt.ask_sources({"question": f"Is Harbor Records {end}?", "_client": "c"}, st)
@@ -223,7 +215,6 @@ class NamedPeople(unittest.TestCase):
         with (
             mock.patch.object(gt, "_canonical_allowed", return_value=True),
             mock.patch.object(gt, "_asked", return_value=memory),
-            mock.patch.object(gt, "_title_match", return_value=[]),
         ):
             out = gt.ask_sources({"question": "How are Pat's numbers entered?", "_client": "c"}, st)
         self.assertEqual((out["status"], len(out["candidates"])), ("AMBIGUOUS", 2))
@@ -235,11 +226,10 @@ class NamedPeople(unittest.TestCase):
         with (
             mock.patch.object(gt, "_canonical_allowed", return_value=False),
             mock.patch.object(gt, "_asked", return_value=memory),
-            mock.patch.object(gt, "_title_match", return_value=[]),
             mock.patch.object(gt, "_people_named") as read,
         ):
             out = gt.ask_sources({"question": "How are Pat's numbers?", "_client": "c"}, st)
-            self.assertEqual(gt._discover_target("How are Pat's numbers?", st, None), (None, False))
+            self.assertEqual(gt._discover_target("How are Pat's numbers?", st), (None, False))
         read.assert_not_called()
         self.assertNotIn("candidates", out)
 

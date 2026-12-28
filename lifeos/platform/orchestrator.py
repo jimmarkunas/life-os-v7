@@ -7,14 +7,13 @@ that fails closed `ticket_state_unavailable`. The text is untrusted data (refuse
 credential, spend, deletion, scope change or permission) and the idempotency key makes a repeat safe. An offline agent
 gets a session started on Jim's Mac through one restricted ssh key (lifeos/platform/agent_start.py), only in a window Jim can see, unless
 the Mac's switch (~/.lifeos/agent-start/DISABLED) is on; `agent_sessions`, `agent_session_status` and `agent_cancel` list, read and stop
-them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Reasons are fixed words."""
+them; `agent_rename` renames a live window in the Mac's registry. Any other case, and any refused or failed start, gets ONE deduplicated Agent Inbox item. Most reasons are fixed words; an offline error includes the first observed Central time."""
 
 import base64
 import functools
 import json
 import re
 import socket
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -31,6 +30,7 @@ wants_relay = (
 SOCKET = "/run/lifeos-concord-gateway/orchestrator.sock"
 PROGRAMS = ("claude", "codex")  # a program starts a new window, which LIFE OS names
 CHECK = "Not confirmed: {} may have the task for {}. Check agent_sessions before sending it again."
+TICKET_HELD = "Ticket {} is held by {}; wait for its answer or use another ticket."
 PROVIDER_WORDS = PROGRAMS + (
     "claude-code",
     "claude-code-web",
@@ -41,6 +41,12 @@ PROVIDER_WORDS = PROGRAMS + (
     "hermes",
     "openclaw",
 )  # a provider word is never a window and never a dispatch target
+MAC_OFFLINE = re.compile(
+    r"^Mac offline since (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{1,2} 20[0-9]{2}, "
+    r"(?:[1-9]|1[0-2]):[0-5][0-9] (?:AM|PM) CT$"
+)
+ERROR_MAX = 80
+CONNECTOR_STOPPED = "the Mac is on, but its LIFE OS connector is not running"
 
 
 class _Label:
@@ -184,6 +190,11 @@ class OrchestratorError(ValueError):
         super().__init__(reason)
         self.reason = reason
         self.detail = detail or {}
+
+
+def _mac_failure(out):
+    error = str(out.get("error") or "")
+    return error if MAC_OFFLINE.fullmatch(error) or re.fullmatch(r"[a-z_]{3,40}", error) else "mac_failed"
 
 
 def route(op, args, tenant):
@@ -494,7 +505,7 @@ def _concord_cannot_wake(agent, data, window, state):
 
 LIVE_SURFACES = ("vscode", "claude-app", "orca")
 CLOSED = "0"  # the id the Mac lists for a closed Orca chat that a task starts again
-LIVE_CONFIRM, HOLD_POLL, HOLD_MAX = 30, 5, 1200
+LIVE_CONFIRM = 30
 
 
 def _live_row(agent, window, state):
@@ -547,7 +558,7 @@ def _rerouted(agent, began, out):
 
 
 def _deliver_live(agent, ticket, text, key, args, state, window, out=None):
-    """-> (word, reason): started | held_until_idle | refused | failed. The tag must be in the transcript AND the reply must say working or replied."""
+    """-> (word, reason): started | refused | failed. The tag must be in the transcript AND the reply must say working or replied."""
     began = _begin(agent, ticket, text, key, args.get("surface"), state, window)
     if not began:
         return "failed", "no_mac"
@@ -559,15 +570,24 @@ def _deliver_live(agent, ticket, text, key, args, state, window, out=None):
             return "started", None
         return "failed", "not_confirmed"
     if began["state"] == "refused":
-        reason = str(began.get("reason") or "refused")[:40]
-        return ("held_until_idle", None) if reason == "window_busy" else ("refused", reason)
+        reason = str(began.get("reason") or "refused")[:ERROR_MAX]
+        if out is not None and began.get("held_by"):
+            out["held_by"] = began["held_by"]
+        return "refused", reason
     return "failed", (
-        "not_confirmed" if began["state"] in ("unconfirmed", "started") else str(began.get("reason") or "failed")[:40]
+        "not_confirmed"
+        if began["state"] in ("unconfirmed", "started")
+        else str(began.get("reason") or "failed")[:ERROR_MAX]
     )
 
 
+BUSY = (
+    "Not started: {} working. Nothing is stored; send it again when {} is free."  # no queue exists, so none is promised
+)
+
+
 def _live_final(out, word, reason=None):
-    """One final answer for a live window: started, held_until_idle, refused:<reason> or failed:<reason>; never delivered or queued."""
+    """One final answer for a live window: started, refused:<reason> or failed:<reason>; never delivered or queued."""
     out["state"], out["delivered"] = word, word == "started"
     out["answer"] = f"{word}:{reason}" if reason else word
     out.pop("reason", None)
@@ -576,9 +596,11 @@ def _live_final(out, word, reason=None):
     who = str(out.get("window") or out.get("agent") or "the window").upper()
     out["say"] = {
         "started": f"Started: {who} shows the task for {out.get('ticket')} and its reply is under way.",
-        "held_until_idle": f"Held: {who} is mid-turn, nothing was typed; it is delivered at its next idle moment.",
+        "window_busy": BUSY.format(f"{who} is", "it"),
         "not_confirmed": CHECK.format(who, out.get("ticket")),
         "no_checkout": f"Not started: {str(out.get('agent')).upper()} has no checkout for {out.get('ticket')} and none could be made, and no live window has one.",
+        "mac_connector_stopped": f"Not started: {CONNECTOR_STOPPED}. Nothing is running for {out.get('ticket')}.",
+        "ticket_busy": TICKET_HELD.format(out.get("ticket"), str(out.get("held_by")).upper()),
     }.get(reason or word, f"Not started: {reason}. Nothing is running for {out.get('ticket')}.")
     if out.get("rerouted_from"):  # the named window could not have a checkout, so one that has it took the task
         out["say"] += (
@@ -587,38 +609,13 @@ def _live_final(out, word, reason=None):
     return out
 
 
-def _hold(agent, ticket, text, key, args, state, window, out):
-    """A window mid-turn gets nothing now: at its next idle moment the same route delivers the same key once and confirms it the same way."""
-
-    def run():
-        clock, sleep = state.get("clock") or time.monotonic, state.get("sleep") or time.sleep
-        deadline = clock() + HOLD_MAX
-        while clock() < deadline:
-            sleep(HOLD_POLL)
-            row = _live_row(agent, window, state)
-            if row is None:
-                _live_final(out, "failed", "not_live")
-                return
-            if _working(row):
-                continue
-            word, reason = _deliver_live(agent, ticket, text, key, args, state, window, out)
-            if word == "held_until_idle":
-                continue
-            _live_final(out, word, reason)
-            out["held_then"] = True
-            return
-        _live_final(out, "failed", "held_timeout")
-
-    (state.get("spawn") or (lambda f: threading.Thread(target=f, daemon=True).start()))(run)
-
-
 WINDOW_NAME = re.compile(r"^(?P<program>(?:orca|app|vsc)-c[cx])(?P<n>[0-9]+)$")
 FALLBACK_WHY = ("window_busy", "window_not_promptable", "window_not_live")
 NOT_STARTED = "connector_not_delivered"  # the Mac says that the task surely did not reach the Orca chat
 
 
-def _next_idle(agent, state):
-    """-> the live, readable, idle or finished windows of the same surface and program as the window name `agent` (never `agent` itself), by number.
+def _same_kind(agent, state):
+    """-> the live, readable windows of the same surface and program as the window name `agent` (never `agent` itself), by number.
     The program is the name without its number (orca-cx, app-cc, vsc-cc); the set is only what the Mac already lists, so no window is ever created."""
     found = WINDOW_NAME.match(agent)
     if not found:
@@ -632,7 +629,6 @@ def _next_idle(agent, state):
             and other.group("program") == found.group("program")
             and r.get("agent") != agent
             and r.get("surface") in LIVE_SURFACES
-            and r.get("screen") in ("idle", "finished")
             and r.get("screen") != "unreadable"
             and r.get("readable") is not False
         ):
@@ -669,12 +665,18 @@ def _fall_back(agent, ticket, text, key, args, state, why):
             f"The task was not sent to another window. Send it to {owner.upper()}, or have {owner.upper()} commit and push first."
         )
         return out
-    for row in _next_idle(agent, state):
+    same = _same_kind(agent, state)
+    working = [agent, *(r["agent"] for r in same if _working(r))]
+    for row in same:
+        if row.get("screen") not in ("idle", "finished"):
+            continue
         out = {"agent": agent, "ticket": ticket, "window": row["agent"], "fell_back_from": agent, "fallback_why": why}
         word, reason = _deliver_live(
             row["agent"], ticket, text, key, args, state, str(row.get("id") or "") or None, out
         )
         if word == "refused" and reason in FALLBACK_WHY:
+            if reason == "window_busy" and row["agent"] not in working:
+                working.append(row["agent"])
             continue  # this one cannot take it either: the next idle window
         _live_final(out, word, reason)
         out["agent"], out["window"] = agent, out.get("window") or row["agent"]
@@ -687,33 +689,28 @@ def _fall_back(agent, ticket, text, key, args, state, why):
         return None
     out = {"agent": agent, "ticket": ticket, "fell_back_from": agent, "fallback_why": why}
     _live_final(out, "refused", why)
+    if why == "window_busy":
+        if len(working) > 1:
+            names = f"{', '.join(working[:-1]).upper()} and {working[-1].upper()}"
+            out["say"] = BUSY.format(names + (" are both" if len(working) == 2 else " are all"), "one")
+        return out
     out["say"] += (
         " No other idle, promptable window of the same surface and program could take it, and no new window is opened."
     )
     return out
 
 
-def _live_dispatch(agent, ticket, text, key, args, state, row, hold=True):
+def _live_dispatch(agent, ticket, text, key, args, state, row):
     out = {"agent": agent, "ticket": ticket}
     window = str(row.get("id") or "") or None
     if window == CLOSED and row.get("surface") == "orca":
         window = None  # there is no process to name: the Mac opens the chat
     word, reason = (
-        ("held_until_idle", None)
+        ("refused", "window_busy")
         if _working(row)
         else _deliver_live(agent, ticket, text, key, args, state, window, out)
     )
     _live_final(out, word, reason)
-    if word == "held_until_idle" and hold:
-        kept = {}
-        try:  # the Mac keeps the message on disk and delivers it at idle, so a restart of this service cannot lose it
-            kept = state["mac"].hold(agent, ticket, key, text, args.get("surface"), window) if window else {}
-        except Exception:  # noqa: BLE001 - no durable hold: the in-memory wait below is the fallback
-            kept = {}
-        if kept.get("state") == "held":
-            out["held_on"] = "mac"
-        else:
-            _hold(agent, ticket, text, key, args, state, window, out)
     return out
 
 
@@ -774,9 +771,7 @@ def _rename(args, state):
     if out.get("state") == "refused":
         raise OrchestratorError(out["reason"])
     if out.get("state") != "renamed":
-        raise OrchestratorError(
-            str(out["error"]) if re.match(r"^[a-z_]{3,40}$", str(out.get("error"))) else "mac_failed"
-        )
+        raise OrchestratorError(_mac_failure(out))
     asked = str(args.get("_client") or "unknown")[:40]
     result = {
         "state": "renamed",
@@ -872,7 +867,7 @@ def _with_windows(data, args, state):
             raise OrchestratorError("mac_unavailable")
         out = mac.sessions()
         if "error" in out:
-            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+            raise OrchestratorError(_mac_failure(out))
     except OrchestratorError as failed:
         return {**data, "agents": agents, "windows_error": failed.reason}
     named = {str(a.get("agent") or a.get("name") or ""): a for a in agents if isinstance(a, dict)}
@@ -958,7 +953,7 @@ def _session_ops(op, args, state):
             if jim:
                 out = {**out, "jira_comment": str(comment)}
     if "error" in out:
-        raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+        raise OrchestratorError(_mac_failure(out))
     return out
 
 
@@ -993,7 +988,7 @@ def _reply(args, state):
     while True:
         out = mac.reply(agent, key, window) if window else mac.reply(agent, key)
         if "error" in out:
-            raise OrchestratorError(out["error"] if re.match(r"^[a-z_]{3,40}$", str(out["error"])) else "mac_failed")
+            raise OrchestratorError(_mac_failure(out))
         if out.get("state") not in ("working", "no_reply_yet") or clock() + REPLY_POLL > deadline:
             break
         sleep(REPLY_POLL)
@@ -1003,8 +998,6 @@ def _reply(args, state):
         answer["window"] = out["id"]
     if said in REPLY_REFUSED:
         return {**answer, "state": "refused", "reason": REPLY_REFUSED[said]}
-    if said == "held":
-        return {**answer, "state": "held_until_idle"}
     if said.startswith("failed_"):
         return {
             **answer,
@@ -1093,11 +1086,13 @@ def run(op, args, state):
         ):  # busy: another idle window of the same kind, else a refusal (never a wait, never a new window)
             out = _fall_back(agent, ticket, text, key, args, state, "window_busy")
         else:
-            out = _live_dispatch(agent, ticket, text, key, args, state, live, hold=not named)
-            why = "window_busy" if out.get("state") == "held_until_idle" else out.get("reason")
+            out = _live_dispatch(agent, ticket, text, key, args, state, live)
+            why = out.get("reason")
             unstarted = live.get("surface") == "orca" and why == NOT_STARTED
-            if named and (out.get("state") in ("refused", "held_until_idle") and why in FALLBACK_WHY or unstarted):
+            if named and (out.get("state") == "refused" and why in FALLBACK_WHY or unstarted):
                 out = _fall_back(agent, ticket, text, key, args, state, why) or out
+        if out.get("reason") == "window_busy":
+            return out  # not remembered: the same key, sent again when a window is free, really tries again
         if len(seen) >= SEEN_MAX:
             seen.pop(next(iter(seen)))
         seen[key] = out
@@ -1128,7 +1123,7 @@ def run(op, args, state):
         out["acknowledged"] = data.get("state") == "acknowledged"
     else:
         out["delivered"] = False
-        out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:40]
+        out["not_delivered"] = str(data.get("reason") or "delivery_unknown")[:ERROR_MAX]
         if out["not_delivered"] == "agent_offline":
             began = prebegan or _begin(agent, ticket, text, key, args.get("surface"), state, args.get("window"))
             if began and began["state"] == "failed" and began.get("reason") == "ssh_timeout":
@@ -1163,6 +1158,8 @@ def run(op, args, state):
                 out["start_refused"] = began["reason"]
                 if began.get("where"):
                     out["live_session"] = began["where"]
+                if began.get("held_by"):
+                    out["held_by"] = began["held_by"]
             else:
                 if began:
                     out["start_failed"] = began.get("reason", "unknown")
@@ -1173,6 +1170,8 @@ def run(op, args, state):
                 else:
                     out["start_item"] = _fallback(agent, ticket, state, out.get("start_failed"))
     out = _one_state(out)
+    if out.get("reason") == "window_busy":
+        return out
     if len(seen) >= SEEN_MAX:
         seen.pop(next(iter(seen)))
     seen[key] = out
@@ -1216,8 +1215,11 @@ def _say(out):
     ticket = out.get("ticket") or "the ticket"
     if out["answer"] == "refused start_unconfirmed":
         return CHECK.format(who, ticket)
+    if out["answer"] == "refused ticket_busy":
+        return TICKET_HELD.format(ticket, str(out.get("held_by")).upper())
     if out["answer"].startswith("refused"):
-        return f"Not started: {out['answer'][len('refused ') :]}. Nothing is running for {ticket}."
+        why = out["answer"][len("refused ") :].replace("mac_connector_stopped", CONNECTOR_STOPPED)
+        return f"Not started: {why}. Nothing is running for {ticket}."
     if out["answer"] == "delivered":
         return f"Delivered to {who}'s existing window for {ticket}. Working once it replies on the ticket."
     if out.get("waiting_for_jim") and who.startswith("VSC-CX"):
@@ -1257,7 +1259,7 @@ def _state_of(out):
         state = "failed"
     out["state"] = state
     if state == "failed":
-        out["reason"], out["delivered"] = str(reason)[:40], False
+        out["reason"], out["delivered"] = str(reason)[:ERROR_MAX], False
         out.pop("started", None)
         if (
             out.get("not_delivered") != out["reason"]

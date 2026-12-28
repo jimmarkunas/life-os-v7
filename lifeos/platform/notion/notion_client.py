@@ -74,7 +74,7 @@ class Client:
         if not self.token or (not allow_missing_source and not self.source):
             raise NotionError("NOTION_CONFIG_MISSING")
         self._clock, self._sleep, self._jitter, self._last = clock, sleep, jitter, 0.0
-        self.calls, self._gap = 0, limits.NOTION_GAP_SECONDS
+        self.calls, self._gap, self._smooth = 0, limits.NOTION_GAP_SECONDS, 0
 
     def call(self, method: str, path: str, body: Any = None) -> Any:
         return self._call(method, path, body, None)
@@ -140,7 +140,12 @@ class Client:
             )
             try:
                 with urllib.request.urlopen(request, timeout=30) as response:
-                    return json.loads(response.read() or b"{}")
+                    answer = json.loads(response.read() or b"{}")
+                self._smooth += 1
+                if self._smooth >= limits.NOTION_CALLS_TO_SPEED_UP:  # a service runs for weeks: a limit is not for ever
+                    self._gap = max(self._gap / limits.NOTION_RATE_SLOWDOWN, limits.NOTION_GAP_SECONDS)
+                    self._smooth = 0
+                return answer
             except urllib.error.HTTPError as error:
                 if error.code in (429, 529) and rate < rate_retries:
                     try:
@@ -158,6 +163,7 @@ class Client:
                         raise NotionError(f"NOTION_HTTP_{error.code}") from None
                     self._sleep(pause)
                     slept, rate = slept + pause, rate + 1
+                    self._smooth = 0
                     self._gap = min(self._gap * limits.NOTION_RATE_SLOWDOWN, limits.NOTION_GAP_MAX_SECONDS)
                     continue
                 # A 409 was not applied, so any method may retry it; a 5xx may have been applied, so only GET and DELETE repeat.

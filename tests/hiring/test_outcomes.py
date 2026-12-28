@@ -208,11 +208,11 @@ class ShownTests(unittest.TestCase):
     def action(self, result):
         return [t for t, _ in render.row_cells(result["rows"][0], NOW)][2]
 
-    def test_a_rejection_after_the_interview_says_to_confirm_and_retire_and_the_stage_is_untouched(self):
+    def test_a_rejection_after_the_interview_says_to_confirm_in_the_job_ledger_and_the_stage_is_untouched(self):
         result = self.compiled({"kind": "REJECTED", "received": (NOW - timedelta(days=3)).isoformat(), "match": "role"})
         self.assertEqual(
             self.action(result),
-            f"Rejection email received {(NOW - timedelta(days=3)).strftime('%b %-d')} · confirm, then move the Notes page to Retired",
+            f"Rejection email received {(NOW - timedelta(days=3)).strftime('%b %-d')} · Confirm Rejected in the Job Ledger",
         )
         self.assertEqual(result["rows"][0]["stage"], "Interviewing")
         self.assertEqual(len(result["rows"]), 1)  # still listed: V7 closes nothing
@@ -252,7 +252,7 @@ class ShownTests(unittest.TestCase):
         self.assertNotIn("outcome", result["rows"][0])
         self.assertEqual(self.action(result), "Stale · no news in 35 days · follow up (due Sep 15)")
 
-    def test_a_retired_page_still_closes_the_pursuit_whatever_the_mail_says(self):
+    def test_a_retired_page_does_not_close_the_pursuit_without_a_ledger_decision(self):
         result = C.compile_rows(
             [
                 {
@@ -276,7 +276,7 @@ class ShownTests(unittest.TestCase):
             NOW,
             outcomes={WALMART["key"]: {"kind": "REJECTED", "received": NOW.isoformat(), "match": "role"}},
         )
-        self.assertEqual((result["rows"], result["closed"]), ([], 1))
+        self.assertEqual((len(result["rows"]), result["closed"]), (1, 0))
 
 
 def make_gmail(records, broken=False, unreadable=()):

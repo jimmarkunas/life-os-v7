@@ -92,6 +92,42 @@ class Jfm(unittest.TestCase):
         with self.assertRaises(SourceError):
             jfm.jfm_records(fake_jira([epic(1)], [task(3, 9)]), TODAY, {})  # a child of an epic that was not read
 
+    def test_workspace_mode_excludes_raw_epic_and_task_text_before_projection(self):
+        blocked_epic = epic(1)
+        blocked_epic["fields"]["description"] = "TGP made-up description"
+        blocked_task = task(4, 2)
+        blocked_task["fields"]["description"] = "Secret: made-up value"
+        nodes, edges, excluded = {}, {}, {}
+        clean_epic = epic(2, labels=())
+        got_nodes, got_edges = jfm.jfm_records(
+            fake_jira([blocked_epic, clean_epic], [blocked_task]), TODAY, excluded, workspace_g2=True
+        )
+        self.assertEqual([node["kind"] for node in got_nodes].count("Goal"), 1)
+        self.assertFalse(any(node["kind"] == "Task" for node in got_nodes))
+        self.assertFalse(any(edge["type"] == "PART_OF" for edge in got_edges))
+        self.assertEqual(
+            excluded["jfm_g2_tgp_left_out"],
+            1,
+        )
+        self.assertEqual(excluded["jfm_g2_secret_left_out"], 1)
+
+    def test_workspace_mode_keeps_existing_jfm_rows_with_parent_and_icon_addresses(self):
+        clean_epic = epic(6, labels=())
+        notion_address = "https://www.notion.so/Made-up-project-title-1234567890abcdef1234567890abcdef"
+        clean_epic["fields"]["description"] = "Background " + notion_address + " retained"
+        clean_epic["fields"]["issuetype"] = {"iconUrl": "https://jira.example/type/" + "a" * 48}
+        clean_epic["self"] = "https://jira.example/issue/" + "b" * 48
+        child = task(7, 6)
+        child["fields"]["description"] = (
+            "Reference https://drive.google.com/file/d/1234567890abcdef1234567890abcdef/view remains"
+        )
+        child["fields"]["parent"]["self"] = "https://jira.example/issue/" + "c" * 48
+        excluded = {}
+        nodes, edges = jfm.jfm_records(fake_jira([clean_epic], [child]), TODAY, excluded, workspace_g2=True)
+        self.assertEqual({row["kind"] for row in nodes}, {"Goal", "Task", "SourceRef"})
+        self.assertEqual(sum(edge["type"] == "PART_OF" for edge in edges), 1)
+        self.assertFalse(any(key.startswith("jfm_g2_") for key in excluded))
+
     def test_a_name_is_optional_one_line_and_bounded(self):
         base = {"kind": "Company", "co": "a" * 16, "suppressed": False}
         gi.validate_node(dict(base))

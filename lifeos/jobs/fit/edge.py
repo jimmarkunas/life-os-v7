@@ -330,7 +330,7 @@ def run(limit, live, environ=os.environ, send=exchange, manifest=MANIFEST):
 
 def _run(environ, send, manifest):
     """FIT_EDGE_MODE=negative runs the refusal probes; otherwise one manifest fixture is one real call."""
-    host, mode = (environ.get("IMESSAGE_ALERTS_HOST") or "").strip(), (environ.get("FIT_EDGE_MODE") or "").strip()
+    host, mode = (environ.get("ORACLE_EDGE_HOST") or "").strip(), (environ.get("FIT_EDGE_MODE") or "").strip()
     if not host or not mode:
         return {"status": "FIT_EDGE_NOT_CONFIGURED"}
     try:

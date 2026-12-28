@@ -28,8 +28,37 @@ STEP = (
     + " AND a.ws = r.ws AND b.ws = r.ws AND type(r) <> 'MAY_RELATE_TO' "
     "RETURN a.id AS at, r.id AS link, r.ws AS ws, b.id AS to ORDER BY link, at LIMIT $limit"
 )
+# The links of some records with where each comes from; the same walls as STEP, and a link that only may be true is left out.
+LINKS = (
+    "MATCH (a:WsRecord)-[r]-(b:WsRecord) WHERE a.id IN $ids AND "
+    + " AND ".join(_RECORD.format(v=v) for v in "abr")
+    + " AND a.ws = r.ws AND b.ws = r.ws AND type(r) <> 'MAY_RELATE_TO' "
+    "RETURN type(r) AS type, startNode(r) = a AS out, r.id AS link, r.ws AS ws, r.source AS source, r.seen_on AS seen_on, "
+    "r.true_from AS true_from, r.basis AS basis, r.confidence AS confidence, b.id AS to, b.kind AS kind, b.name AS name "
+    "ORDER BY link LIMIT $limit"
+)
 LOAD = "MATCH (m:WsLoad {ns:$ns}) RETURN m.load AS load"
-STATEMENTS = frozenset({SEARCH, COUNT, STEP, LOAD})
+# What the briefing signals (graph_proactive) work on. A person or a meeting comes only through a link that is read here.
+SIGNAL_KINDS = ("Commitment", "Task", "Project", "Goal")
+TARGETS = ("notion:target-companies", "drive:target-companies")  # the source labels that make a company a target
+_TIE = " AND ".join(_RECORD.format(v=v) for v in "arb") + " AND a.ws = r.ws AND b.ws = r.ws"
+SIGNAL_LINKS = (
+    f"MATCH (a:WsRecord)-[r]->(b:WsRecord) WHERE {_TIE} AND (type(r) IN ['PART_OF', 'SUPPORTS', 'OWES'] "
+    "OR (type(r) = 'WORKS_AT' AND b.source IN $targets) OR (type(r) = 'ATTENDED' AND EXISTS { "
+    f"MATCH (a)-[w:WORKS_AT]->(c:WsRecord) WHERE {_RECORD.format(v='w')} AND {_RECORD.format(v='c')} "
+    "AND w.ws = a.ws AND c.ws = a.ws AND c.source IN $targets })) "
+    "RETURN type(r) AS type, a.id AS src, b.id AS dst, r.ws AS ws, r.source AS source, r.source_version AS source_version, "
+    "r.seen_on AS seen_on, r.true_until AS true_until, r.basis AS basis ORDER BY r.id LIMIT $limit"
+)
+SIGNAL_RECORDS = (
+    f"MATCH (n:WsRecord) WHERE {_RECORD.format(v='n')} "
+    "AND (n.kind IN $kinds OR n.id IN $ids OR (n.kind = 'Company' AND n.source IN $targets)) "
+    "RETURN n.id AS id, n.kind AS kind, n.ws AS ws, n.key AS key, n.source AS source, n.source_version AS source_version, "
+    "n.name AS name, n.status AS status, n.due AS due, n.due_basis AS due_basis, n.owed AS owed, n.quarter AS quarter "
+    "ORDER BY n.id LIMIT $limit"
+)
+MAX_SIGNAL_ROWS = 5000
+STATEMENTS = frozenset({SEARCH, COUNT, STEP, LINKS, LOAD, SIGNAL_LINKS, SIGNAL_RECORDS})
 
 
 class Driver(graph_aura.HttpDriver):
@@ -119,6 +148,38 @@ class Reader:
             if not edge:
                 break
         return None
+
+    def links_of(self, ids, only=None):
+        """The links of these records, each with its source and dates. `only` names workspaces to see fewer. Too many
+        links refuse the whole answer: a part of it would look like all."""
+        _, scope = self._scope()
+        scope = scope if only is None else tuple(w for w in scope if w in only)
+        if not scope:
+            raise gi.Refused("NOT_ALLOWED")
+        rows = self._read(LINKS, scope, lambda r: r["ws"], ids=list(ids), limit=MAX_ROWS)
+        if len(rows) == MAX_ROWS:
+            raise gi.Refused("TOO_MANY_LINKS")
+        return rows
+
+    def signal_rows(self):
+        """-> (records, links) the briefing signals work on, only from approved sources. Too many refuse the whole answer:
+        with a part of them "no open task moves this goal" could be untrue."""
+        _, scope = self._scope()
+        most = {"targets": list(TARGETS), "limit": MAX_SIGNAL_ROWS}
+        links = self._read(SIGNAL_LINKS, scope, lambda r: r["ws"], **most)
+        ends = sorted({k[end] for k in links for end in ("src", "dst")})
+        nodes = self._read(SIGNAL_RECORDS, scope, lambda r: r["ws"], kinds=list(SIGNAL_KINDS), ids=ends, **most)
+        if MAX_SIGNAL_ROWS in (len(links), len(nodes)):
+            raise gi.Refused("TOO_MANY_LINKS")
+        return tuple([r for r in rows if gw.g2_approved(r["ws"], r["source"])] for rows in (nodes, links))
+
+    def may(self, tool):
+        """True while this reader holds a live Personal grant for `tool`."""
+        access = self._access()
+        who = mcp_access.principal_id(mcp_access.identify(access, *self._who), "personal")
+        return any(
+            (g.principal, g.tool, g.revoked) == (who, tool, False) and g.expires > self._now() for g in access.grants
+        )
 
     def per_workspace(self, step):
         """For a vector match or an analysis: run `step(workspace)` once per allowed workspace and join the rows.

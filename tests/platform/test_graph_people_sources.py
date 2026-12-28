@@ -375,6 +375,7 @@ class People(unittest.TestCase):
                 "CURRENT",
                 datetime(2026, 12, 13, 18),
                 date(2026, 12, 9),
+                0,
             )
         ]
         excluded = {}
@@ -399,6 +400,7 @@ class People(unittest.TestCase):
                 "CURRENT",
                 datetime(2026, 12, 1, 18),
                 date(2026, 9, 5),
+                0,
             )
         ]
         with patch("lifeos.platform.db.connect", return_value=Connection()):
@@ -409,6 +411,11 @@ class People(unittest.TestCase):
         self.assertEqual((excluded["people_linkedin_partial"], excluded["people_linkedin_reason"]), (1, "stale"))
         self.assertNotIn("people_linkedin_unavailable", excluded)
         self.assertEqual(excluded["people_linkedin_status"], "LinkedIn last updated Sep 5 2026")
+
+        Connection.rows = [(*Connection.rows[0][:-1], 1)]  # a newer batch that stopped halfway
+        with patch("lifeos.platform.db.connect", return_value=Connection()):
+            P._linkedin_people(DAY, excluded := {})
+        self.assertEqual(excluded["people_linkedin_reason"], "import_unfinished")
 
         with patch("lifeos.platform.db.connect", side_effect=RuntimeError("private driver detail")):
             rows = P._linkedin_people(DAY, excluded := {})
