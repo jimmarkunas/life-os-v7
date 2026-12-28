@@ -169,11 +169,33 @@ class RetryTests(unittest.TestCase):
         )  # 75 + 75, a third 75 would pass 180
         self.assertEqual((result, waits, calls), ("NOTION_HTTP_429", [75.0, 75.0], 3))
 
-    def test_a_429_slows_the_process_down_for_the_rest_of_the_run(self):
+    def test_a_429_slows_the_process_down(self):
         self.run_calls("GET", (429,), (429,), None)
         self.assertEqual(self.client._client._gap, notion_adapter._client.limits.NOTION_GAP_SECONDS * 4)
         self.run_calls("GET", *[(429,)] * 6, None)
         self.assertEqual(self.client._client._gap, notion_adapter._client.limits.NOTION_GAP_MAX_SECONDS)
+
+    def test_a_hundred_answers_in_a_row_undo_one_slowdown_and_a_new_429_starts_the_count_again(self):
+        most = limits.NOTION_CALLS_TO_SPEED_UP
+        self.run_calls("GET", (429,), (429,), None)
+        client, gap = self.client._client, limits.NOTION_GAP_SECONDS
+        self.assertEqual(client._smooth, 1)
+
+        def answers(count):
+            from unittest import mock
+
+            answer = mock.MagicMock()
+            answer.__enter__.return_value.read.return_value = b"{}"
+            with mock.patch("urllib.request.urlopen", return_value=answer):
+                for _ in range(count):
+                    client.call("GET", "/x")
+
+        answers(most - 2)
+        self.assertEqual(client._gap, gap * 4)
+        answers(1)
+        self.assertEqual(client._gap, gap * 2)
+        answers(most * 3)
+        self.assertEqual(client._gap, gap)  # never faster than our own pace
 
 
 if __name__ == "__main__":
