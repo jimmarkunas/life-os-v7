@@ -487,6 +487,69 @@ class EveryQuestion(unittest.TestCase):
         self.assertTrue(google_read.PARSE.acquire(blocking=False))  # nothing is left holding the place
         google_read.PARSE.release()
 
+    def test_drive_starts_with_the_question_beside_a_slow_target_lookup_and_is_the_one_search(self):
+        drive, begun, lookup_saw = Drive(), threading.Event(), []
+        search = drive.search
+
+        def noticed(account, query, limit):
+            begun.set()
+            return search(account, query, limit)
+
+        drive.search = noticed
+
+        def slow_lookup(*_a, **_k):  # waits for Drive's search to begin; no clock decides the test
+            lookup_saw.append(begun.wait(2.0))
+            time.sleep(2.0)  # the lookup stays slow after that: Drive must not depend on it
+            return (None, False)
+
+        with mock.patch.object(gt, "_discover_target", slow_lookup):
+            out = self.ask("What does the irrigation schedule say about the timer?", drive)
+        self.assertEqual(lookup_saw, [True])  # Drive's search began while the lookup was still running
+        self.assertEqual(len(drive.searches), 1)  # the early call is the provider's call: never a second search
+        self.assertEqual(self.shown(out), ["Drive file Garden irrigation schedule"])
+        self.assertIn("drive", out["used"])
+        self.assertNotIn("drive", out["skipped"])
+
+    def test_a_caller_without_drive_grants_starts_nothing_early_either(self):
+        drive = Drive()
+        with mock.patch.object(gt, "_discover_target", lambda *_a, **_k: (None, False)):
+            out = self.ask("What does the irrigation schedule say about the timer?", drive, client="council-auditor")
+        self.assertEqual((drive.searches, drive.reads), ([], []))
+        self.assertNotIn("drive", out["skipped"])
+        self.assertNotIn("drive", out["plan"])
+
+    def test_a_right_that_ends_in_the_middle_gives_nothing(self):
+        drive, revoked = Drive(), threading.Event()
+        search = drive.search
+
+        def search_then_revoke(account, query, limit):
+            got = search(account, query, limit)
+            revoked.set()  # the grant ends while the call is under way
+            return got
+
+        drive.search = search_then_revoke
+        real = gt._drive_allowed
+        with mock.patch.object(gt, "_drive_allowed", lambda *a: real(*a) and not revoked.is_set()):
+            out = self.ask("What does the irrigation schedule say about the timer?", drive)
+        self.assertEqual(self.shown(out), [])
+        self.assertEqual(drive.reads, [])
+        self.assertNotIn("drive", out["used"])
+
+    def test_a_question_that_ended_without_the_early_call_opens_no_file_for_it(self):
+        drive, stop = Drive(), threading.Event()
+        search = drive.search
+
+        def search_then_stop(account, query, limit):
+            got = search(account, query, limit)
+            stop.set()  # the question ended while the search was running
+            return got
+
+        args = {"question": "What does the irrigation schedule say about the timer?", "_quiet": True, "_stop": stop}
+        with mock.patch.object(gt, "_drive_allowed", lambda *a: True):
+            got = gt._asked("drive", args, {"drive_search": search_then_stop, "drive_read": drive.read}, None)
+        self.assertIsNone(got)
+        self.assertEqual((len(drive.searches), drive.reads), (1, []))
+
 
 if __name__ == "__main__":
     unittest.main()
