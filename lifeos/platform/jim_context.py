@@ -299,10 +299,15 @@ def person(name, state, now=None):
             key_people = {"aliases": {}, "names_of": {}, "words": {}, "status": "late"}
         wanted = _norm(name)
         names = key_people["names_of"].get(wanted, {wanted})
-        rows = [r for r in rank_people(got["contacts"], today, key_people["aliases"]) if _norm(r["name"]) in names][:1]
-        # Anyone in the 90-day table can be asked for, and one not on the Key people page has no words to screen: a person
-        # with a client or work-side address (TGP, TPG, Bytalos) is left out here, before anything is returned.
-        rows = [r for r in rows if not any(exclude.TGP.search(e) or exclude.names_bytalos([e]) for e in r["emails"])]
+        # Anyone in the 90-day table can be asked for. A person Jim listed on the Key people page, in words the exclusion
+        # rules let through, is read without their client addresses (TGP, TPG): those contacts give no day. Anyone else has
+        # no words to screen: one client or work-side address (TGP, TPG, Bytalos) leaves the whole person out.
+        said = key_people["words"].get(wanted)
+        listed = bool(said) and not exclude.left_out({"relationship": said[0]})
+        ranked = rank_people(got["contacts"], today, key_people["aliases"], skip=exclude.TGP.search if listed else None)
+        rows = [r for r in ranked if _norm(r["name"]) in names][:1]
+        if not listed:
+            rows = [r for r in rows if not any(exclude.TGP.search(e) or exclude.names_bytalos([e]) for e in r["emails"])]
         known = {
             other
             for other, email, other_name in got["others"]
@@ -378,10 +383,10 @@ def _person(name, email):
     return name, "" if SYSTEM_MAILBOX.match(local) else email
 
 
-def rank_people(contacts, today, aliases=None):
+def rank_people(contacts, today, aliases=None, skip=None):
     """-> every person, best first, from (source, email, name, day, rows) contact rows: one identity per address (or per full name
     with no address), joined across sources by the same full name, or by a name Jim listed as the same person (`aliases`:
-    other name -> name); each distinct contact day counts 0.5 ** (age / 30)."""
+    other name -> name); each distinct contact day counts 0.5 ** (age / 30). `skip(email)` leaves an address out."""
     totals, per_address = {}, {}
     for source, email, _name, _day, count in contacts:
         totals[source] = totals.get(source, 0) + count
@@ -395,7 +400,7 @@ def rank_people(contacts, today, aliases=None):
     owner_names = {_norm(name) for source, email, name, day, count in contacts if email in owners}
     people = {}
     for source, email, name, day, count in contacts:
-        if email in owners or _norm(name) in owner_names:
+        if email in owners or _norm(name) in owner_names or (skip and email and skip(email)):
             continue
         cleaned = _person(name, email)
         if cleaned is None:
