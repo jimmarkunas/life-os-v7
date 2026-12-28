@@ -61,8 +61,9 @@ class Parse(unittest.TestCase):
         self.assertEqual(step["owner"], "jim")
 
 
-def meeting(ident="abcdef123456", title="Weekly sync"):
-    return {"id": ident, "start": "2026-12-14T15:00:00+00:00", "title": title}
+def meeting(ident="abcdef123456", title="Weekly sync", attendees=("Pat Sample", "Lee Sample")):
+    out = {"id": ident, "start": "2026-12-14T15:00:00+00:00", "title": title}
+    return out if attendees is None else {**out, "attendees": list(attendees)}
 
 
 class Evidence(unittest.TestCase):
@@ -104,15 +105,21 @@ class Reader(unittest.TestCase):
         self.now = lambda: datetime(2026, 12, 15, 12, tzinfo=timezone.utc)
 
     def run_reader(self, workspace="personal", path="/x", fail=False):
-        def search(args, state):
+        self.read = []
+
+        def call(state, op, **_kw):
             if fail:
                 raise granola_read.GranolaError("source_unavailable")
             return self.listed
 
+        def read(args, state):
+            self.read.append(args["id"])
+            return {"text": NOTES}
+
         with (
             mock.patch.object(granola_read, "wire", lambda env, state: state.update(path=path)),
-            mock.patch.object(granola_read, "search", search),
-            mock.patch.object(granola_read, "read", lambda args, state: {"text": NOTES}),
+            mock.patch.object(granola_read, "call", call),
+            mock.patch.object(granola_read, "read", read),
         ):
             return ms.reader({}, self.now)(workspace, "acct")
 
@@ -120,7 +127,20 @@ class Reader(unittest.TestCase):
         self.assertEqual(len(self.run_reader()), 3)
         self.assertEqual(self.run_reader(workspace="bytalos"), [])
 
-    def test_no_helper_or_a_failed_read_gives_nothing_and_says_so(self):
+    def test_a_client_or_work_side_meeting_is_left_out_before_its_notes_are_read(self):
+        self.listed = {
+            "meetings": [
+                meeting("plain0000001"),
+                meeting("byattendee01", attendees=("Pat Sample", "Kim Kite (Bytalos)")),
+                meeting("clientfirm01", attendees=("Lee Sample", "Ann Field, TPG")),
+                meeting("bytitle00001", title="T.G.P. kite review"),
+                meeting("noattendees1", attendees=None),
+                meeting("oldmeeting01", attendees=("Pat Sample",)) | {"start": "2026-11-01T15:00:00+00:00"},
+            ]
+        }
+        self.assertEqual(len(self.run_reader()), 3)
+        self.assertEqual(self.read, ["plain0000001"])
+
         for case, reason in (({"path": None}, "not_configured"), ({"fail": True}, "source_unavailable")):
             with mock.patch("builtins.print") as said:
                 self.assertEqual(self.run_reader(**case), [])

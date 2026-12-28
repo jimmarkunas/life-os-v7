@@ -156,13 +156,26 @@ def reader(environ, now, owner_names=OWNER_NAMES):
         state["now"] = lambda: today
         first = (today - timedelta(days=LOOKBACK_DAYS)).date().isoformat()
         try:
-            listed = granola_read.search({"from_date": first, "limit": MAX_MEETINGS}, state)["meetings"]
+            # a client or work-side meeting (by title or attendee), or one whose attendees cannot be read, is left out
+            # before any of its notes are read: the rule the summaries' meetings use (granola_read.client_meeting)
+            listed = sorted(
+                (
+                    m
+                    for m in granola_read.call(state, "list").get("meetings") or []
+                    if isinstance(m, dict)
+                    and isinstance(m.get("id"), str)
+                    and str(m.get("start") or "")[:10] >= first
+                    and not granola_read.client_meeting(m)
+                ),
+                key=lambda m: str(m.get("start") or ""),
+                reverse=True,
+            )[:MAX_MEETINGS]
             rows = []
             for meeting in listed:
                 read = granola_read.read({"id": meeting["id"], "part": "summary"}, state)
                 rows += evidence(meeting, read["text"], workspace, owner_names)
             return rows
-        except (granola_read.GranolaError, KeyError, TypeError, OSError):
+        except (granola_read.GranolaError, KeyError, TypeError, AttributeError, OSError):
             print("followup: meeting steps not read (source_unavailable)")
             return []
 

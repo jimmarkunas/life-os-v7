@@ -143,6 +143,20 @@ class Search(unittest.TestCase):
         self.assertIsNone(G.run("granola_search", {"limit": 1, "offset": 1}, state())["next_offset"])
 
 
+class Naming(unittest.TestCase):
+    def test_a_client_meeting_or_one_whose_attendees_cannot_be_read_is_never_named(self):
+        made = [
+            {"id": DOC, "start": "2026-12-10T15:00:00Z", "title": "Kite plan with Pat Sample", "attendees": ["Bo"]},
+            {"id": OTHER, "start": "2026-12-11T15:00:00Z", "title": "Pat Sample sync", "attendees": ["Kim (Bytalos)"]},
+            {"id": "c1", "start": "2026-12-12T15:00:00Z", "title": "Pat Sample catch-up", "attendees": ["Ann, TPG"]},
+            {"id": "c2", "start": "2026-12-13T15:00:00Z", "title": "Pat Sample review"},
+            {"id": "c3", "start": "2026-12-14T15:00:00Z", "title": "Pat Sample lunch", "attendees": "Bo"},
+        ]
+        found = G.naming(state(Helper(meetings=made)), "Pat Sample")
+        self.assertEqual(found, [{"start": "2026-12-10T15:00:00Z", "title": "Kite plan with Pat Sample"}])
+        self.assertTrue(all(G.client_meeting(m) for m in made[1:]))
+
+
 class Read(unittest.TestCase):
     def test_summary_is_the_default_and_notes_are_available(self):
         self.assertEqual(G.run("granola_read", {"id": DOC}, state())["text"], "the summary")
