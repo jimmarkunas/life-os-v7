@@ -74,7 +74,11 @@ def route(op, args, tenant):
 
 
 def wire(environ, state=STATE):
-    login = [(environ.get("NEO4J_AURA_FREE_" + part) or "").strip() for part in ("URI", "USERNAME", "PASSWORD")]
+    login = [
+        (environ.get("NEO4J_AURA_FREE_URI") or "").strip(),
+        (environ.get("NEO4J_AURA_FREE_USERNAME") or "").strip(),
+        (environ.get("NEO4J_AURA_FREE_PASSWORD") or "").strip(),
+    ]
     try:
         state["run"] = gw.AuraArea(gwr.Driver(*login, timeout=5)).run
     except Exception:  # noqa: BLE001  no or a wrong login: the tool says unavailable and the gateway starts
