@@ -34,12 +34,13 @@ GUIDE_NAMES = frozenset({"decision guide", "saturn", "saturn os doctrine"})
 GUIDE_USE = (
     "Weigh the choice against this whole guide and Jim's current goals (Vision Master and the current quarter). "
     "Give each reason with the SAT-P id it rests on and name this stamp. If the guide or the goals cannot be read, "
-    "say unknown."
+    "say unknown. SAT-P15 is for Claude chat, ChatGPT and Duet; a coding agent never uses it."
 )
 # One rule of the doctrine is for three assistants only (its own text says so): Claude chat, ChatGPT and Duet. Every other
 # caller, and a caller nobody named, gets the page without that rule, by whatever name or id the page is asked for.
+# A coding agent that signs in through the Claude app's own connector has the name of the chat; GUIDE_USE tells it.
 WELL_READERS = frozenset({"claude", "claude-chat", "chatgpt", "chatgpt-chat", "duet", "duet-chat"})
-_WELL = re.compile(r"^\W*SAT-P15\b\W*The Well Test\b.*?(?=^\W*SAT-P\d+\b|^\d+\. |\Z)", re.I | re.M | re.S)
+_WELL = re.compile(r"^\W*SAT-P15\b\W*The Well Test\b.*?(?=^\W*SAT-P(?!15\b)\d+\b|\Z)", re.I | re.M | re.S)
 SERIALIZER = "lifeos-plain/1"  # what notion_fetch writes: plain text, code fences, table rows, child-page markers
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # Notion walk bounds; exceeding any is `incomplete_source`, never a shortened read
