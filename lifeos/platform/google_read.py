@@ -9,6 +9,8 @@ import hashlib
 import datetime
 import json
 import re
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -52,6 +54,10 @@ TEXT_TYPES = ("text/", "application/json")
 GOOGLE_DOC = "application/vnd.google-apps.document"
 GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet"  # exported as a workbook, so every tab is read
 FIND_BYTES, WORKBOOK_BYTES = 2_000_000, 8_000_000  # the most read of one text file for a question, and of one workbook
+# One file is parsed at a time in the whole service: downloads may overlap (the gateway allows three), parsing does not.
+PARSE = threading.Lock()
+SMALL_TEXT = 100_000  # a text file shorter than this may be searched while a better-ranked file is still on its way
+QUESTION_SECONDS = 3.0  # a read for a question ends its sockets by then, so a place it holds is given back
 OWNER_SHA256 = {
     "personal": "46f409d1f24b8a492700db422d65ed2fa94cd8dfc1a2c7e80f8c8401f095a498",
     "bytalos": "cd72ab1e22b5e26f609ac8c9ed57d3ff3ec3db74c5c55a0be34cb35ea425f1d9",
@@ -77,9 +83,9 @@ def check_account(account):
     return account
 
 
-def _http(request, opener):
+def _http(request, opener, timeout=15):
     try:
-        with opener(request, timeout=15) as reply:
+        with opener(request, timeout=timeout) as reply:
             return json.loads(reply.read() or b"null"), reply
     except urllib.error.HTTPError as error:
         body = error.read() if hasattr(error, "read") else b""
@@ -146,7 +152,8 @@ class Google:
             raise GoogleError("scope_missing")
         return data["access_token"]
 
-    def _get(self, account, service, url, raw=False, limit=MAX_TEXT * 4, binary=False):
+    def _get(self, account, service, url, raw=False, limit=MAX_TEXT * 4, binary=False, due=None):
+        """`due` (monotonic seconds): every socket wait ends by then, and a body is read in pieces, stopping at `limit` bytes."""
         request = urllib.request.Request(
             url,
             headers={"Authorization": "Bearer " + self._token(account, service), "Accept": "application/json"},
@@ -154,14 +161,26 @@ class Google:
         )
         if raw:
             try:
-                with self.opener(request, timeout=15) as reply:
-                    data = reply.read(limit)
+                with self.opener(request, timeout=self._wait(due)) as reply:
+                    data, left = bytearray(), limit  # one buffer, never the pieces and their join side by side
+                    while left > 0:  # the limit holds while the body arrives, not after it is all here
+                        if due is not None and time.monotonic() >= due:
+                            raise GoogleError("google_unavailable")
+                        piece = reply.read(min(65_536, left))
+                        if not piece:
+                            break
+                        data += piece
+                        left -= len(piece)
                     return data if binary else data.decode("utf-8", "replace")
             except urllib.error.HTTPError as error:
                 raise GoogleError("not_found" if error.code == 404 else "google_unavailable") from None
             except Exception:  # noqa: BLE001
                 raise GoogleError("google_unavailable") from None
-        return _http(request, self.opener)[0]
+        return _http(request, self.opener, self._wait(due))[0]
+
+    @staticmethod
+    def _wait(due):
+        return 15 if due is None else max(0.2, min(15.0, due - time.monotonic()))
 
     def gmail_search(self, account, query, limit=MAX_HITS):
         """Hits sorted by Gmail's internal date, newest first: each carries its internal date, so "the latest
@@ -332,13 +351,16 @@ class Google:
         if not isinstance(file_id, str) or not ID.match(file_id):
             raise GoogleError("bad_id")
         quoted = urllib.parse.quote(file_id)
-        meta = self._get(account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink")
+        due = time.monotonic() + QUESTION_SECONDS if question else None
+        meta = self._get(
+            account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink", due=due
+        )
         mime, name = meta.get("mimeType", ""), drive_text.safe(meta.get("name"))
         if drive_text.barred(meta.get("name")):  # never opened, quoted or named
             raise GoogleError("not_found")
         size = FIND_BYTES if question else MAX_TEXT * 4
         first = drive_text.wanted(question, find) if question else ()
-        text, left_out, unread, note, limit = self._drive_text(account, quoted, mime, size, first)
+        text, left_out, unread, note, limit = self._drive_text(account, quoted, mime, size, first, due, bool(question))
         whole = len(text or "")
         if question and text:
             top = text if drive_text.answers(str(name), question) else ""
@@ -364,31 +386,59 @@ class Google:
         )
         return {**out, "truncated": len(text) < whole} if out.get("truncated") is False else out
 
-    def _drive_text(self, account, quoted, mime, size, first=()):
-        """-> (text or None, private lines left out, tabs not read, why there is no text, the limit the work was under)."""
+    def _drive_text(self, account, quoted, mime, size, first=(), due=None, mark_cut=False):
+        """-> (text or None, private lines left out, tabs not read, why there is no text, the limit the work was under).
+        The file is downloaded first (several at a time); its bytes are then worked on while this call holds the one
+        parsing place, and are let go of as soon as they are parsed."""
         export, media = f"{DRIVE}/{quoted}/export?mimeType=", f"{DRIVE}/{quoted}?alt=media"
-        if mime in (GOOGLE_SHEET, drive_text.XLSX):
+        book = mime in (GOOGLE_SHEET, drive_text.XLSX)
+        if book:
             url = export + urllib.parse.quote(drive_text.XLSX, safe="") if mime == GOOGLE_SHEET else media
-            data = self._get(account, "drive", url, raw=True, limit=WORKBOOK_BYTES + 1, binary=True)
-            if len(data) > WORKBOOK_BYTES:
+            held = [self._get(account, "drive", url, raw=True, limit=WORKBOOK_BYTES + 1, binary=True, due=due)]
+            if len(held[0]) > WORKBOOK_BYTES:
                 return None, 0, [], "too_large", None
-            try:
-                limit = drive_text.Limit()
-                return (*drive_text.workbook(data, limit, first), None, limit)
-            except (ValueError, KeyError, IndexError, NotImplementedError, RuntimeError, OSError) as error:
-                return None, 0, [], "too_large" if str(error) == "too_large" else "not_a_readable_workbook", None
-            except (zipfile.BadZipFile, zlib.error, ParseError):
-                return None, 0, [], "not_a_readable_workbook", None
-        if mime != GOOGLE_DOC and not mime.startswith(TEXT_TYPES):
+        elif mime != GOOGLE_DOC and not mime.startswith(TEXT_TYPES):
             return None, 0, [], "not_a_text_file", None
-        text = self._get(account, "drive", export + "text/plain" if mime == GOOGLE_DOC else media, raw=True, limit=size)
-        if len(text.encode()) >= size and "\n" in text:
-            text = text[: text.rindex("\n")]  # the last line may be cut, and half a key no longer looks like one
-        limit = drive_text.Limit()
-        if mime in ("text/csv", "text/tab-separated-values"):
-            rows = drive_text.csv_rows(text, "," if mime == "text/csv" else "\t")
-            return (*drive_text.table(rows, "file", limit, first), [], None, limit)
-        return (*drive_text.without_private(text, limit), [], None, limit)
+        else:
+            held = [
+                self._get(
+                    account,
+                    "drive",
+                    export + "text/plain" if mime == GOOGLE_DOC else media,
+                    raw=True,
+                    limit=size,
+                    due=due,
+                )
+            ]
+        turn = drive_text.PARSE_TURN.get()
+        if turn is not None and (book or len(held[0]) >= SMALL_TEXT) and not turn():
+            raise GoogleError("google_unavailable")  # the better-ranked files did not finish in the question's time
+        if not PARSE.acquire(timeout=30 if due is None else max(0.0, due - time.monotonic())):
+            raise GoogleError("google_unavailable")  # no place to parse in the time there is: left out, never queued
+        try:
+            if book:
+                try:
+                    limit = drive_text.Limit()
+                    return (*drive_text.workbook(held, limit, first), None, limit)
+                except (ValueError, KeyError, IndexError, NotImplementedError, RuntimeError, OSError) as error:
+                    return None, 0, [], "too_large" if str(error) == "too_large" else "not_a_readable_workbook", None
+                except (zipfile.BadZipFile, zlib.error, ParseError):
+                    return None, 0, [], "not_a_readable_workbook", None
+            text, note = held.pop(), None
+            if len(text.encode()) >= size:
+                note = "read_in_part" if mark_cut else None  # the file went on past the limit: said, not hidden
+                if "\n" in text:
+                    text = text[
+                        : text.rindex("\n")
+                    ]  # the last line may be cut, and half a key no longer looks like one
+            limit = drive_text.Limit()
+            if mime in ("text/csv", "text/tab-separated-values"):
+                rows = drive_text.csv_rows(text, "," if mime == "text/csv" else "\t")
+                del text
+                return (*drive_text.table(rows, "file", limit, first), [], note, limit)
+            return (*drive_text.without_private(text, limit, set(first) or None, under_headings=True), [], note, limit)
+        finally:
+            PARSE.release()
 
     def calendar_list(self, account):
         check_account(account)

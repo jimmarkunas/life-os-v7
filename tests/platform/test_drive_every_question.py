@@ -171,6 +171,322 @@ class EveryQuestion(unittest.TestCase):
         self.ask("What is the status of LOS8-42?", drive)
         self.assertEqual(drive.searches, [])
 
+    def test_a_slow_drive_still_answers_inside_its_three_seconds_because_the_reads_run_together(self):
+        drive = Drive()
+        rows = [0, 12, 1]  # the file that answers comes third, after two that do not fit
+
+        def search(*_a):
+            time.sleep(1.0)
+            return {
+                "results": [
+                    {
+                        "id": f"f{i:08d}",
+                        "name": FILES[i][0],
+                        "web_view_link": "https://drive.example/x",
+                        "modified": "2026-12-20",
+                    }
+                    for i in rows
+                ][::-1]
+            }
+
+        def read(account, file_id, find, question):
+            time.sleep(1.5)
+            return drive.read(account, file_id, find, question)
+
+        began = time.monotonic()
+        out = self.ask(
+            "What does the irrigation schedule say about the timer?", drive, drive_search=search, drive_read=read
+        )
+        took = time.monotonic() - began
+        self.assertLess(took, 3.2)
+        self.assertEqual(self.shown(out), ["Drive file Garden irrigation schedule"])
+        self.assertNotIn("drive", out["skipped"])
+
+    def test_drive_past_its_own_three_seconds_is_left_out_and_named_once(self):
+        release, drive = threading.Event(), Drive()
+
+        def read(*_a):
+            release.wait(6)
+            return {}
+
+        began = time.monotonic()
+        out = self.ask("What does the irrigation schedule say about the timer?", drive, drive_read=read)
+        took = time.monotonic() - began
+        release.set()
+        self.assertLess(took, 3.5)
+        self.assertEqual(self.shown(out), [])
+        self.assertEqual(out["skipped"].get("drive"), "could_not_be_read")
+        self.assertEqual(len(drive.searches), 1)
+
+    def test_client_matter_is_judged_on_the_name_and_the_passage_shown_not_the_whole_file(self):
+        far = "Padding line about nothing in particular.\n" * 60
+        files = [
+            (
+                "Kite workshop plan",
+                f"Blue ripstop fabric is needed for the kite workshop.\n{far}Ask TGP about the invoice.",
+            )
+        ]
+        out = self.ask("What fabric does the kite workshop need?", Drive(files))
+        self.assertEqual(self.shown(out), ["Drive file Kite workshop plan"])
+        self.assertNotIn("TGP", str(out["facts"]))
+
+    def test_the_whole_service_reads_at_most_three_files_at_once_over_every_question(self):
+        lock, live, peak = threading.Lock(), [0], [0]
+        drive = Drive()
+        inner = drive.read
+
+        def read(*a):
+            with lock:
+                live[0] += 1
+                peak[0] = max(peak[0], live[0])
+            try:
+                time.sleep(0.4)
+                return inner(*a)
+            finally:
+                with lock:
+                    live[0] -= 1
+
+        outs = []
+        asks = [
+            threading.Thread(
+                target=lambda: outs.append(
+                    self.ask("What does the irrigation schedule say about the timer?", drive, drive_read=read)
+                )
+            )
+            for _ in range(4)
+        ]
+        [t.start() for t in asks]
+        [t.join() for t in asks]
+        self.assertLessEqual(peak[0], 3)
+        self.assertEqual(len(outs), 4)
+
+    def test_a_question_that_gets_no_place_in_its_time_leaves_drive_out_and_waits_for_nothing(self):
+        taken = [gt.DRIVE_PLACES.acquire() for _ in range(3)]  # every place is held by reads of other questions
+        try:
+            began = time.monotonic()
+            out = self.ask("What does the irrigation schedule say about the timer?", Drive())
+            took = time.monotonic() - began
+        finally:
+            for _ in taken:
+                gt.DRIVE_PLACES.release()
+        self.assertLess(took, 3.5)
+        self.assertEqual((self.shown(out), out["skipped"].get("drive")), ([], "could_not_be_read"))
+
+    def google(self, mime, body, pause=0.0, track=None):
+        """A real google_read.Google over a made-up network: `body` is the file's bytes; `track` counts bytes served."""
+        import io
+        import json
+
+        from lifeos.platform import google_read
+
+        class Body(io.BytesIO):
+            def read(self, n=-1):
+                piece = super().read(n)
+                if track is not None:
+                    track[0] += len(piece)
+                return piece
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+        def opener(request, timeout=None):
+            if "fields=id,name" in request.full_url:
+                meta = {
+                    "id": "ID123456",
+                    "name": "Big",
+                    "mimeType": mime,
+                    "webViewLink": "https://x",
+                    "modifiedTime": "2026-12-20",
+                }
+                return Body(json.dumps(meta).encode())
+            time.sleep(pause)
+            return Body(body)
+
+        google = google_read.Google(lambda *_a: None, opener)
+        google.tokens[("personal", "drive")] = "t"
+        return google
+
+    def test_the_byte_limits_are_the_old_ones_and_a_fact_inside_them_is_found(self):
+        from lifeos.platform import google_read
+
+        self.assertEqual((google_read.FIND_BYTES, google_read.WORKBOOK_BYTES), (2_000_000, 8_000_000))
+        served = [0]
+        # the test holds its own generous limits: it is about bytes and the fact, not about the machine's speed
+        patches = (
+            mock.patch.object(google_read, "QUESTION_SECONDS", 120.0),
+            mock.patch.object(drive_text, "SECONDS_MAX", 120.0),
+        )
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        line = (b"A made-up line of text about nothing in particular " * 3)[:119] + b"\n"
+        body = (
+            line * 12_500 + b"The made-up irrigation timer runs at six every morning.\n" + line * 50_000
+        )  # the fact: 1.5 MB in
+        out = self.google("text/plain", body, track=served).drive_read(
+            "personal", "ID123456", None, "When does the irrigation timer run?"
+        )
+        self.assertIn("six every morning", out["text"])
+        self.assertLessEqual(served[0], google_read.FIND_BYTES + 400)  # 7 MB more were never fetched
+
+    def test_only_the_lines_that_hold_an_asked_word_go_through_the_expensive_check(self):
+        line = (b"A made-up line of text about nothing in particular " * 3)[:119] + b"\n"
+        body = line * 12_500 + b"The made-up irrigation timer runs at six every morning.\n" + line * 12_500
+        calls = [0]
+        real = drive_text.private_line
+
+        def counting(text, by=None):
+            calls[0] += 1
+            return real(text, by)
+
+        with mock.patch.object(drive_text, "private_line", counting):
+            out = self.google("text/plain", body).drive_read(
+                "personal", "ID123456", None, "When does the irrigation timer run?"
+            )
+        self.assertIn("six every morning", out["text"])
+        self.assertLessEqual(calls[0], 100)  # of 25,000 lines: the start of the file and the line that holds the words
+
+    def test_a_heading_that_names_secrets_leaves_out_the_values_under_it(self):
+        body = (
+            b"Passwords for the sites\nbluefin2291x\nkiteflyer77\n\n"
+            b"The irrigation schedule covers the garden sites at six.\n"
+        )
+        out = self.google("text/plain", body).drive_read(
+            "personal", "ID123456", None, "Which sites does the irrigation schedule cover?"
+        )
+        self.assertIn("irrigation schedule covers", out["text"])
+        self.assertNotIn("bluefin2291x", out["text"])
+        self.assertNotIn("kiteflyer77", out["text"])
+
+    def test_the_best_ranked_file_is_parsed_first_even_when_it_arrives_later(self):
+        from lifeos.platform import google_read
+
+        order, lock = [], threading.Lock()
+        files = {
+            f"ID{i}aaaa": (0.3 if i == 0 else 0.05) for i in range(3)
+        }  # the best-ranked file is the slowest to arrive
+        google = self.google(drive_text.XLSX, b"PK-made-up")
+        inner = google.opener
+
+        def opener(request, timeout=None):
+            if "alt=media" in request.full_url:
+                time.sleep(files[request.full_url.split("/files/")[1].split("?")[0]])
+            return inner(request, timeout=timeout)
+
+        google.opener = opener
+
+        def workbook(box, limit=None, wanted=()):
+            with lock:
+                order.append(len(order))
+            time.sleep(1.4)  # a big workbook: two of these cannot both fit in Drive's three seconds
+            box.clear()
+            return "[Plan, row 1] The irrigation schedule sets the timer at six every morning.", 0, []
+
+        def search(*_a):
+            return {
+                "results": [
+                    {
+                        "id": f"ID{i}aaaa",
+                        "name": f"Big sheet {i}",
+                        "web_view_link": "https://x",
+                        "modified": f"2026-12-2{9 - i}",
+                    }
+                    for i in range(3)
+                ]
+            }
+
+        seen = []
+        real = google.drive_read
+
+        def read(account, file_id, find, question):
+            got = real(account, file_id, find, question)
+            seen.append(file_id)  # the order in which the reads were finished
+            return got
+
+        with mock.patch.object(drive_text, "workbook", workbook):
+            began = time.monotonic()
+            out = self.ask(
+                "What does the irrigation schedule say about the timer?", Drive(), drive_search=search, drive_read=read
+            )
+            took = time.monotonic() - began
+        self.assertEqual(self.shown(out), ["Drive file Big"])  # the file that was best ranked answered
+        self.assertEqual(seen[0], "ID0aaaa")  # and was the first to be worked on, though the others arrived first
+        self.assertLess(took, 3.5)
+        self.assertNotIn("drive", out["skipped"])
+
+    def test_a_text_file_cut_at_the_limit_says_it_was_read_in_part(self):
+        body = b"A line of made-up text.\n" * 120_000
+        out = self.google("text/plain", body).drive_read("personal", "ID123456", None, "What does the big file say?")
+        self.assertEqual(out["text_note"], "read_in_part")
+
+    def test_a_file_read_in_part_is_never_called_unreadable_or_said_not_to_state_it(self):
+        base = {
+            "name": "Garden irrigation schedule",
+            "web_view_link": "https://drive.example/1",
+            "modified": "2026-12-20",
+        }
+        cut = {**base, "text": "The garden gets mulch before winter.", "text_note": "read_in_part"}
+        drive = Drive()
+        out = self.ask("What does the irrigation schedule say about the timer?", drive, drive_read=lambda *_a: cut)
+        self.assertNotIn("unreadable_files", out)
+        self.assertEqual(out.get("read_in_part_files"), 1)
+        self.assertNotIn("drive", out["skipped"])
+        self.assertNotIn("do not state this", str(out["facts"]))
+        fits = {**base, "text": "The irrigation timer runs at six every morning.", "text_note": "read_in_part"}
+        out = self.ask("What does the irrigation schedule say about the timer?", Drive(), drive_read=lambda *_a: fits)
+        self.assertEqual(self.shown(out), ["Drive file Garden irrigation schedule"])
+        self.assertIn("read in part", str(out["facts"]))
+        self.assertNotIn("unreadable_files", out)
+
+    def test_one_workbook_is_parsed_at_a_time_in_the_whole_service_but_downloads_overlap(self):
+        from lifeos.platform import drive_text, google_read
+
+        lock, live, parsing, downloading = threading.Lock(), [0], [0], [0]
+        peak = {"parse": 0, "download": 0}
+        google = self.google(drive_text.XLSX, b"PK-made-up", pause=0.3)
+        inner = google.opener
+
+        def counting_opener(request, timeout=None):
+            if "alt=media" in request.full_url:
+                with lock:
+                    downloading[0] += 1
+                    peak["download"] = max(peak["download"], downloading[0])
+                try:
+                    return inner(request, timeout=timeout)
+                finally:
+                    with lock:
+                        downloading[0] -= 1
+            return inner(request, timeout=timeout)
+
+        google.opener = counting_opener
+        held = []
+
+        def workbook(box, limit=None, wanted=()):
+            held.append(isinstance(box, list) and len(box) == 1)  # the bytes come in a box that the parse empties
+            with lock:
+                parsing[0] += 1
+                peak["parse"] = max(peak["parse"], parsing[0])
+            time.sleep(0.2)
+            with lock:
+                parsing[0] -= 1
+            box.clear()
+            return "[T, row 1] made-up", 0, []
+
+        with mock.patch.object(drive_text, "workbook", workbook):
+            ts = [
+                threading.Thread(target=google.drive_read, args=("personal", "ID123456", None, "What is made-up?"))
+                for _ in range(3)
+            ]
+            [t.start() for t in ts]
+            [t.join() for t in ts]
+        self.assertEqual((peak["parse"], held), (1, [True, True, True]))
+        self.assertGreaterEqual(peak["download"], 2)
+        self.assertTrue(google_read.PARSE.acquire(blocking=False))  # nothing is left holding the place
+        google_read.PARSE.release()
+
 
 if __name__ == "__main__":
     unittest.main()
