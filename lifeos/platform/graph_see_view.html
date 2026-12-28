@@ -6,26 +6,25 @@
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark;--fg:#eceef1;--dim:#a5abb5;--line:#3b4048;--hover:#2a2f37;--on:#8ab6ff}
 body{font:14px/1.4 system-ui,sans-serif;margin:0;padding:12px;color:var(--fg);background:transparent}
-header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 h1{font-size:16px;margin:0}h2{font-size:14px;margin:16px 0 6px}
 button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
 button:hover:enabled{background:var(--hover)}button:disabled{opacity:.55;cursor:default}
 button:focus-visible{outline:2px solid var(--on);outline-offset:1px}
-button[aria-pressed=true]{border-color:var(--on);color:var(--on)}
 .row{display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;overflow-wrap:anywhere}
 .row.at{border-color:var(--on)}
 .sub{display:block;font-size:12px;color:var(--dim)}
 p{margin:6px 0;color:var(--dim)}
 </style></head>
 <body>
-<header><h1>See the graph</h1><div id="areas" role="group" aria-label="Areas"></div></header>
+<h1>See the graph</h1>
+<p>Personal area only for now.</p>
 <p id="say" role="status">Loading…</p>
 <main id="steps"></main>
 <script>
 "use strict";
 // No network call of its own (the host's CSP allows none): it asks its host to call graph_see and shows the rows as text.
-var AREAS = ["Personal", "Bytalos"], on = { Personal: true, Bytalos: true }, open = null, asked = null, steps = [], nextId = 1, pending = {}, turn = 0;
-var WHY = { workspace_not_granted: "This connection may not see that area.", too_many_links: "This record has too many links to show.",
+var steps = [], nextId = 1, pending = {}, turn = 0;
+var WHY = { access_denied: "This chat may not see the graph.", too_many_links: "This record has too many links to show.",
   source_unavailable: "The graph cannot be read right now.", startup_required: "This chat has not started LIFE OS yet. Ask it to open the graph again." };
 function send(m) { m.jsonrpc = "2.0"; window.parent.postMessage(m, "*"); }
 function request(method, params) {
@@ -37,10 +36,9 @@ function say(text) { var s = document.getElementById("say"); s.textContent = tex
 function theme(c) { if (c && (c.theme === "light" || c.theme === "dark")) document.documentElement.dataset.theme = c.theme; }
 function failed(r) { var e = {}; try { e = JSON.parse(r.content[0].text); } catch (x) { /* not JSON */ } return WHY[e.error] || WHY[e.reason] || "That did not work. Try again."; }
 async function load(record, skip) {
-  var mine = ++turn, args = {}, wanted = AREAS.filter(function (a) { return on[a]; });
+  var mine = ++turn, args = {};
   if (record) args.record = record;
   if (skip) args.skip = skip;
-  if (wanted.length === 1) args.area = wanted[0];
   say("Loading…");
   try {
     var r = await request("tools/call", { name: "graph_see", arguments: args });
@@ -52,13 +50,6 @@ async function load(record, skip) {
 }
 function words(link) { return link.toLowerCase().replace(/_/g, " "); }
 function rows(d) { return d.goals || d.links || []; }
-async function home() {
-  steps = []; draw();
-  if (!on.Personal && !on.Bytalos) { turn++; return say("Turn on an area to see its goals."); }
-  var both = on.Personal && on.Bytalos, d = await load(); if (!d) return;
-  if (both) open = d.areas;
-  steps = [{ name: "Goals", from: 0, rows: rows(d), more: d.more }]; draw();
-}
 async function follow(i, id, name) {
   var d = await load(id); if (!d) return;
   steps = steps.slice(0, i + 1); steps[i].picked = id;
@@ -69,11 +60,7 @@ async function more(s) {
   var d = await load(s.id, s.from + s.rows.length); if (d) { s.rows = s.rows.concat(rows(d)); s.more = d.more; draw(); }
 }
 function draw() {
-  var bar = document.getElementById("areas"), box = document.getElementById("steps");
-  bar.replaceChildren.apply(bar, AREAS.map(function (a) {
-    var shut = open && open.indexOf(a) < 0, b = button(shut ? a + " (not open here)" : a, function () { on[a] = !on[a]; home(); });
-    b.disabled = !!shut; b.setAttribute("aria-pressed", String(on[a] && !shut)); b.style.marginLeft = "6px"; return b;
-  }));
+  var box = document.getElementById("steps");
   box.replaceChildren.apply(box, steps.map(function (s, i) {
     var part = el("section"); part.appendChild(el("h2", s.id ? "Step " + (steps[0].id ? i + 1 : i) + ": " + s.name : s.name));
     s.rows.forEach(function (r) {
@@ -97,12 +84,9 @@ window.addEventListener("message", function (ev) {
     return m.error ? p[1](new Error("refused")) : p[0](m.result);
   }
   if (m.method === "ui/notifications/host-context-changed") theme(m.params);
-  if (m.method === "ui/notifications/tool-input") asked = (m.params || {}).arguments || {};
   if (m.method === "ui/notifications/tool-result" && !steps.length) {
     var d = (m.params || {}).structuredContent;
     if (!d) return say(failed(m.params || {}));
-    if (asked && !asked.area) open = d.areas;
-    else AREAS.forEach(function (a) { on[a] = d.areas.indexOf(a) >= 0; });
     say(""); steps = [{ id: d.at, name: d.at ? "the record you asked for" : "Goals", from: d.skip || 0, rows: rows(d), more: d.more }]; draw();
   }
   if (m.method === "ui/resource-teardown" && m.id !== undefined) send({ id: m.id, result: {} });

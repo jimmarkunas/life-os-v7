@@ -160,9 +160,14 @@ def verify_credential(access, header, now=None):
     return row
 
 
-SAME_GRANT = {
-    "graph_see": "ask_sources"
-}  # a tool with no grant of its own: it is allowed exactly where the other one is
+# A tool with no grant of its own -> the grant it needs instead, and the only clients that may have it. For anyone else,
+# and while it is in OFF (its switch, set by the tool's own wire), it is not listed and a call is refused.
+BORROWED = {"graph_see": ("ask_sources", ("claude-chat", "chatgpt-chat"))}
+OFF = set()
+
+
+def _borrows(tool, client):
+    return tool not in OFF and client["id"] in BORROWED[tool][1]
 
 
 def granted_tools(access, client, now=None):
@@ -170,7 +175,7 @@ def granted_tools(access, client, now=None):
     now = now or datetime.now(timezone.utc)
     principals = {principal_id(client, t) for t in G.TENANTS}
     held = {g.tool for g in access.grants if g.principal in principals and not g.revoked and g.expires > now}
-    return held | {tool for tool, other in SAME_GRANT.items() if other in held}
+    return held | {tool for tool, (grant, _) in BORROWED.items() if grant in held and _borrows(tool, client)}
 
 
 def valid_operations(who, tool, read, routes, publish, disabled, access=None):
@@ -208,7 +213,9 @@ def capabilities_for_client(reply, who, access, limited, response_max):
     read = payload.get("data", {}).get("read", {})
     for operation in limited:
         entry = read.get(operation)
-        if isinstance(entry, str) and operation not in granted and " | unavailable: " not in entry:
+        if operation in BORROWED and operation not in granted:
+            read.pop(operation, None)
+        elif isinstance(entry, str) and operation not in granted and " | unavailable: " not in entry:
             read[operation] = entry + " | unavailable: no_grant"
     result = json.dumps(payload, separators=(",", ":"))
     if len(result) > response_max:
@@ -267,7 +274,10 @@ PREGRANT = (
 
 
 def call(access, client, tenant, tool, action, account, service, effect, audit, now=None, arguments=None):
-    tool = SAME_GRANT.get(tool, tool)
+    if tool in BORROWED:
+        if not _borrows(tool, client):
+            raise AccessError("unknown_tool")
+        tool = BORROWED[tool][0]
     purpose = access.purpose.get(tool)
     if purpose is None:
         raise AccessError("unknown_tool")

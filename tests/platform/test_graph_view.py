@@ -92,24 +92,25 @@ class SeeTheGraph(unittest.TestCase):
             gv.see(self.reader("nobody"), goal)
         self.assertEqual(self.area.sent, [])
 
-    def test_the_tool_answers_a_caller_with_the_ask_sources_grant_and_offers_the_panel(self):
+    def test_the_tool_answers_jims_two_chats_under_their_own_grant_and_offers_the_panel(self):
         """The whole way through the gateway: the list, the panel, goals, one step and what follows it, and no grant."""
         base, far = mcp_access.load(), datetime(2100, 1, 1, tzinfo=timezone.utc)
-        held = [dataclasses.replace(g, expires=far) for g in base.grants if g.principal == "claude-chat"]
-        facts = next(c["facts"] for c in base.clients if c["id"] == "claude-chat")
-        who = {"client": facts["oauth_client"], "facts": facts, "communities": (), "scopes": {"buzz:read"}}
-        logs = []
+        held = [dataclasses.replace(g, expires=far) for g in base.grants]
+        client, logs = "claude-chat", []
 
         def ask(grants, method="tools/call", **params):
             access = types.SimpleNamespace(**{**vars(base), "grants": tuple(grants), "from_file": False})
             msg = memory_tools.as_buzz_read({"id": 1, "method": method, "params": params}, ())
+            facts = next(c["facts"] for c in base.clients if c["id"] == client)
+            label = facts.get("oauth_client") or facts["credential"]
+            who = {"client": label, "facts": facts, "communities": (), "scopes": {"buzz:read"}}
             state = {"run": self.area, "access": lambda: access}
             with mock.patch.dict(gv.STATE, state):
                 if method != "tools/call":
                     return memory_tools.listed(mcp.rpc({}, msg, who), msg, who, access, mcp.GATE_TOOL, ())
-                args = msg["params"]["arguments"]
+                name, args = msg["params"]["name"], msg["params"]["arguments"]
                 relay = mcp.Relay({}, {})
-                reply = mcp.governed(who, "buzz_read", args, msg, lambda: mcp.rpc(relay, msg, who), logs.append, access)
+                reply = mcp.governed(who, name, args, msg, lambda: mcp.rpc(relay, msg, who), logs.append, access)
             result = memory_tools.unwrap(reply, msg)["result"]
             return result.get("structuredContent"), result["content"][0]["text"]
 
@@ -135,10 +136,30 @@ class SeeTheGraph(unittest.TestCase):
         self.assertNotIn("Made-up", json.dumps(logs))
         self.area.sent.clear()
         self.assertIn("invalid_argument", see(record=goal["id"].replace("Personal", "TGP"))[1])
+
+        def closed(grants):
+            """Not listed, no panel, not named in the capabilities, and a call is refused."""
+            names = [t["name"] for t in ask(grants, "tools/list")["result"]["tools"]]
+            panel = ask(grants, "resources/read", uri=uri)
+            told = json.loads(ask(grants, name="buzz_capabilities", arguments={})[1])["data"]["read"]
+            self.assertIn("access_denied", see(grants)[1])
+            return gv.NAME not in names and "error" in panel and gv.NAME not in told
+
         without = [g for g in held if g.tool != "ask_sources"]
-        self.assertIn("access_denied", see(without)[1])
-        self.assertNotIn(gv.NAME, [t["name"] for t in ask(without, "tools/list")["result"]["tools"]])
+        for client in ("claude-chat", "chatgpt-chat"):
+            self.assertTrue(closed(without), client)
+        holders = {g.principal for g in held if g.tool == "ask_sources"} - {"claude-chat", "chatgpt-chat"}
+        self.assertLessEqual({"codex", "hermes-main", "openclaw", "muse-chat", "duet-chat", "mac-claude-code"}, holders)
+        for client in sorted(holders):
+            self.assertTrue(closed(held), client)
+        self.addCleanup(mcp_access.OFF.clear)
+        gv.wire({"GRAPH_SEE": "off"}, {})
+        for client in ("claude-chat", "chatgpt-chat"):
+            self.assertTrue(closed(held), client)
         self.assertEqual(self.area.sent, [])
+        gv.wire({}, {})  # on by default
+        for client in ("claude-chat", "chatgpt-chat"):
+            self.assertEqual(see()[0]["goals"], [goal])
 
 
 if __name__ == "__main__":

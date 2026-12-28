@@ -18,7 +18,7 @@ TYPES = {"str": "string", "int": "integer"}
 READ_ONLY = ("memory_recall", "memory_ask")
 
 
-ENUMS = {"workspace": ["Personal"], "account": ["personal", "bytalos"], "area": list(graph_view.AREAS)}
+ENUMS = {"workspace": ["Personal"], "account": ["personal", "bytalos"]}
 
 # Read-only operations that models skipped when they sat behind `buzz_read` (Hermes preferred its own unlinked connectors,
 # the Hermes day-plan check): offered as their own MCP tools, rewritten into the same `buzz_read` call, so every gate, grant and receipt
