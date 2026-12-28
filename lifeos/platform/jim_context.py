@@ -454,7 +454,8 @@ def _projects(state, now):
         "source": source,
         "fetched_ct": _ct(now),
         "projects": [
-            {k: row.get(k) for k in ("key", "summary", "status", "due", "updated")} for row in rows[: LIMIT + 2]
+            {k: row.get(k) for k in ("key", "summary", "status", "due", "updated", "status_changed")}
+            for row in rows[: LIMIT + 2]
         ],
     }
 

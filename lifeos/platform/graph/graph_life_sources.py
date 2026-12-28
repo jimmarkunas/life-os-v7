@@ -166,6 +166,10 @@ def notes_records(notes, today, graph, excluded, by_job, people):
             excluded["notes_ambiguous_job"] += 1
             continue
         ((company, role),) = matches
+        edited = str(note.get("edited") or "")
+        day = (
+            edited if re.match(r"^20[0-9]{2}-[01][0-9]-[0-3][0-9]$", edited) else today
+        )  # the page's day, not the load's
         for name in note["people"]:
             clean = norm(name) if isinstance(name, str) else ""
             if len(clean) < MIN_NAME or any(clean.startswith(p) for p in NO_PERSON):
@@ -173,12 +177,12 @@ def notes_records(notes, today, graph, excluded, by_job, people):
                 continue
             person = graph.node("Person", "person", key("person", name), name)
             people.append((clean, person.split(":", 1)[1]))
-            graph.documented(person, NOTES_REF, today, "confirmed")
+            graph.documented(person, NOTES_REF, day, "confirmed")
             for target in (company, role):
                 if ("CONTACT_FOR", person, target) in graph.edges:
                     excluded["notes_duplicate"] += 1
                 else:
-                    graph.edge("CONTACT_FOR", person, target, NOTES_REF, today, "confirmed")
+                    graph.edge("CONTACT_FOR", person, target, NOTES_REF, day, "confirmed")
 
 
 def _series(event):
