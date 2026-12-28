@@ -1,6 +1,7 @@
 """What the Drive reader and the question tool may show of a file: every tab of a workbook as text, without the lines that
 look like a password, a key, or a government or card number, and the part that answers a question. Standard library only."""
 
+import contextvars
 import csv
 import hashlib
 import io
@@ -170,10 +171,13 @@ def private_line(line, by=None):
     )
 
 
+# Set by the question for the thread of one read: a callable (deadline -> bool) that returns True once every better-ranked file
+# of the same question has been worked on (or has failed), so the best file takes the one parsing place first.
+PARSE_TURN = contextvars.ContextVar("drive_parse_turn", default=None)
 TOP_CHARS = 4000  # the start of a file is always checked: a file that answers by its name shows its start
 
 
-def without_private(text, limit=None, wanted=None):
+def without_private(text, limit=None, wanted=None, labels=False):
     """-> (text, how many lines were left out). After a line that only names a secret, every short line goes too, up to the
     next sentence: a table in a document comes as one cell per line, so the value can be many lines below its title.
 
@@ -182,6 +186,11 @@ def without_private(text, limit=None, wanted=None):
     a secret or starts a key (the labels and headings that decide what stands below them). Any other line comes back
     empty, so it can never be shown. Without `wanted` every line is checked."""
     out, count, below, block, seen = [], 0, False, False, 0
+    if (
+        labels
+    ):  # the blunt rule for headings and labels (`labelled`): whatever stands under one goes, before any line is judged
+        marked = labelled(text)
+        count, text = marked.count(LEFT_OUT) - text.count(LEFT_OUT), marked
     lines = text.split("\n")
     for line in lines:
         bare = _plain(line).strip()

@@ -56,6 +56,7 @@ GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet"  # exported as a workbo
 FIND_BYTES, WORKBOOK_BYTES = 2_000_000, 8_000_000  # the most read of one text file for a question, and of one workbook
 # One file is parsed at a time in the whole service: downloads may overlap (the gateway allows three), parsing does not.
 PARSE = threading.Lock()
+SMALL_TEXT = 100_000  # a text file shorter than this may be searched while a better-ranked file is still on its way
 QUESTION_SECONDS = 3.0  # a read for a question ends its sockets by then, so a place it holds is given back
 OWNER_SHA256 = {
     "personal": "46f409d1f24b8a492700db422d65ed2fa94cd8dfc1a2c7e80f8c8401f095a498",
@@ -409,6 +410,9 @@ class Google:
                     due=due,
                 )
             ]
+        turn = drive_text.PARSE_TURN.get()
+        if turn is not None and (book or len(held[0]) >= SMALL_TEXT) and not turn():
+            raise GoogleError("google_unavailable")  # the better-ranked files did not finish in the question's time
         if not PARSE.acquire(timeout=30 if due is None else max(0.0, due - time.monotonic())):
             raise GoogleError("google_unavailable")  # no place to parse in the time there is: left out, never queued
         try:
@@ -432,7 +436,7 @@ class Google:
                 rows = drive_text.csv_rows(text, "," if mime == "text/csv" else "\t")
                 del text
                 return (*drive_text.table(rows, "file", limit, first), [], note, limit)
-            return (*drive_text.without_private(text, limit, set(first) or None), [], note, limit)
+            return (*drive_text.without_private(text, limit, set(first) or None, labels=True), [], note, limit)
         finally:
             PARSE.release()
 

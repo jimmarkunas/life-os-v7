@@ -932,15 +932,29 @@ def _asked(source, args, state, now):
                     return memory_router._LATE
                 places = 1 + sum(DRIVE_PLACES.acquire(blocking=False) for _ in hits[1:])
 
-                def held_read(h):
+                turns = [threading.Event() for _ in hits]  # set when a file is worked on, failed, or never started
+
+                def held_read(rank, h):
+                    def wait_turn():  # the better-ranked files go first, while they are inside Drive's limit
+                        return all(
+                            turns[k].wait(max(0.0, limit - time.monotonic())) or turns[k].is_set() for k in range(rank)
+                        )
+
+                    mark = drive_text.PARSE_TURN.set(wait_turn)
                     try:
                         return read(account, h["id"], find, args["question"])
                     finally:
+                        drive_text.PARSE_TURN.reset(mark)
+                        turns[rank].set()
                         DRIVE_PLACES.release()
 
-                reads = [pool.submit(held_read, h) for h in hits[:places]]
-                for future in reads:  # a read cancelled before it began gives its place back too
-                    future.add_done_callback(lambda f: DRIVE_PLACES.release() if f.cancelled() else None)
+                reads = [pool.submit(held_read, k, h) for k, h in enumerate(hits[:places])]
+                for k, future in enumerate(reads):  # a read cancelled before it began gives its place back too
+                    future.add_done_callback(
+                        lambda f, k=k: (DRIVE_PLACES.release(), turns[k].set()) if f.cancelled() else None
+                    )
+                for event in turns[places:]:  # files that got no place are not waited for
+                    event.set()
                 if isinstance(args.get("_note"), dict):  # files that got no place were not opened: counted, never named
                     for h in hits[places:]:
                         args["_note"].setdefault("unreadable", set()).add(h["id"])

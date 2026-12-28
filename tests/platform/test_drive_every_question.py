@@ -349,6 +349,74 @@ class EveryQuestion(unittest.TestCase):
         self.assertIn("six every morning", out["text"])
         self.assertLessEqual(calls[0], 100)  # of 25,000 lines: the start of the file and the line that holds the words
 
+    def test_a_heading_that_names_secrets_leaves_out_the_values_under_it(self):
+        body = (
+            b"Passwords for the sites\nbluefin2291x\nkiteflyer77\n\n"
+            b"The irrigation schedule covers the garden sites at six.\n"
+        )
+        out = self.google("text/plain", body).drive_read(
+            "personal", "ID123456", None, "Which sites does the irrigation schedule cover?"
+        )
+        self.assertIn("irrigation schedule covers", out["text"])
+        self.assertNotIn("bluefin2291x", out["text"])
+        self.assertNotIn("kiteflyer77", out["text"])
+
+    def test_the_best_ranked_file_is_parsed_first_even_when_it_arrives_later(self):
+        from lifeos.platform import google_read
+
+        order, lock = [], threading.Lock()
+        files = {
+            f"ID{i}aaaa": (0.3 if i == 0 else 0.05) for i in range(3)
+        }  # the best-ranked file is the slowest to arrive
+        google = self.google(drive_text.XLSX, b"PK-made-up")
+        inner = google.opener
+
+        def opener(request, timeout=None):
+            if "alt=media" in request.full_url:
+                time.sleep(files[request.full_url.split("/files/")[1].split("?")[0]])
+            return inner(request, timeout=timeout)
+
+        google.opener = opener
+
+        def workbook(box, limit=None, wanted=()):
+            with lock:
+                order.append(len(order))
+            time.sleep(1.4)  # a big workbook: two of these cannot both fit in Drive's three seconds
+            box.clear()
+            return "[Plan, row 1] The irrigation schedule sets the timer at six every morning.", 0, []
+
+        def search(*_a):
+            return {
+                "results": [
+                    {
+                        "id": f"ID{i}aaaa",
+                        "name": f"Big sheet {i}",
+                        "web_view_link": "https://x",
+                        "modified": f"2026-12-2{9 - i}",
+                    }
+                    for i in range(3)
+                ]
+            }
+
+        seen = []
+        real = google.drive_read
+
+        def read(account, file_id, find, question):
+            got = real(account, file_id, find, question)
+            seen.append(file_id)  # the order in which the reads were finished
+            return got
+
+        with mock.patch.object(drive_text, "workbook", workbook):
+            began = time.monotonic()
+            out = self.ask(
+                "What does the irrigation schedule say about the timer?", Drive(), drive_search=search, drive_read=read
+            )
+            took = time.monotonic() - began
+        self.assertEqual(self.shown(out), ["Drive file Big"])  # the file that was best ranked answered
+        self.assertEqual(seen[0], "ID0aaaa")  # and was the first to be worked on, though the others arrived first
+        self.assertLess(took, 3.5)
+        self.assertNotIn("drive", out["skipped"])
+
     def test_a_text_file_cut_at_the_limit_says_it_was_read_in_part(self):
         body = b"A line of made-up text.\n" * 120_000
         out = self.google("text/plain", body).drive_read("personal", "ID123456", None, "What does the big file say?")
