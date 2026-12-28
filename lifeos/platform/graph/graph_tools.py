@@ -2079,6 +2079,112 @@ def _owner_facts(question, args, state):
     return facts
 
 
+# A question about owing, promising, waiting on or commitments (step 43) is answered first from the Followup list, under the
+# caller's own live followup_threads grant, while the switch COMMITMENTS is on (only then do its rows carry a person, the
+# words, the day seen and the due day). The word in another sense ("the promise of", "the job is waiting on the runner")
+# is not such a question.
+_WHO = r"(?:i|we|jim|you|he|she|they|(?-i:[A-Z][a-z'\-]+(?: [A-Z][a-z'\-]+)?))"
+OWED_QUESTION = re.compile(
+    rf"\b(?:(?:i|we|jim)\s+(?:still\s+)?owes?\b|owes?\s+(?:me|us|jim|him|her|them)\b|owed\s+(?:to|by)\b"
+    rf"|(?:i'?m|am\s+i|we'?re|are\s+we|jim\s+is|is\s+jim)\s+(?:still\s+)?owing\b"
+    rf"|{_WHO}\s+promised\b|promised\s+(?:me|us|jim)\b|(?:did|do|does|has|have)\s+{_WHO}\s+promise"
+    rf"|(?:am\s+i|is\s+jim|are\s+we|i'?m|we'?re|jim\s+is)\s+(?:still\s+)?waiting\s+(?:on|for)\b"
+    rf"|waiting\s+(?:on|for)\s+(?:me|us|jim)\b"
+    rf"|(?:my|jim'?s|our|open|outstanding)\s+commitments?\b|commitments?\s+(?:i|we|jim)\s+(?:made|have|gave)\b)",
+    re.IGNORECASE,
+)
+OWED_ROWS = 5  # commitment rows one answer shows, due ones first
+_NOT_ASKED = frozenset(
+    "What Who Whom When Where Why How Which Is Are Am Do Does Did Has Have Had Will Would Can Could Should Anything Any "
+    "Anyone Someone Everyone I I'm Im Jim Jim's We You He She They Me My Our Still Owe Owes Owed Owing Promise Promised "
+    "Waiting Commitment Commitments Open Outstanding Tell List Show Give Remind Please Find Check Any".split()
+)
+_DIRECTION_WORDS = {"owed_by_jim": "Jim owes", "owed_to_jim": "owed to Jim by", "ambiguous": "unclear who owes,"}
+
+
+def _owed_rows(args, state):
+    """-> the Followup rows carrying commitments, or None when this answer cannot use them: no reader, no live
+    followup_threads grant for this caller, an unreadable list, or the switch off (rows without person or words)."""
+    read = state.get("followup")
+    if not callable(read) or not _canonical_allowed(args, state, "followup_threads"):
+        return None
+    try:
+        rows = read()["threads"]
+    except Exception:  # noqa: BLE001  an unreadable list is no rows, never the cause
+        return None
+    if not isinstance(rows, list) or any(not isinstance(r, dict) or "seen" not in r for r in rows):
+        return None
+    return rows
+
+
+def _owed_names(question):
+    """-> the names a question holds: runs of capitalized words that are not question words."""
+    runs, run = [], []
+    for word in re.findall(r"[A-Za-z][A-Za-z'\-]*|[^A-Za-z\s]", question):
+        word = re.sub(r"'s$", "", word)
+        if word[:1].isupper() and word not in _NOT_ASKED:
+            run.append(word)
+            continue
+        if run:
+            runs.append(" ".join(run))
+        run = []
+    return [*runs, " ".join(run)] if run else runs
+
+
+def _owed_answer(question, rows):
+    """The commitment rows a question asks about, each with person, words, due and seen days and its source link; a
+    person the question names filters them (whole name, or a first name one person on the list alone carries)."""
+    people = sorted({r["person"] for r in rows if r.get("person") and r["person"] != "Jim"})
+    picked, names = rows, _owed_names(question)
+    for name in names:
+        whole = [p for p in people if p.casefold() == name.casefold()]
+        first = [p for p in people if " " not in name and p.split(" ", 1)[0].casefold() == name.casefold()]
+        if len(whole) == 1 or len(first) == 1:
+            person = (whole or first)[0]
+            picked = [r for r in rows if r.get("person") == person]
+            break
+        if len(first) > 1:
+            return {
+                "status": "AMBIGUOUS",
+                "candidates": [{"person": p} for p in first],
+                "why": f"{len(first)} people on the commitments list are called {name}: name the one you mean",
+            }
+    else:
+        if names:  # a name nobody on the list carries
+            picked = []
+    if not picked:
+        return {"status": "UNKNOWN", "notice": "no commitment on the Followup list matches this question"}
+    ordered = sorted(picked, key=lambda r: (r.get("due") in (None, "unknown"), str(r.get("due")), r["id"]))
+    facts = []
+    for r in ordered[:OWED_ROWS]:
+        person = r.get("person") or "someone unnamed"
+        link = (r.get("source_refs") or [""])[0]
+        value = "; ".join(
+            [
+                r.get("words") or "words left out",
+                f"due {r.get('due') or 'unknown'}",
+                f"seen {r.get('seen') or 'unknown'}",
+                *([r["confirmed"]] if r.get("confirmed") else []),
+            ]
+        )
+        facts.append(
+            {
+                "subject": f"{_DIRECTION_WORDS.get(r.get('direction'), 'unclear who owes,')} {person}",
+                "value": _short(value),
+                "person": r.get("person"),
+                "person_basis": r.get("person_basis"),
+                "due": r.get("due") or "unknown",
+                "seen": r.get("seen") or "unknown",
+                "link": link,
+                **({"confirmed": r["confirmed"]} if r.get("confirmed") else {}),
+                "source": "followup",
+                "authority": "derived",
+                "cite": {"source": "followup_threads", "link": link, "revision": r.get("freshness_ct")},
+            }
+        )
+    return {"status": "OK", "facts": facts, "matched": len(picked), "shown": len(facts)}
+
+
 SERVE_MEMO = contextvars.ContextVar(
     "serve_memo", default=None
 )  # the graph one ask_sources call has read, per namespace
@@ -2570,10 +2676,45 @@ def _ask_sources(args, state):
     """The question's answer. Drive may be started at its very beginning (see `_start_drive`); when the question ends
     without using that call, `stop` tells it not to open any file."""
     stop = threading.Event()
+    question = args.get("question")
+    asked = (
+        isinstance(question, str)
+        and not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
+        and OWED_QUESTION.search(question)
+    )
+    started = time.monotonic()
+    running = memory_router._start(lambda _q: _owed_rows(args, state), question) if asked else None
     try:
-        return _answer_sources(args, state, stop)
+        out = _answer_sources(args, state, stop)
     finally:
         stop.set()
+    if running is None:
+        return out
+    rows = memory_router._finish(running, max(time.monotonic() + 0.2, started + ANSWER_SECONDS))
+    if rows is memory_router._LATE:
+        return {**out, "skipped": {**out.get("skipped", {}), "followup": "timeout"}}
+    if rows is None:  # not this caller's, or the switch is off: the answer is exactly today's
+        return out
+    owed = _owed_answer(question, rows)
+    if owed["status"] != "OK":  # said plainly, never filled up with unrelated pages
+        return {
+            "facts": [],
+            "conflicts": [],
+            "used": ["followup"],
+            "skipped": {},
+            **owed,
+            "plan": ["followup"],
+            "fetched_at": out.get("fetched_at"),
+        }
+    return {
+        **out,
+        "status": "OK" if out.get("status") in ("UNKNOWN", "AMBIGUOUS") else out.get("status", "OK"),
+        "facts": [*owed["facts"], *out.get("facts", [])],
+        "used": ["followup", *out.get("used", [])],
+        "plan": ["followup", *out.get("plan", [])],
+        "commitments": {"matched": owed["matched"], "shown": owed["shown"]},
+        "untrusted_text": True,
+    }
 
 
 def _start_drive(question, args, state, now, end, note, stop):
@@ -3024,6 +3165,7 @@ def _canonical_allowed(args, state, tool="jira_ticket"):
             "memory_recall": ("honcho", "honcho"),
             "agent_status": ("orchestrator", "buzz"),
             "jim_context": ("jim-context", "buzz"),
+            "followup_threads": ("followup", "buzz"),  # as followup_threads.route asks the gate
             "granola_search": ("granola-read", "buzz"),  # as granola_read.route asks the gate
         }.get(tool, ("buzz", "buzz"))
         out = mcp_access.call(access, client, "personal", tool, "read", account, service, lambda: True, lambda _r: None)

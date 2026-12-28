@@ -26,8 +26,10 @@ NEXT_MOVE = {
 }
 DIRECTION = {"jim": "owed_by_jim", "external": "owed_to_jim", "ambiguous": "ambiguous"}
 CLASSES = {"waiting", "owed", "value_add", "outcome_thread"}
-# Commitments (step 43): off unless the switch COMMITMENTS says `on`. The person is read from the words of the item, so it is always
-# a guess; nothing is stored, sent or created.
+# Commitments (step 43): off unless the switch COMMITMENTS says `on`. Then each row also carries the words of the item, the day
+# it was seen and the due day ("unknown" when none was stated). The person is read from the words, so it is always a guess;
+# when Jim owes and the words name nobody else, the owner is the person. Words the graph loader leaves out are never shown.
+# Nothing is stored, sent or created. Only a caller holding the followup_threads read grant gets these rows.
 _NAME = r"[A-Z][a-z'\-]+(?: [A-Z][a-z'\-]+){0,2}"
 _NAMED_OWNER = re.compile(rf"^({_NAME})\s*:")
 _NAMED_LAST = re.compile(rf"(?<![A-Za-z])(?:with|to|from) ({_NAME})$")
@@ -54,6 +56,20 @@ def person_in(outcome):
     return None
 
 
+UNCONFIRMED = "not confirmed by Jim"  # how a row still in review is shown
+
+
+def seen_day(first_seen):
+    """The Central day a thread was first seen (the meeting day, or the item's own date), else "unknown"."""
+    try:
+        moment = datetime.fromisoformat(str(first_seen).replace("Z", "+00:00"))
+    except ValueError:
+        return "unknown"
+    if moment.tzinfo is None:
+        return "unknown"
+    return moment.astimezone(ct_stamp.CENTRAL).date().isoformat()
+
+
 def date_basis(basis, overridden, due):
     """`jim` set it, the `source` holds it, a `guess`, or `unknown` when there is no date."""
     if not due:
@@ -72,7 +88,7 @@ def _refuse(reason):
 
 
 def describe_thread(thread, generated_at):
-    """Return the permitted fields only; thread titles and outcomes stay in their source systems."""
+    """Return the permitted fields only. The words of a thread are added only while the switch is on (see above)."""
     state, owner, klass = thread.get("state"), thread.get("owner"), thread.get("klass")
     ident, refs = thread.get("thread_id"), thread.get("source_refs")
     if (
@@ -93,10 +109,18 @@ def describe_thread(thread, generated_at):
         words = [thread["outcome"]]
         out = exclude.left_out(words) or exclude.names_bytalos(words)  # this read is Personal only
         person = None if out else person_in(thread["outcome"])
+        basis = "guess" if person else "unknown"
+        if not person and not out and owner == "jim":  # Jim owes and nobody else is named
+            person, basis = "Jim", "owner"
         commitment = {
             "person": person,
-            "person_basis": "guess" if person else "unknown",
+            "person_basis": basis,
+            "words": None if out else str(thread["outcome"]),
+            "words_left_out": bool(out),
+            "seen": seen_day(thread.get("first_seen")),
+            "due": checkpoint or "unknown",
             "date_basis": date_basis(thread.get("checkpoint_basis"), thread.get("overridden"), checkpoint),
+            **({"confirmed": UNCONFIRMED} if state == "review" else {}),
         }
     return {
         **commitment,
@@ -213,7 +237,7 @@ def _read_personal(commitments=False):
         marks = ",".join(["%s"] * len(accounts))
         cursor.execute(
             "SELECT t.account,t.thread_id,t.klass,t.owner,t.state,t.resolution,t.source_refs,t.checkpoint_at,o.checkpoint_at"
-            f"{',t.outcome,t.checkpoint_basis' if commitments else ''} "
+            f"{',t.outcome,t.checkpoint_basis,t.first_seen' if commitments else ''} "
             f"FROM v7_followup_threads t LEFT JOIN v7_followup_overrides o ON o.thread_id=t.thread_id "
             f"WHERE t.workspace=%s AND t.account IN ({marks}) ORDER BY t.thread_id LIMIT 1000",
             ("personal", *accounts),
@@ -230,7 +254,12 @@ def _read_personal(commitments=False):
                         "source_refs": json.loads(refs),
                         "effective_checkpoint": override or checkpoint,
                         **(
-                            {"outcome": words[0], "checkpoint_basis": words[1], "overridden": bool(override)}
+                            {
+                                "outcome": words[0],
+                                "checkpoint_basis": words[1],
+                                "first_seen": words[2],
+                                "overridden": bool(override),
+                            }
                             if words
                             else {}
                         ),

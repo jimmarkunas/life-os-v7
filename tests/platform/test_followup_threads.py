@@ -52,7 +52,9 @@ class FollowupThreadsTests(unittest.TestCase):
             [read[k] for k in ("direction", "person", "person_basis", "date_basis")],
             ["owed_to_jim", "Sam", "guess", "source"],
         )
-        self.assertNotIn("signed form", str(read))  # the words stay in their source
+        self.assertEqual(
+            (read["words"], read["due"], read["seen"]), ("Sam: the signed form", "2027-01-04T18:00:00Z", "unknown")
+        )
         words = [
             "the deck to Alex",
             "with Robin about the plan",
@@ -66,6 +68,33 @@ class FollowupThreadsTests(unittest.TestCase):
             (unknown["person"], unknown["person_basis"], unknown["date_basis"]), (None, "unknown", "unknown")
         )
         self.assertFalse(switched_on({}))
+
+    def test_a_commitment_row_carries_the_day_it_was_seen_the_owner_when_jim_owes_and_a_review_label(self):
+        thread = {
+            "thread_id": "f" * 64,
+            "klass": "owed",
+            "owner": "jim",
+            "state": "review",
+            "effective_checkpoint": "",
+            "source_refs": ["https://example.com/source"],
+            "outcome": "book the venue",
+            "checkpoint_basis": "",
+            "first_seen": "2026-12-19T02:30:00Z",  # an evening meeting in Central time
+            "overridden": False,
+        }
+        read = describe_thread(thread, datetime(2026, 12, 28, tzinfo=timezone.utc))
+        self.assertEqual(
+            [read[k] for k in ("person", "person_basis", "words", "seen", "due", "confirmed")],
+            ["Jim", "owner", "book the venue", "2026-12-18", "unknown", "not confirmed by Jim"],
+        )
+        named = describe_thread(
+            {**thread, "outcome": "the deck to Alex", "state": "needs_action"}, datetime(2026, 12, 28)
+        )
+        self.assertEqual((named["person"], named["person_basis"]), ("Alex", "guess"))
+        self.assertNotIn("confirmed", named)
+        held = describe_thread({**thread, "outcome": "the Bytalos deck"}, datetime(2026, 12, 28))
+        self.assertEqual((held["person"], held["words"], held["words_left_out"]), (None, None, True))
+        self.assertNotIn("Bytalos", str(held))
 
     def test_a_mail_prefix_or_words_the_graph_leaves_out_name_nobody(self):
         self.assertEqual([person_in(w) for w in ("Re: the budget", "Fwd: plan", "Fw: plan", "Subject: x")], [None] * 4)

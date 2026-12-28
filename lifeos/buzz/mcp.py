@@ -637,6 +637,8 @@ def main():
     if jim_context and graph_tools:
         GRAPH["jim_context"] = lambda: jim_context.run("jim_context", {}, JIMCTX)  # an owner question naming no record answers from the pack
         GRAPH["jim_person"] = lambda name: jim_context.person(name, JIMCTX)  # a person's summary reads that one person, not the pack
+    if graph_tools and followup_threads:
+        GRAPH["followup"] = lambda: followup_threads.run("followup_threads", {}, {})  # a commitment question reads the list first, under the caller's own followup_threads grant
     if canon_drift and source_lookup and LOOKUP["fetchers"].get("notion"):
         canon_drift.start(credentials(os.environ), LOOKUP["fetchers"], _audit)  # the canon rule-copy drift check, hourly, read through source_read
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("buzz_mcp_port".upper(), "8787"))), handler(relays, auth, base, origins)).serve_forever()
