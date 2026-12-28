@@ -80,7 +80,7 @@ class AskJiraAndDrive(unittest.TestCase):
 
         rows = jira_ticket.text_searcher("https://jira.example", "a@example.com", "t", opener)(["staging", "window"], 5)
         self.assertEqual(sorted(r["key"] for r in rows), ["JFM-3", "LOS8-5"])  # never another project
-        self.assertIn("hello", rows[0]["text"])
+        self.assertIn("hello", next(r["text"] for r in rows if r["key"] == "LOS8-5"))
         self.assertEqual(urls[0][0], "GET")
         self.assertIn("project+in+%28LIFE%2C+LOS8%2C+JFM%29", urls[0][1])
 
