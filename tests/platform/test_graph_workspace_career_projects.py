@@ -2,7 +2,7 @@
 
 import unittest
 
-from lifeos.platform.graph import graph_workspace as gw
+from lifeos.platform.graph import graph_workspace as gw, graph_workspace_exclude as exclude
 from lifeos.platform.graph.graph_life_key import id_key
 from lifeos.platform.graph.graph_sources import SourceError
 from lifeos.sources.pipeline import graph_workspace_career as career
@@ -109,6 +109,79 @@ class CareerReader(unittest.TestCase):
         no_resume = career_row(**{"On resume": {"select": {"name": "No"}}})
         made, links, rejected = career.records([draft, no_resume], TODAY)
         self.assertEqual((made, links, rejected), ([], [], []))
+
+    def test_own_words_about_the_work_stay_in(self):
+        both = (
+            "Built a proprietary orchard planner",
+            "The lantern demo is confidential by design",
+            "the sample job asks id-token: read",
+            "re:Madeup training",
+            "re:MADEUP training",
+        )
+        for value in both + ("A lesson on good passwords", "The lantern demo holds no secret"):
+            with self.subTest(value=value):
+                if value in both:
+                    _, _, rejected = career.records([career_row(**{"Outcomes": rich(value)})], TODAY)
+                    self.assertEqual(rejected, [])
+                row = task("JFM-201", "JFM-101")
+                row["fields"]["description"] = value
+                rows, _, rejected = projects.records(Jira([epic("JFM-101", "Made-up epic")], [row]), TODAY)
+                self.assertEqual(rejected, [])
+                self.assertTrue(any(r["kind"] == "Task" for r in rows))
+
+    def test_own_rows_still_leave_out_mail_secrets_and_client_records(self):
+        out = (
+            ("TGP made-up hub", "TGP_LEFT_OUT"),
+            ("Re: made-up offer", "EMAIL_TEXT_LEFT_OUT"),
+            ("re: Madeup offer", "EMAIL_TEXT_LEFT_OUT"),
+            ("re:Re: made-up offer", "EMAIL_TEXT_LEFT_OUT"),
+            ("re:Fwd: made-up offer", "EMAIL_TEXT_LEFT_OUT"),
+            ("re:Antw: made-up offer", "EMAIL_TEXT_LEFT_OUT"),
+            ("The password is made-up1", "SECRET_LEFT_OUT"),
+            ("token: made-up1", "SECRET_LEFT_OUT"),
+            ("Signed under NDA", "CLIENT_RECORD_LEFT_OUT"),
+            ("Made-up work (confidential)", "CLIENT_RECORD_LEFT_OUT"),
+            ("Confidential: made-up engagement", "CLIENT_RECORD_LEFT_OUT"),
+        )
+        for value, code in out:
+            with self.subTest(value=value):
+                _, _, rejected = career.records([career_row(**{"Outcomes": rich(value)})], TODAY)
+                self.assertEqual([r["reason"] for r in rejected], [code])
+
+    def test_a_secret_split_from_its_label_is_not_stored(self):
+        cases = (
+            {"Systems and tools": rich("Password, x1made")},
+            {"Industry": rich("API key; x1made")},
+            {"Systems and tools": rich("Password\nx1made")},
+            {"Scale (team size, budget, users)": rich("password"), "Systems and tools": rich("x1made")},
+            {"Outcomes": rich("x1made " + "orchard " * 40 + "password")},
+        )
+        for changes in cases:
+            with self.subTest(changes=list(changes)):
+                made, _, rejected = career.records([career_row(**changes)], TODAY)
+                self.assertEqual((made, [r["reason"] for r in rejected]), ([], ["SECRET_LEFT_OUT"]))
+        long_title = "x1made " + "orchard " * 40 + "password"
+        row = task("JFM-201", "JFM-101", long_title)
+        rows, _, rejected = projects.records(Jira([epic("JFM-101", "Made-up epic")], [row]), TODAY)
+        self.assertEqual([r["reason"] for r in rejected], ["SECRET_LEFT_OUT"])
+        self.assertFalse(any(r["kind"] == "Task" for r in rows))
+
+    def test_other_sources_keep_the_old_rules(self):
+        self.assertEqual(exclude.left_out({"name": "re:Madeup training"}), "EMAIL_TEXT_LEFT_OUT")
+        self.assertEqual(exclude.left_out({"name": "id-token: read"}), "SECRET_LEFT_OUT")
+        self.assertIsNone(exclude.record_left_out({"source": career.SOURCE, "name": "re:MADEUP training"}))
+        self.assertEqual(
+            exclude.record_left_out({"source": "made-up", "name": "re:MADEUP training"}), "EMAIL_TEXT_LEFT_OUT"
+        )
+
+    def test_a_reviewed_row_with_no_job_title_keeps_its_job_and_skill(self):
+        made, links, _ = career.records([career_row(**{"Role and level": rich("")})], TODAY)
+        role = next(r for r in made if r["kind"] == "Role")
+        self.assertNotIn("name", role)
+        self.assertEqual(
+            {e["type"] for e in links if e["src"] == gw.record_id(role)}, {"AT", "SUPPORTS", "IN_INDUSTRY", "USES"}
+        )
+        gw.validate_node(role)
 
     def test_raw_exclusions_run_before_any_career_title_is_kept(self):
         cases = (
