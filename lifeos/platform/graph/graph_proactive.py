@@ -18,18 +18,20 @@ that was shown with the same evidence, is not shown again until the evidence cha
 Analytics (step 57) may add candidates through `hints`; if it gives nothing, or fails, the rest is unchanged."""
 
 import calendar
+import functools
 import hashlib
 import re
 from datetime import date, timedelta
 
 from lifeos.platform.gate import mcp_access
-from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
+from lifeos.platform.graph import graph_index as gi, graph_life_key, graph_workspace as gw, graph_workspace_read as gwr
 
 LIFE, BUILD = ("Personal", "Bytalos", "TGP"), "Build"
 MAX_SHOWN, SOON, GOAL_WINDOW, MET = 3, 7, 60, 90
 DISPOSITIONS = ("pursue", "dismiss", "snooze", "known", "incorrect")
 WEIGHT = {"promise": 5, "risk": 5, "prerequisite": 4, "opportunity": 4, "decision": 3, "connection": 3, "neglected": 2}
-EFFORT = {"low": 0, "medium": 1, "high": 2}
+EFFORT = {"low": 0, "medium": 1, "high": 2, "unknown": 1}
+TICKETS = 5000  # the JFM numbers a hashed record key is compared with
 
 
 def enabled(value):
@@ -69,11 +71,29 @@ def _sourced(item):
     return bool(item.get("source")) and _seen(item) is not None
 
 
+@functools.lru_cache(maxsize=3)
+def _tickets(kind):
+    """{record key: ticket key}: a record keeps only the hash of its JFM key, which the loader makes with `id_key`."""
+    return {graph_life_key.id_key(kind.lower(), f"JFM-{n}"): f"JFM-{n}" for n in range(1, TICKETS + 1)}
+
+
+def _ref(item):
+    """What to look up: the ticket of a Jira record, else a plain word for what it is. A record holds no page link, and its
+    own key is never shown."""
+    if "type" in item:
+        return item["type"].replace("_", " ").lower() + " link"
+    if item["source"] == "jira:jfm" and item["kind"] in ("Task", "Project", "Goal"):
+        return _tickets(item["kind"]).get(item["key"], item["kind"].lower())
+    return item["kind"].lower()
+
+
 def _evidence(*items):
-    return [{"source": i["source"], "seen": _seen(i).isoformat()} for i in items]
+    return [{"source": i["source"], "seen": _seen(i).isoformat(), "ref": _ref(i)} for i in items]
 
 
-def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed=True, next_step="", facts=()):
+def _signal(kind, ids, title, why, items, guess, ws, today, due=None, confirmed=True, next_step="", facts=()):
+    """`guess` is how much work this kind usually is. It only counts in the score: no record states an effort, so the signal
+    says unknown."""
     items = [i for i in items if i]
     key = kind + ":" + ",".join(sorted(ids))
     return {
@@ -84,7 +104,8 @@ def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed
         "evidence": _evidence(*items) if all(_sourced(i) for i in items) else [],
         "facts": list(facts),  # what the signal rests on, as dates and words that do not change with a reload
         "due": due.isoformat() if due else None,
-        "effort": effort,
+        "effort": "unknown",
+        "repeats": kind in ("promise", "risk"),  # an open dated item the daily picture already lists as a commitment
         "workspaces": sorted(ws),
         "confirmed": confirmed,
         "next": next_step,
@@ -99,7 +120,7 @@ def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed
             else 0
         )
         + (1 if confirmed else 0)
-        - EFFORT[effort],
+        - EFFORT[guess],
     }
 
 
@@ -377,6 +398,14 @@ def brief(candidates, memory, today, degraded=()):
     return shown, memory, text(shown, degraded)
 
 
+def pick(candidates, today):
+    """The signals for the daily picture: first what it does not say yet, nearest due date first. One that only repeats an
+    open dated item comes last, at most one, and only into a place that is left. Fewer than three, or none, is an answer."""
+    new, _, _ = brief([s for s in candidates if not s.get("repeats")], {}, today)
+    again, _, _ = brief([s for s in candidates if s.get("repeats")], {}, today)
+    return sorted(new, key=lambda s: _due_rank(s, today)) + again[: min(1, MAX_SHOWN - len(new))]
+
+
 def _due_rank(signal, today):
     """Upcoming dates win ties, then near overdue dates; stale overdue work falls behind soon work."""
     due = _day(signal.get("due"))
@@ -466,8 +495,7 @@ def for_caller(run, dismissed, client_id, today, access=mcp_access.load):
             gone = None
         if gone is None:
             return {"status": "unknown", "source": "Honcho memory (dismissed signals)"}
-        shown, _, _ = brief([s for s in found if code(s) not in gone], {}, today)
-        shown.sort(key=lambda s: _due_rank(s, today))
+        shown = pick([s for s in found if code(s) not in gone], today)
         fields = ("title", "why_now", "evidence", "due", "effort", "confirmed", "next")
         items = [{"code": code(s), **{f: s[f] for f in fields}} for s in shown]
         return {"status": "ok", "source": "AuraDB workspace graph", "items": items, "dismiss": HOW}
