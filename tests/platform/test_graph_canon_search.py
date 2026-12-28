@@ -306,6 +306,10 @@ class Pages(unittest.TestCase):
             search = self.search()
         self.notion.read.clear()
         self.notion.blocks[RULES] = [block("paragraph", "A kite needs three people.")]  # the same minute
+        with mock.patch.object(canon.time, "time", lambda: edited + 20):
+            search.refresh()
+            self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
+        self.notion.read.clear()
         search.refresh()
         self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
         self.notion.read.clear()
@@ -403,7 +407,8 @@ class Pages(unittest.TestCase):
             rows = old_rows(db, where, values)
             if where == "id" and not removed[0]:
                 removed[0] = True
-                excluded._keep(RULES, None, [], True)
+                self.notion.edit(RULES, block("table", "Questions | Right answers"))
+                excluded._read(RULES)
             return rows
 
         excluded._rows = remove_page_during_question

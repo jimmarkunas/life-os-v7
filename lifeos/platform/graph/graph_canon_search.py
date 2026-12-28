@@ -927,7 +927,7 @@ class CanonSearch:
             eligible = {
                 page
                 for (page,) in db.execute(
-                    f"SELECT id FROM page WHERE final = 1 AND id IN ({','.join('?' for _ in pages)})",
+                    f"SELECT page FROM passage WHERE page IN ({','.join('?' for _ in pages)})",
                     list(pages),
                 )
             }
