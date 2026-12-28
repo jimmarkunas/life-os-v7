@@ -295,7 +295,8 @@ class DriveText(unittest.TestCase):
         self.assertEqual(D.passage(page, "Who repairs bicycles?"), "")
 
     def test_words_that_only_phrase_a_question_are_not_asked_of_a_record(self):
-        self.assertEqual(D.asked_words("Have I packed the kites yet?"), D.asked_words("Have I packed the kites?"))
+        self.assertIn("current", " ".join(D.asked_words("What is the kite status currently?")))
+        self.assertNotIn("accord", D.asked_words("According to the ledger, who packs the kites?"))
         self.assertNotIn("com", D.asked_words("What came of the kite trial?"))
         self.assertIn("end", D.asked_words("When does the kite season end?"))
 

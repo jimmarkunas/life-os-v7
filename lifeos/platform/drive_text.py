@@ -682,10 +682,9 @@ def wanted(question, ident=None):
     return tuple({w.casefold() for w in (*asked_words(question), *named, *([ident] if ident else ()))})
 
 
-# They only phrase a question; no record has to hold them. Phrases, so "end" or "one" alone still count.
-_PHRASING = re.compile(
-    r"\b(?:according\s+to|which\s+one|end(?:s|ed)?\s+up|c[ao]me\s+of|yet|ever|already|currently)\b", re.I
-)
+# They only phrase a question; no record has to hold them. Phrases, so "end" or "one" alone still count. Words of
+# time ("currently", "yet") stay: without them an old record passes for the current one.
+_PHRASING = re.compile(r"\b(?:according\s+to|which\s+one|end(?:s|ed)?\s+up|c[ao]me\s+of)\b", re.I)
 
 
 def unphrased(question):
