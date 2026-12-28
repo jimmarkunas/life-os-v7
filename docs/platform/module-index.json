@@ -108,6 +108,7 @@
 "lifeos/inbox/followup_stage.py":"Reconcile source deltas into scoped Followup threads; failed reads never advance cursors.",
 "lifeos/inbox/followup_store.py":"Transactional, scoped Followup persistence with fixed errors and readback checks.",
 "lifeos/inbox/ledger.py":"Durable, atomic Action Inbox state in the V7 MySQL store: events, confirmations, actions and access receipts.",
+"lifeos/inbox/meeting_steps.py":"Next steps of meeting notes as Followup evidence: who owes whom, what, the date if stated, the source.",
 "lifeos/inbox/model.py":"The one normalized Action Inbox record and its validation.",
 "lifeos/inbox/policy.py":"The action matrix, grants, and the exact authorization every protected action needs.",
 "lifeos/inbox/schema.py":"The schema the Action Inbox needs, and a read-only check of the V7 database before it is created.",

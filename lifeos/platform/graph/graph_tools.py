@@ -2066,6 +2066,10 @@ def _owner_facts(question, args, state):
             for t in followup["owed_by_jim"]["items"]
         ]
         sources.append(followup["source"])
+    jira = commitments.get("jira") or {}
+    if jira.get("status") == "ok" and jira["owed_by_jim"]["items"]:
+        owed += [f"{t['key']} {t['text']} (due {t['due']})" for t in jira["owed_by_jim"]["items"]]
+        sources.append(jira["source"])
     if owed:
         cite = {"source": " + ".join(sources), "revision": pack.get("generated_ct")}
         facts.append(
