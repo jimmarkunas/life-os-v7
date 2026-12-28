@@ -72,17 +72,17 @@ class AskJiraAndDrive(unittest.TestCase):
                 if self.sent:
                     return b""
                 self.sent = True
-                return b'{"issues": [{"key": "ABC-1", "fields": {"summary": "x"}}, {"key": "LOS8-5", "fields": {"summary": "y", "description": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "hello"}]}]}}}]}'
+                return b'{"issues": [{"key": "ABC-1", "fields": {"summary": "x"}}, {"key": "MEJ-1", "fields": {"summary": "x"}}, {"key": "JFM-3", "fields": {"summary": "z"}}, {"key": "LOS8-5", "fields": {"summary": "y", "description": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "hello"}]}]}}}]}'
 
         def opener(request, timeout):
             urls.append((request.get_method(), request.full_url))
             return Reply()
 
         rows = jira_ticket.text_searcher("https://jira.example", "a@example.com", "t", opener)(["staging", "window"], 5)
-        self.assertEqual([r["key"] for r in rows], ["LOS8-5"])
-        self.assertIn("hello", rows[0]["text"])
+        self.assertEqual(sorted(r["key"] for r in rows), ["JFM-3", "LOS8-5"])  # never another project
+        self.assertIn("hello", next(r["text"] for r in rows if r["key"] == "LOS8-5"))
         self.assertEqual(urls[0][0], "GET")
-        self.assertIn("project+in+%28LIFE%2C+LOS8%29", urls[0][1])
+        self.assertIn("project+in+%28LIFE%2C+LOS8%2C+JFM%29", urls[0][1])
 
     def test_a_blocked_name_is_blocked_with_an_extension_a_copy_suffix_or_words_around_it(self):
         name = "Zeta Orchard Ledger 2031"  # made up; the real name is only a hash in drive_text.BARRED
