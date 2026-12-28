@@ -402,6 +402,9 @@ class CurrentSummary(unittest.TestCase):
         row = {"key": "JFM-15", "summary": "Follow-up kite photos \u2014 send them to the club", "status": "To Do"}
         out = self.ask("What changed on the follow-up kite photos?", jira_open=lambda _limit: [row])
         self.assertEqual(out["summary"]["subject"], "follow up kite photos")
+        row = {"key": "JFM-16", "summary": "Kite plan 2026\u20132027\u2014where to fly", "status": "To Do"}
+        out = self.ask("What changed on the kite plan 2026-2027?", jira_open=lambda _limit: [row])
+        self.assertEqual(out["summary"]["subject"], "kite plan 2026 2027")  # a span of years stays whole
 
     def test_a_person_shows_the_last_contact_day_even_when_the_relationship_stays_out(self):
         for words in ("former colleague", "works at Bytalos"):
@@ -433,6 +436,9 @@ class CurrentSummary(unittest.TestCase):
         pack["people"]["people"][0]["last_contact"] = "2026-12-21"
         denied = self.ask("What should I know before talking to Pat Sample?", client="nobody", jim_context=lambda: pack)
         self.assertNotIn("2026-12-21", repr(denied))
+        pack["people"]["people"][0]["relationship"] = "client contact at TGP"
+        said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda: pack)
+        self.assertNotIn("2026-12-21", repr(said))
 
 
 if __name__ == "__main__":

@@ -2128,8 +2128,10 @@ def _project_words(text):
 
 
 # where a ticket title's everyday name ends and its description starts: a bracket, a colon, a semicolon or a bar, a dash
-# between spaces, or a long dash with or without spaces (a hyphen inside a word, as in follow-up, is part of the name)
-TITLE_BREAK = re.compile(r"[(:;|]|\s[-\u2010-\u2015\u2212]\s|[\u2012-\u2015\u2212]")
+# between spaces, or a long dash without them (a hyphen inside a word, as in follow-up, and a long dash between two digits,
+# as in a span of years, are part of the name)
+_LONG_DASH = r"[\u2012-\u2015\u2212]"
+TITLE_BREAK = re.compile(rf"[(:;|]|\s[-\u2010-\u2015\u2212]\s|(?<!\d){_LONG_DASH}|{_LONG_DASH}(?!\d)")
 
 
 def _project(question, args, state, deadline):
@@ -2414,7 +2416,7 @@ def _summary(question, args, state, now):
             p for p in part.get("people") or [] if isinstance(p, dict) and graph_life_key.norm(p.get("name")) == wanted
         ]
         # the last day Jim was in touch (mail, calendar, meeting notes or contacts): a day only, so it is shown even when
-        # the relationship's words may not be
+        # the relationship's words may not be; but nothing of a TGP person
         contact = [
             {
                 "subject": "last contact",
@@ -2426,6 +2428,7 @@ def _summary(question, args, state, now):
             }
             for p in mine
             if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(p.get("last_contact") or "")[:10])
+            and not graph_workspace_exclude.TGP.search(str(p.get("relationship") or ""))
         ][:1]
         facts = (
             contact
