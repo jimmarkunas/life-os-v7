@@ -189,7 +189,7 @@ class OneFileAtATime(unittest.TestCase):
         self.assertEqual(
             gt._by_name(named, "What does the plan say about SAMPLE-42?", "SAMPLE-42")[0]["id"], "f00000009"
         )
-        self.assertEqual(len(gt._by_name(named, "What does the plan say about SAMPLE-42?", "SAMPLE-42")), 2)
+        self.assertEqual(len(gt._by_name(named, "What does the plan say about SAMPLE-42?", "SAMPLE-42")), 3)
 
 
 if __name__ == "__main__":
