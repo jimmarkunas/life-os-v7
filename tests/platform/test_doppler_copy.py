@@ -18,6 +18,10 @@ import json, os, sys
 open(os.environ["FAKE_ARGV"], "a").write(json.dumps(["doppler"] + sys.argv[1:]) + "\\n")
 values = json.load(open(os.environ["FAKE_VALUES"]))
 name = sys.argv[3]
+if os.environ.get("FAKE_HANG"):
+    import time; time.sleep(30)
+if name in values and not values[name]:
+    sys.exit(0)  # the real case: Doppler succeeds with an empty value
 if name not in values:
     sys.stderr.write("could not find " + name + " " + "LEAK"); sys.exit(1)
 print(values[name])
@@ -122,6 +126,26 @@ class Copy(unittest.TestCase):
         self.assertEqual(self.stored(), {})
         self.assertNotIn("LEAK", out + err)  # the Doppler CLI's own error text is never shown
         self.assertNotIn(VALUES["PLAID_PRODUCTION_SECRET"], out + err + self.seen())
+
+    def test_an_empty_value_in_doppler_is_missing_and_ssh_is_never_started(self):
+        self.values({"PLAID_CLIENT_ID": "", "PLAID_PRODUCTION_SECRET": VALUES["PLAID_PRODUCTION_SECRET"]})
+        code, out, _ = self.run_copy()
+        self.assertEqual((code, out.strip()), (1, "PLAID_CLIENT_ID missing"))
+        self.assertEqual(self.stored(), {})
+        self.assertNotIn('["ssh"', self.seen())
+
+    def test_ssh_gets_the_host_after_a_double_dash_and_a_hang_ends_as_failed(self):
+        self.run_copy()
+        ssh = [json.loads(x) for x in self.seen().splitlines() if x.startswith('["ssh"')]
+        self.assertTrue(all(a[1] == "--" and a[2] == "opc@lifeos-edge-01" for a in ssh))
+        old, D.TIMEOUT = D.TIMEOUT, 0.5
+        os.environ["FAKE_HANG"] = "1"
+        self.addCleanup(os.environ.pop, "FAKE_HANG", None)
+        try:
+            code, out, _ = self.run_copy()
+        finally:
+            D.TIMEOUT = old
+        self.assertEqual((code, out.strip()), (1, "PLAID_CLIENT_ID failed"))
 
 
 if __name__ == "__main__":
