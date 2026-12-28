@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 import re
 
 from lifeos.inbox import followup
+from lifeos.interview import granola_oracle
 from lifeos.platform import granola_read
 from lifeos.platform.graph import graph_workspace_exclude as exclude
 
@@ -125,12 +126,18 @@ def evidence(meeting, text, workspace="personal", owner_names=OWNER_NAMES):
 
 def reader(environ, now, owner_names=OWNER_NAMES):
     """-> captures(workspace, account) for the Followup stage: the last two weeks of meetings the Granola helper holds.
-    No helper, or a read that fails, gives nothing (the stage reads its other sources as before)."""
+    The helper answers on its own socket on Oracle, or at its private address from a runner on the tailnet. No helper, or a
+    read that fails, gives nothing but one fixed log line (the stage reads its other sources as before)."""
     state = {}
     granola_read.wire(environ, state)
+    if not state.get("path"):
+        state.update(path=(environ.get("IMESSAGE_ALERTS_HOST") or "").strip() or None, send=granola_oracle.exchange)
 
     def captures(workspace, account):
-        if workspace != "personal" or not state.get("path"):
+        if workspace != "personal":
+            return []
+        if not state.get("path"):
+            print("followup: meeting steps not read (not_configured)")
             return []
         today = now()
         state["now"] = lambda: today
@@ -142,7 +149,8 @@ def reader(environ, now, owner_names=OWNER_NAMES):
                 read = granola_read.read({"id": meeting["id"], "part": "summary"}, state)
                 rows += evidence(meeting, read["text"], workspace, owner_names)
             return rows
-        except (granola_read.GranolaError, KeyError, TypeError):
+        except (granola_read.GranolaError, granola_oracle.OracleError, KeyError, TypeError):
+            print("followup: meeting steps not read (source_unavailable)")
             return []
 
     return captures

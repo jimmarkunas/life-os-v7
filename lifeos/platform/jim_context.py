@@ -455,7 +455,9 @@ def _jira_owed(state, now):
     items = [
         {"key": row["key"], "text": str(row.get("summary") or "")[:TITLE_CHARS], "due": row["due"]}
         for row in rows
-        if row.get("due") and not exclude.left_out([row.get("summary") or ""])
+        if row.get("due")
+        and not exclude.left_out([row.get("summary") or ""])
+        and not exclude.names_bytalos([row.get("summary") or ""])
     ]
     return {
         "status": "ok",

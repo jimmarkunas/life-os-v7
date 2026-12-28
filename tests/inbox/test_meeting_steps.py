@@ -1,10 +1,12 @@
 """Meeting next steps become Followup evidence; a dated ticket of Jim's own is read when commitments are asked. Made-up data only."""
 
+import json
 import unittest
 from datetime import date, datetime, timezone
 from unittest import mock
 
 from lifeos.inbox import followup, meeting_steps as ms
+from lifeos.interview import granola_oracle
 from lifeos.platform import granola_read, jim_context
 from lifeos.platform.graph import graph_tools as gt
 
@@ -99,9 +101,26 @@ class Reader(unittest.TestCase):
         self.assertEqual(len(self.run_reader()), 3)
         self.assertEqual(self.run_reader(workspace="bytalos"), [])
 
-    def test_no_helper_or_a_failed_read_gives_nothing(self):
-        self.assertEqual(self.run_reader(path=None), [])
-        self.assertEqual(self.run_reader(fail=True), [])
+    def test_no_helper_or_a_failed_read_gives_nothing_and_says_so(self):
+        for case, reason in (({"path": None}, "not_configured"), ({"fail": True}, "source_unavailable")):
+            with mock.patch("builtins.print") as said:
+                self.assertEqual(self.run_reader(**case), [])
+            said.assert_called_once_with(f"followup: meeting steps not read ({reason})")
+
+    def test_a_runner_reads_the_helper_at_its_private_address(self):
+        asked = []
+
+        def send(host, data):
+            body = json.loads(data.partition(b"\n")[2])
+            asked.append((host, body["op"]))
+            reply = {"ok": True, "nonce": body["nonce"], "summary": NOTES, **self.listed}
+            out = json.dumps(reply).encode()
+            return b"gran1 %d\n" % len(out) + out
+
+        env = {"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock", "IMESSAGE_ALERTS_HOST": "oracle.example"}
+        with mock.patch.object(granola_oracle, "exchange", send):
+            self.assertEqual(len(ms.reader(env, self.now)("personal", "acct")), 3)
+        self.assertEqual(asked, [("oracle.example", "list"), ("oracle.example", "show")])
 
 
 class JiraOwed(unittest.TestCase):
@@ -109,6 +128,7 @@ class JiraOwed(unittest.TestCase):
         {"key": "LIFE-1", "summary": "Renew the sample permit", "due": "2026-12-30"},
         {"key": "LIFE-2", "summary": "No date here", "due": None},
         {"key": "LIFE-3", "summary": "TGP filing", "due": "2026-12-31"},
+        {"key": "LIFE-4", "summary": "Bytalos sample report", "due": "2026-12-31"},
     ]
 
     def test_dated_own_tickets_are_read_now_and_client_matter_is_left_out(self):
