@@ -202,9 +202,19 @@ class AskJiraAndDrive(unittest.TestCase):
 
     def test_drive_keeps_its_order_and_the_older_copy_is_tried_when_the_newest_has_no_answer(self):
         rows = [
-            {"id": "old1234567", "name": "Plan", "modified": "2026-01-01T00:00:00Z", "web_view_link": "https://old"},
+            {
+                "id": "old1234567",
+                "name": "Staging plan",
+                "modified": "2026-01-01T00:00:00Z",
+                "web_view_link": "https://old",
+            },
             {"id": "other23456", "name": "Other", "modified": "2026-12-30T00:00:00Z", "web_view_link": "https://o"},
-            {"id": "new1234567", "name": "Plan", "modified": "2026-12-01T00:00:00Z", "web_view_link": "https://new"},
+            {
+                "id": "new1234567",
+                "name": "Staging plan",
+                "modified": "2026-12-01T00:00:00Z",
+                "web_view_link": "https://new",
+            },
         ]
         self.assertEqual([r["id"] for r in gt._newest_first(rows)], ["new1234567", "other23456", "old1234567"])
         texts = {"new1234567": "Nothing here.", "old1234567": "The staging window is Tuesday evening."}

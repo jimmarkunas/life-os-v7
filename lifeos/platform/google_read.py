@@ -54,6 +54,9 @@ TEXT_TYPES = ("text/", "application/json")
 GOOGLE_DOC = "application/vnd.google-apps.document"
 GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet"  # exported as a workbook, so every tab is read
 FIND_BYTES, WORKBOOK_BYTES = 2_000_000, 8_000_000  # the most read of one text file for a question, and of one workbook
+# the most of a workbook a question downloads: measured, a workbook parses at about 10 ms of processor per KB, so this is what
+# half a processor parses in the one second a question gives a file; a larger one is named unread (see drive_read)
+QUESTION_BOOK_BYTES = 64_000
 # One file is parsed at a time in the whole service: downloads may overlap (the gateway allows three), parsing does not.
 PARSE = threading.Lock()
 SMALL_TEXT = 100_000  # a text file shorter than this may be searched while a better-ranked file is still on its way
@@ -341,7 +344,7 @@ class Google:
             {
                 "q": f"fullText contains '{_quote(query)}' and trashed = false",
                 "pageSize": min(max(int(limit), 1), MAX_HITS),
-                "fields": "files(id,name,mimeType,modifiedTime,webViewLink)",
+                "fields": "files(id,name,mimeType,modifiedTime,size,webViewLink)",
             }
         )
         data = self._get(account, "drive", f"{DRIVE}?{q}") or {}
@@ -356,6 +359,7 @@ class Google:
                     "mime_type": f.get("mimeType"),
                     "modified": f.get("modifiedTime"),
                     "web_view_link": f.get("webViewLink"),
+                    "size": f.get("size"),
                 }
                 for f in data.get("files", [])[:MAX_HITS]
                 if not drive_text.barred(f.get("name"))
@@ -387,6 +391,7 @@ class Google:
                         "mimeType": hit["mime_type"],
                         "modifiedTime": hit["modified"],
                         "webViewLink": hit["web_view_link"],
+                        "size": hit.get("size"),
                     }
         meta = known or self._get(
             account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink", due=due
@@ -396,7 +401,19 @@ class Google:
             raise GoogleError("not_found")
         size = FIND_BYTES if question else MAX_TEXT * 4
         first = drive_text.wanted(question, find) if question else ()
-        text, left_out, unread, note, limit = self._drive_text(account, quoted, mime, size, first, due, bool(question))
+        book_max = WORKBOOK_BYTES  # a question downloads less of a workbook, unless the file's name answers it
+        if question and not drive_text.answers(str(name), question):
+            book_max = QUESTION_BOOK_BYTES
+        try:
+            held_size = int(meta.get("size"))
+        except (TypeError, ValueError):
+            held_size = 0
+        if held_size > book_max and mime in (GOOGLE_SHEET, drive_text.XLSX):  # not downloaded at all
+            text, left_out, unread, note, limit = None, 0, [], "too_large", None
+        else:
+            text, left_out, unread, note, limit = self._drive_text(
+                account, quoted, mime, size, first, due, bool(question), book_max
+            )
         whole = len(text or "")
         if question and text:
             top = text if drive_text.answers(str(name), question) else ""
@@ -422,7 +439,7 @@ class Google:
         )
         return {**out, "truncated": len(text) < whole} if out.get("truncated") is False else out
 
-    def _drive_text(self, account, quoted, mime, size, first=(), due=None, mark_cut=False):
+    def _drive_text(self, account, quoted, mime, size, first=(), due=None, mark_cut=False, book_max=WORKBOOK_BYTES):
         """-> (text or None, private lines left out, tabs not read, why there is no text, the limit the work was under).
         The file is downloaded first (several at a time); its bytes are then worked on while this call holds the one
         parsing place, and are let go of as soon as they are parsed."""
@@ -430,8 +447,8 @@ class Google:
         book = mime in (GOOGLE_SHEET, drive_text.XLSX)
         if book:
             url = export + urllib.parse.quote(drive_text.XLSX, safe="") if mime == GOOGLE_SHEET else media
-            held = [self._get(account, "drive", url, raw=True, limit=WORKBOOK_BYTES + 1, binary=True, due=due)]
-            if len(held[0]) > WORKBOOK_BYTES:
+            held = [self._get(account, "drive", url, raw=True, limit=book_max + 1, binary=True, due=due)]
+            if len(held[0]) > book_max:
                 return None, 0, [], "too_large", None
         elif mime != GOOGLE_DOC and not mime.startswith(TEXT_TYPES):
             return None, 0, [], "not_a_text_file", None
@@ -446,6 +463,9 @@ class Google:
                     due=due,
                 )
             ]
+        work = (
+            (drive_text.QUESTION_WORK, due) if mark_cut else ()
+        )  # a question: about a second, and not past its own end
         turn = drive_text.PARSE_TURN.get()
         if turn is not None and (book or len(held[0]) >= SMALL_TEXT) and not turn():
             raise GoogleError("google_unavailable", "out_of_time")  # the better-ranked files did not finish in time
@@ -454,7 +474,7 @@ class Google:
         try:
             if book:
                 try:
-                    limit = drive_text.Limit()
+                    limit = drive_text.Limit(*work)
                     return (*drive_text.workbook(held, limit, first), None, limit)
                 except (ValueError, KeyError, IndexError, NotImplementedError, RuntimeError, OSError) as error:
                     return None, 0, [], "too_large" if str(error) == "too_large" else "not_a_readable_workbook", None
@@ -467,7 +487,7 @@ class Google:
                     text = text[
                         : text.rindex("\n")
                     ]  # the last line may be cut, and half a key no longer looks like one
-            limit = drive_text.Limit()
+            limit = drive_text.Limit(*work)
             if mime in ("text/csv", "text/tab-separated-values"):
                 rows = drive_text.csv_rows(text, "," if mime == "text/csv" else "\t")
                 del text

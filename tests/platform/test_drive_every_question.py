@@ -368,28 +368,14 @@ class EveryQuestion(unittest.TestCase):
         self.assertNotIn("bluefin2291x", out["text"])
         self.assertNotIn("kiteflyer77", out["text"])
 
-    def test_the_best_ranked_file_is_parsed_first_even_when_it_arrives_later(self):
-        from lifeos.platform import google_read
-
+    def test_an_ordinary_question_works_on_the_best_ranked_file_alone_when_it_answers(self):
         order, lock = [], threading.Lock()
-        files = {
-            f"ID{i}aaaa": (0.3 if i == 0 else 0.05) for i in range(3)
-        }  # the best-ranked file is the slowest to arrive
         google = self.google(drive_text.XLSX, b"PK-made-up")
-        inner = google.opener
-
-        def opener(request, timeout=None):
-            if "alt=media" in request.full_url:
-                time.sleep(files[request.full_url.split("/files/")[1].split("?")[0]])
-            return inner(request, timeout=timeout)
-
-        google.opener = opener
 
         def workbook(box, limit=None, wanted=()):
             with lock:
                 order.append(len(order))
-            time.sleep(1.4)  # a big workbook: two of these cannot both fit in Drive's three seconds
-            box.clear()
+            time.sleep(0.3)
             return "[Plan, row 1] The irrigation schedule sets the timer at six every morning.", 0, []
 
         def search(*_a):
@@ -406,22 +392,17 @@ class EveryQuestion(unittest.TestCase):
             }
 
         seen = []
-        real = google.drive_read
 
         def read(account, file_id, find, question):
-            got = real(account, file_id, find, question)
-            seen.append(file_id)  # the order in which the reads were finished
-            return got
+            seen.append(file_id)
+            return google.drive_read(account, file_id, find, question)
 
         with mock.patch.object(drive_text, "workbook", workbook):
-            began = time.monotonic()
             out = self.ask(
                 "What does the irrigation schedule say about the timer?", Drive(), drive_search=search, drive_read=read
             )
-            took = time.monotonic() - began
-        self.assertEqual(self.shown(out), ["Drive file Big"])  # the file that was best ranked answered
-        self.assertEqual(seen[0], "ID0aaaa")  # and was the first to be worked on, though the others arrived first
-        self.assertLess(took, 4.7)  # inside the answer's 4.8 s
+        self.assertEqual(self.shown(out), ["Drive file Big"])
+        self.assertEqual((seen, order), (["ID0aaaa"], [0]))  # the others were never downloaded nor parsed
         self.assertNotIn("drive", out["skipped"])
 
     def test_a_text_file_cut_at_the_limit_says_it_was_read_in_part(self):
@@ -690,6 +671,95 @@ class EveryQuestion(unittest.TestCase):
         self.assertEqual(out.get("unreadable_files"), 1)  # the late one is counted, never named
         self.assertGreaterEqual(gt.DRIVE_WHY["out_of_time"], before + 1)
         self.assertNotIn("f00000000", str(out))
+
+    def test_the_work_on_one_file_ends_at_the_questions_end_and_takes_about_a_second(self):
+        now = time.monotonic()
+        near, far = (
+            drive_text.Limit(drive_text.QUESTION_WORK, now + 0.2),
+            drive_text.Limit(drive_text.QUESTION_WORK, now + 30),
+        )
+        self.assertLess(near.due - now, 0.25)  # it stops where the question stops
+        self.assertTrue(0.9 < far.due - now < 1.1)  # and takes about a second when there is more time
+        self.assertEqual(drive_text.Limit().due - now > 2.5, True)  # the old limit is for the rest, not for a question
+
+    def test_the_second_file_is_read_only_when_the_first_gives_no_answer(self):
+        drive, reads = Drive([*FILES, ("Irrigation timer log", "The irrigation schedule timer runs at six.")]), []
+        question = "What does the irrigation schedule say about the timer?"
+
+        def read(account, file_id, find, q):
+            reads.append(file_id)
+            if len(reads) == 1:
+                return {"name": "Irrigation schedule notes", "text": None}  # best ranked, and it holds nothing to read
+            return drive.read(account, file_id, find, q)
+
+        out = self.ask(question, drive, drive_read=read)
+        self.assertEqual(len(reads), 2)  # the next only because the first gave nothing
+        self.assertEqual(self.shown(out), ["Drive file Irrigation timer log"])
+        drive = Drive()
+        self.ask(question, drive)
+        self.assertEqual(len(drive.reads), 1)  # the best one answered: no other file is downloaded
+
+    def test_a_file_found_by_its_content_only_is_opened_last_and_only_one(self):
+        files = [(f"Unrelated list {n}", "The irrigation timer runs at six.") for n in range(4)]
+        drive = Drive([*files, ("Timer settings", "Nothing here.")])
+        self.ask("What does the irrigation schedule say about the timer?", drive)
+        names = [drive.files[int(i[1:])][0] for i in drive.reads]
+        self.assertEqual(names[0], "Timer settings")  # its name has a word of the question
+        self.assertLessEqual(sum(n.startswith("Unrelated") for n in names), 1)
+
+    def test_a_workbook_over_the_size_half_a_processor_parses_is_not_downloaded_unless_its_name_answers(self):
+        question = "What does the irrigation schedule say about the timer?"
+        google, urls = self.counted_google(drive_text.XLSX, b"PK")
+        big = google_read.QUESTION_BOOK_BYTES + 1
+        mark = drive_text.READ_FOR.set(
+            (self.hit("ID123456", name="Plan", mime_type=drive_text.XLSX, size=str(big)), time.monotonic() + 30)
+        )
+        try:
+            out = google.drive_read("personal", "ID123456", None, question)
+        finally:
+            drive_text.READ_FOR.reset(mark)
+        self.assertEqual((out.get("text_note"), [u for u in urls if "alt=media" in u]), ("too_large", []))
+        mark = drive_text.READ_FOR.set(
+            (
+                self.hit("ID123456", name="Irrigation schedule", mime_type=drive_text.XLSX, size=str(big)),
+                time.monotonic() + 30,
+            )
+        )
+        try:
+            google.drive_read("personal", "ID123456", None, question)
+        finally:
+            drive_text.READ_FOR.reset(mark)
+        self.assertTrue([u for u in urls if "alt=media" in u])  # its name answers: it is opened after all
+
+    def test_drive_burning_the_processor_does_not_cost_the_other_sources_their_answer(self):
+        started = time.monotonic()
+        spun = []
+
+        def burn(account, file_id, find, question):
+            end = time.monotonic() + 3.0  # a file that keeps the processor busy for longer than Jira needs
+            while time.monotonic() < min(end, drive_text.READ_FOR.get()[1]):
+                sum(i * i for i in range(2000))
+            spun.append(time.monotonic() - started)
+            return {}
+
+        row = {
+            "key": "LOS8-1",
+            "summary": "Irrigation timer",
+            "status": "Done",
+            "updated": "2026-12-21",
+            "text": "The irrigation schedule sets the timer at six every morning.",
+        }
+        out = self.ask(
+            "What does the irrigation schedule say about the timer?",
+            Drive(),
+            jira_text=lambda words, n: [row],
+            jira_read=lambda key: {"status": "Done", "summary": ""},
+            drive_read=lambda a, f, find, q: burn(a, f, find, q),
+        )
+        self.assertIn("jira", [f["source"] for f in out["facts"]])  # Jira's answer arrived
+        self.assertNotIn("jira", out["skipped"])
+        self.assertLess(time.monotonic() - started, 4.7)
+        self.assertTrue(all(t < 4.7 for t in spun))  # the burning stopped inside the answer's time
 
 
 if __name__ == "__main__":
