@@ -718,21 +718,73 @@ def telling(words):
     return [w for w in words if w not in FILLER]
 
 
+_RETRY_NUMBERS = {
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+    "eleven": "11",
+    "twelve": "12",
+}
+
+
+def retry_question(question):
+    """Question text used for the second search, with attribution and framing removed."""
+    question = re.sub(
+        r"^\s*(?:going\s+by\s+my|according\s+to|in\s+my)\b[^,?!]*(?:,\s*|(?=[?!]|$))",
+        " ",
+        question,
+        flags=re.I,
+    )
+    question = re.sub(r"\bwhich\s+one\b|\b(?:ever|already|currently)\b", " ", question, flags=re.I)
+    return re.sub(
+        r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b",
+        lambda match: _RETRY_NUMBERS[match.group(0).casefold()],
+        question,
+        flags=re.I,
+    )
+
+
 def fit_words(question, asked):
-    """`asked` without the stems only filler words gave; with fewer than two left, all of `asked`."""
+    """`asked` without words that only frame a second search, with number words normalized."""
+    question = retry_question(question)
+    asked = {_RETRY_NUMBERS.get(word.casefold(), word) for word in asked}
+    asked &= asked_words(question)
+    for token in _tokens(question):
+        low = token.casefold()
+        if (
+            any(char.isdigit() for char in token)
+            or low in _CALENDAR
+            or low in {"new", "old", "not", "no", "jim"}
+            or (token[0].isupper() and len(token) > 1 and low not in {"jira", "drive", "google"})
+            or (len(token) == 1 and token.isupper() and token not in "IA")
+        ):
+            asked.add(low)
     kept, dull = set(), set()
     for word in cased(question):
+        if word in {"ever", "already", "currently", "which", "one"}:
+            continue
         (dull if word in FILLER else kept).update(asked_words(word))
     left = set(asked) - (dull - kept)
     return left if len(left) >= 2 else set(asked)
 
 
-def holds_named(text, question):
+def holds_named(text, question, retried=True):
     """True when a text holds, as whole words, every name, month, weekday, number, time and id the question has, and its
     "not" or "no": what is found by fewer words may be a neighbour that says the opposite, or speaks of someone else."""
+    if retried:
+        question = retry_question(question)
+        text = retry_question(text)
     need = set()
     for n, token in enumerate(_tokens(question)):
         low = token.casefold()
+        if retried and low in {"ever", "already", "currently", "which", "one"}:
+            continue
         if any(c.isdigit() for c in token) or low in _CALENDAR or low in ("not", "no", "jim"):
             need.add(low)
         elif len(token) == 1 and token.isupper() and token not in "IA":  # "crate B" is not crate C

@@ -675,11 +675,20 @@ def _drive_fewer(question, query):
     """The second Drive search for a question whose first one (`query`) found nothing: at most three of its most telling
     words, never a time or filler (ids first, then names, then the longest), one fewer than before at least; "" when that
     leaves fewer than two."""
-    untimed = re.sub(r"\d{1,2}:\d{2}(?: ?[ap]m\b)?|\b\d{1,2} ?[ap]m\b", " ", question, flags=re.I)
+    untimed = re.sub(
+        r"\d{1,2}:\d{2}(?: ?[ap]m\b)?|\b\d{1,2} ?[ap]m\b",
+        " ",
+        drive_text.retry_question(question),
+        flags=re.I,
+    )
     tokens = drive_text.cased(untimed)
     names = {t.casefold() for t in tokens if t[0].isupper()}
-    words = list(dict.fromkeys(t.casefold() for t in drive_text.telling(tokens) if _drive_words(t)))
-    words.sort(key=lambda w: (w.isalpha() or w.isdigit(), w not in names, -len(w)))
+    words = list(
+        dict.fromkeys(
+            t.casefold() for t in drive_text.telling(tokens) if _drive_words(t) or any(char.isdigit() for char in t)
+        )
+    )
+    words.sort(key=lambda w: (not any(char.isdigit() for char in w), w not in names, -len(w)))
     size = min(jira_ticket.RETRY_WORDS, len(query.split()) - 1, len(words))
     return " ".join(words[:size]) if size >= 2 else ""
 
@@ -689,28 +698,55 @@ def _by_name(rows, question, ident=None):
     question, the ones that hold more of them first (drive_text._held counts as _drive_fits does), then the rest,
     found by their content only. They are read one at a time, and only while time is left."""
     asked = _drive_words(question)
-    if ident and not any(str(ident).casefold() in str(r.get("name") or "").casefold() for r in rows):
-        return rows[
-            :DRIVE_HITS
-        ]  # an id that no file name holds: only the content can tell, so the three best are tried
+    if ident:
+        return rows[:DRIVE_HITS]  # an id lookup tries files newest first; each passage must prove its fit
     held = [(len(drive_text._held(str(r.get("name") or "").casefold(), asked)), r) for r in rows]
     named = [r for _, r in sorted((x for x in held if x[0]), key=lambda x: -x[0])]
     return (named + [r for n, r in held if not n])[:DRIVE_HITS]
 
 
-def _drive_fits(name, part, question, retried=False):
+def _drive_fits(name, part, question, retried=False, ident=None):
     """True when the file name and the passage together hold as much of the question as Jira's rule asks of a ticket: a short
     question needs all its words, a longer one three fifths of them (two at least). A file found by the second search needs
     every word of the question but filler, and every name, number and time, however long the question."""
     if retried:
         asked = drive_text.fit_words(question, drive_text.asked_words(question))
         text = f"{name}\n{part}"
-        return drive_text.holds_named(text, question) and asked <= drive_text._held(text.casefold(), asked)
-    asked = _drive_words(question)
-    said = drive_text._held(f"{name} {part}".casefold(), asked)
-    return bool(asked) and (
-        asked <= said if len(asked) <= SHORT else len(said) >= min(len(asked), max(2, -(-len(asked) * 3 // 5)))
-    )
+        held = drive_text._held(drive_text.retry_question(text).casefold(), asked)
+        held.update(
+            token.casefold()
+            for token in drive_text._tokens(drive_text.retry_question(text))
+            if any(char.isdigit() for char in token)
+        )
+        fits = drive_text.holds_named(text, question) and asked <= held
+    else:
+        asked = _drive_words(question)
+        text = f"{name} {part}"
+        said = drive_text._held(text.casefold(), asked)
+        fits = bool(asked) and (
+            asked <= said if len(asked) <= SHORT else len(said) >= min(len(asked), max(2, -(-len(asked) * 3 // 5)))
+        )
+    if ident:
+        required = (
+            drive_text.fit_words(question, drive_text.asked_words(question))
+            if retried
+            else drive_text.asked_words(question)
+        )
+        other = required - drive_text.asked_words(ident)
+        times = set(re.findall(r"\d{1,2}:\d{2}(?: ?[ap]m\b)?|\b\d{1,2} ?[ap]m\b", question, flags=re.I))
+        id_text = f"{name}\n{part}"
+        held_text = drive_text.retry_question(id_text) if retried else id_text
+        held = drive_text._held(held_text.casefold(), other | times)
+        held.update(
+            token.casefold() for token in drive_text._tokens(held_text) if any(char.isdigit() for char in token)
+        )
+        if (other or times) and not ((other and other <= held) or (times and times <= held)):
+            return False
+        if not drive_text.holds_named(id_text, question, retried=retried):
+            return False
+        if other or times:
+            fits = True
+    return fits
 
 
 SHORT = 4  # words: a question this short needs all its rare words in one ticket
@@ -922,7 +958,11 @@ def _asked(source, args, state, now):
             if not callable(search) or not callable(read) or not _drive_allowed(args, state, account, "drive_search"):
                 return None
             quiet = bool(args.get("_quiet"))  # an ordinary question: a file that does not fit is no fact and no failure
-            query = args.get("_find") or (_drive_query(args["question"]) if quiet else args["question"][:300])
+            query = (
+                args.get("_find")
+                or args.get("_drive_query_override")
+                or (_drive_query(args["question"]) if quiet else args["question"][:300])
+            )
             if not query:
                 return _drive_none(args, account, now) if quiet else None
             pool = concurrent.futures.ThreadPoolExecutor(max_workers=DRIVE_HITS + 1)
@@ -954,7 +994,7 @@ def _asked(source, args, state, now):
                 fetched = found.get("fetched_at") if isinstance(found, dict) else None
                 if not isinstance(rows, list):
                     return None
-                retried = False
+                retried = bool(args.get("_drive_retry"))
                 if not rows and quiet and not args.get("_find") and limit - time.monotonic() >= DRIVE_RETRY_ROOM:
                     fewer = _drive_fewer(args["question"], query)
                     if fewer:  # Drive wants every word: it is asked once more for fewer of them, inside the same limit
@@ -1107,7 +1147,7 @@ def _asked(source, args, state, now):
                                 ""  # client matter (TGP, TPG) in the file's name or the passage shown: it shows nothing
                             )
                         fits = (
-                            _drive_fits(name, part, args["question"], retried)
+                            _drive_fits(name, part, args["question"], retried, find)
                             if quiet
                             else drive_text.answers(f"{name} {part}", args["question"])
                         )
@@ -1125,6 +1165,20 @@ def _asked(source, args, state, now):
                 if doc is None and not opened:
                     return None
                 if doc is None and quiet:
+                    if not retried and not find and limit - time.monotonic() >= DRIVE_RETRY_ROOM:
+                        fewer = _drive_fewer(args["question"], query)
+                        if fewer:
+                            return _asked(
+                                "drive",
+                                {
+                                    **args,
+                                    "_drive_query_override": fewer,
+                                    "_drive_retry": True,
+                                    "_due": limit + DRIVE_SPARE,
+                                },
+                                state,
+                                now,
+                            )
                     return _drive_none(args, account, now, fetched)
                 if doc is None:
                     doc, said = {"fetched_at": fetched}, "The files that were found do not state this"
