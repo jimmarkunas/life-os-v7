@@ -87,7 +87,7 @@ def _step(row, now, outcome, kind):
         if outcome["kind"] == "OFFER":
             return RED, f"{'Offer' if sure else 'Possible offer'} email received {day} · review and respond", ""
         where = (
-            "confirm, then move the Notes page to Retired"
+            "Confirm Rejected in the Job Ledger"
             if row.get("parent_state") == "one" and row.get("parent")
             else "confirm (Applied stays as history)"
         )

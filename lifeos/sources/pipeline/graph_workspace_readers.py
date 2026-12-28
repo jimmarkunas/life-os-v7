@@ -31,11 +31,12 @@ OWN_WORD = meetings.OWN_WORDS[0]
 MAX_TASKS, MAX_PAGES, MAX_THREADS = 2000, 40, 1000
 _DAY = re.compile(r"^20\d\d-\d\d-\d\d")
 _ADDRESS = re.compile(r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}")
-_OWN = re.compile(r"(?<![A-Za-z0-9])bytalos(?![A-Za-z0-9])", re.I)
 # The name this module knows a secret by -> its name in the secrets manager. The run's own environment wins.
 SECRETS = {
     "notion": "lifeos/edge/NOTION_READONLY_TOKEN",
     "FOLLOWUP_TODOIST_PERSONAL_TOKEN": "lifeos/github-actions/TODOIST_READ_ACCESS",
+    "jira_email": "openclaw/jira/email",
+    "jira_token": "LIFEOS-OpenClaw-Jira",
     **{
         name: f"lifeos/edge/{name}"
         for name in (
@@ -69,8 +70,7 @@ class Rows:
     def keep(self, kind, ident, date, raw, **fields):
         """-> the record id, or None when the row is left out. A Personal row that names Bytalos is never Personal: it is
         left out and counted. TGP, email text and secrets are the exclusion step's alone: no second rule for them is kept here."""
-        found = list(exclude.texts([raw, fields]))
-        if self.ws == "Personal" and any(_OWN.search(t) for t in found):
+        if self.ws == "Personal" and exclude.names_bytalos([raw, fields]):
             return self.leave(kind, "WORKSPACE_UNCLEAR")
         reason = exclude.left_out([raw, fields])
         reason = reason or ("DOUBTFUL_LEFT_OUT" if any(_ADDRESS.search(t) for t in exclude.texts(fields)) else None)
@@ -80,6 +80,12 @@ class Rows:
         row = {"kind": kind, "ws": self.ws, "key": ident, "source": self.source}
         row["source_version"] = found.group(0) if found else self.today
         row.update({name: value for name, value in fields.items() if value})
+        title = gw.title_name(kind, row)
+        if kind in gw.TITLE_KINDS:
+            for field in ("title", "statement", "text"):
+                row.pop(field, None)
+        if title:
+            row["name"] = title
         self.records.setdefault(gw.record_id(row), row)
         return gw.record_id(row)
 
@@ -101,9 +107,9 @@ def _words(value):
         return [word for item in value for word in _words(item)]
     if not isinstance(value, dict):
         return []
-    found = [value[n] for n in ("plain_text", "name", "string") if isinstance(value.get(n), str)]
+    found = [exclude.address_words(value[n]) for n in ("plain_text", "name", "string") if isinstance(value.get(n), str)]
     linked = [value[n] for n in ("url", "href", "email") if isinstance(value.get(n), str)]
-    found += [" ".join(word for word in re.split(r"[^A-Za-z]+", text) if word) for text in linked]
+    found += [exclude.address_words(text) for text in linked]
     found += [str(name) for name, item in value.items() if isinstance(item, dict) and "type" in item]
     return found + [word for item in value.values() if isinstance(item, (dict, list)) for word in _words(item)]
 
@@ -255,13 +261,7 @@ def team_meetings(client, source_id, rows):
 # ------------------------------------------------------------------------------------------------------------ Google
 
 
-SPONSOR_WORKBOOK = (
-    "cbf3c9b9932d3eb2"  # the one the registry names as current; other files have the same words in their name
-)
-
-
-def file_mark(ident):
-    return hashlib.sha256(str(ident).encode()).hexdigest()[:16]  # a Drive id: capitals and dashes count
+SPONSOR_WORKBOOK, file_mark = google_read.SPONSOR_WORKBOOK, google_read.file_mark
 
 
 def workbook(google, rows, approved=SPONSOR_WORKBOOK):
@@ -330,7 +330,13 @@ class GoogleReader:
                 page_token=page_token,
                 include_attendees=include_attendees,
             )
-        raise _fail()  # the gateway gives this client people but no titles: unavailable, never "read and empty"
+        if account != "bytalos" or calendar_id != "primary":
+            raise _fail()  # the gateway gives this client people but no titles here: unavailable, never "read and empty"
+        arguments = {"account": account, "time_min": time_min, "time_max": time_max, "limit": limit}
+        data = self._gateway("calendar_events", {**arguments, **({"page_token": page_token} if page_token else {})})
+        if any("summary" not in event for event in data["results"]):
+            raise _fail()  # a gateway from before this reply has no titles
+        return data
 
 
 def _doubt(title, people):
@@ -413,10 +419,13 @@ def tasks(client, rows):
     return rows.done()
 
 
-def followups(connect, rows, now):
+def followups(connect, rows, now, named=None):
     """The open stored threads of one workspace, read as `followup_threads` reads them: a date and a reference. The store
     holds no person, and the outcome (a mail subject) is never selected. Only an account whose payload is fresh and says
-    PASS or DEGRADED is read; any other account makes the source unavailable."""
+    PASS or DEGRADED is read; any other account makes the source unavailable.
+
+    With the commitments switch on (`named` is a dict) a thread also says who owes whom and whether its date is a guess,
+    and `named` takes {record id: the person its words seem to name}, for `link_people`. The words are not kept."""
     workspace, moment = rows.ws.lower(), now.replace(tzinfo=timezone.utc)
     with connect() as connection:
         cursor = connection.cursor()
@@ -438,8 +447,9 @@ def followups(connect, rows, now):
             raise Unavailable("SOURCE_INCOMPLETE")
         threads = []
         if fresh:
+            more = "" if named is None else ", t.owner, t.outcome, t.checkpoint_basis, o.checkpoint_at"
             cursor.execute(
-                "SELECT t.thread_id, COALESCE(o.checkpoint_at, t.checkpoint_at), t.last_accepted "
+                f"SELECT t.thread_id, COALESCE(o.checkpoint_at, t.checkpoint_at), t.last_accepted{more} "
                 "FROM v7_followup_threads t LEFT JOIN v7_followup_overrides o ON o.thread_id=t.thread_id "
                 f"WHERE t.workspace=%s AND t.resolution='open' AND t.account IN ({','.join(['%s'] * len(fresh))}) "
                 f"ORDER BY t.thread_id LIMIT {MAX_THREADS + 1}",
@@ -448,18 +458,58 @@ def followups(connect, rows, now):
             threads = cursor.fetchall()
     if len(threads) > MAX_THREADS:
         raise Unavailable("SOURCE_INCOMPLETE")
-    for ident, checkpoint, accepted in threads:
+    for ident, checkpoint, accepted, *extra in threads:
         due = str(checkpoint or "")[:10]
-        rows.keep("Commitment", ident[:16], accepted, [], status="open", due=due)
+        if not extra:
+            rows.keep("Commitment", ident[:16], accepted, [], status="open", due=due)
+            continue
+        owner, outcome, basis, override = extra
+        said = followup_threads.date_basis(basis, override, due)
+        kept = rows.keep(
+            "Commitment",
+            ident[:16],
+            accepted,
+            [outcome],  # the exclusion step reads the words; none of them is kept
+            status="open",
+            due=due,
+            owed={"jim": "by_jim", "external": "to_jim"}.get(owner, gw.UNKNOWN),
+            due_basis="" if not due else "guess" if said == "guess" else "source",
+        )
+        person = followup_threads.person_in(outcome)
+        if kept and person:
+            named[kept] = person
     return rows.done()
+
+
+def link_people(records, named):
+    """-> OWES links, marked as a guess, from each commitment to the one person of its own workspace whose name (or first
+    name) its words give. No person, or more than one, gives no link. Nothing creates a person."""
+    links = []
+    for row in records:
+        person = named.get(gw.record_id(row), "").casefold() if row["kind"] == "Commitment" else ""
+        if not person or row.get("owed") not in ("by_jim", "to_jim"):
+            continue
+        people = [p for p in records if p["kind"] == "Person" and p["ws"] == row["ws"]]
+        found = [p for p in people if str(p.get("name", "")).casefold() == person] or [
+            p for p in people if str(p.get("name", "")).casefold().split()[:1] == [person]
+        ]
+        if len(found) != 1:
+            continue
+        other, mine = gw.record_id(found[0]), gw.record_id(row)
+        src, dst = (other, mine) if row["owed"] == "to_jim" else (mine, other)
+        link = {"type": "OWES", "src": src, "dst": dst, "ws": row["ws"], "basis": "inferred", "confidence": "low"}
+        link.update(source=row["source"], source_version=row["source_version"], seen_on=row["source_version"])
+        links.append({**link, "true_from": gw.UNKNOWN, "true_until": gw.UNKNOWN, "suppressed": False})
+    return links
 
 
 # ------------------------------------------------------------------------------------------------------------ the list
 
 
-def readers(environ, now, load_secrets):
+def readers(environ, now, load_secrets, named=None, jira_factory=None):
     """{(workspace, list item): read} with the logins of today. A login that is missing makes its sources unavailable."""
     now = now.replace(tzinfo=None)
+    named = named if followup_threads.switched_on(environ) else None
     today, held = now.date().isoformat(), {}
 
     def secrets():
@@ -504,15 +554,43 @@ def readers(environ, now, load_secrets):
     def base(source, approved, kind, field):
         return database(notion(), rows("Personal", source), approved, kind, field, ids())
 
+    def career_evidence():
+        from lifeos.sources.pipeline import graph_workspace_career as career
+
+        source_id = configured_id("CAREER_EVIDENCE_SOURCE", secrets())
+        if not source_id:
+            raise _fail()
+        raw = [
+            row
+            for page in notion_pages.query(
+                notion(), source_id, {"page_size": 100}, _fail, incomplete="SOURCE_INCOMPLETE", read="SOURCE_INCOMPLETE"
+            )
+            for row in page["results"]
+        ]
+        return career.records(raw, today)
+
+    def jira_projects():
+        from lifeos.sources.pipeline import graph_workspace_jira as projects
+
+        values = secrets()
+        if jira_factory is None:
+            raise Unavailable("SOURCE_INCOMPLETE")
+        jira = jira_factory(
+            (environ.get("JIRA_BASE_URL") or "").strip(), values.get("jira_email", ""), values.get("jira_token", "")
+        )
+        return projects.records(jira, today)
+
     return {
         ("Personal", "move pages"): page_reader("Personal", "notion:move-pages", MOVE_PAGES),
+        ("Personal", "career evidence"): career_evidence,
+        ("Personal", "Jira work and move tickets"): jira_projects,
         ("Personal", "skills and tools"): lambda: base("notion:skills-and-tools", SKILLS_AND_TOOLS, "Skill", "skill"),
         ("Personal", "target companies"): lambda: base("notion:target-companies", TARGET_COMPANIES, "Company", "co"),
         ("Personal", "target companies workbook"): lambda: workbook(
             google(), rows("Personal", "drive:target-companies")
         ),
         ("Personal", "tasks"): lambda: tasks(todo(), rows("Personal", "todoist:personal-tasks")),
-        ("Personal", "follow-ups"): lambda: followups(connect, rows("Personal", "followup:personal"), now),
+        ("Personal", "follow-ups"): lambda: followups(connect, rows("Personal", "followup:personal"), now, named),
         ("Bytalos", "business plan"): page_reader("Bytalos", "notion:business-plan", BUSINESS_PLAN),
         ("Bytalos", "buyer research"): research("notion:buyer-research", BUYER_RESEARCH),
         ("Bytalos", "market research"): research("notion:market-research", MARKET_RESEARCH),
@@ -521,5 +599,5 @@ def readers(environ, now, load_secrets):
             notion(), configured_id("DATA_SOURCE", secrets()), rows("Bytalos", "notion:team-meeting-notes")
         ),
         ("Bytalos", "tasks"): lambda: tasks(todo(), rows("Bytalos", "todoist:bytalos-tasks")),
-        ("Bytalos", "follow-ups"): lambda: followups(connect, rows("Bytalos", "followup:bytalos"), now),
+        ("Bytalos", "follow-ups"): lambda: followups(connect, rows("Bytalos", "followup:bytalos"), now, named),
     }

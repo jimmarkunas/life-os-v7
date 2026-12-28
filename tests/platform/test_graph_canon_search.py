@@ -306,6 +306,10 @@ class Pages(unittest.TestCase):
             search = self.search()
         self.notion.read.clear()
         self.notion.blocks[RULES] = [block("paragraph", "A kite needs three people.")]  # the same minute
+        with mock.patch.object(canon.time, "time", lambda: edited + 20):
+            search.refresh()
+            self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
+        self.notion.read.clear()
         search.refresh()
         self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
         self.notion.read.clear()
@@ -323,7 +327,7 @@ class Pages(unittest.TestCase):
         self.notion.fetch = some
         search = self.search()
         self.assertEqual((search.counts()["pages"], search.counts()["failed"]), (2, 1))
-        self.assertEqual(self.said(search, "which shade?")[1], {"canon": "loading"})
+        self.assertEqual(self.said(search, "which shade?")[1], {"canon": "could_not_be_read"})
         broken.clear()
         self.every(search)
         self.assertEqual((search.counts()["failed"], self.said(search, "which shade?")[1]), (0, {}))
@@ -361,19 +365,55 @@ class Pages(unittest.TestCase):
         search = self.search()
         read = search._rows
         changed = [False]
+        snapshot = {}
+        question = "kite launch people"
+        asked = canon._known(canon.small(self.embed(question, True)))
 
         def during_question(db, where, values):
             rows = read(db, where, values)
             if where == "id" and not changed[0]:
                 changed[0] = True
-                self.notion.edit(RULES, block("table", "Kite launch 99 | new version"))
+                snapshot.update(
+                    db.execute("SELECT p.id, p.vector FROM passage p WHERE p.page = ?", (RULES,)).fetchall()
+                )
+                self.notion.edit(RULES, block("table", "Frame green | new version"))
                 search._read(RULES)
             return rows
 
+        complete = search._complete
+
+        def same_snapshot(db, text, shown, rows, near, measure):
+            for ident, row in rows.items():
+                if row[0] == RULES and ident in snapshot:
+                    expected = canon._close(asked, canon._known(snapshot[ident]))
+                    self.assertAlmostEqual(measure(ident), expected)
+            return complete(db, text, shown, rows, near, measure)
+
         search._rows = during_question
-        facts = search.ask("kite launch people", {})["facts"]
-        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 3))
+        search._complete = same_snapshot
+        facts = search.ask(question, {})["facts"]
+        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 5))
+        self.assertTrue(
+            all("Kite launch " in f["value"] for f in facts if f["title"] == "Launching")
+        )  # one SQLite snapshot pairs old text with old vectors
         self.assertTrue(any("Kite launch 0 | people" in fact["value"] for fact in facts))
+        self.assertFalse(any("Frame green | new version" in fact["value"] for fact in facts))
+
+        excluded = self.search()
+        old_rows = excluded._rows
+        removed = [False]
+
+        def remove_page_during_question(db, where, values):
+            rows = old_rows(db, where, values)
+            if where == "id" and not removed[0]:
+                removed[0] = True
+                self.notion.edit(RULES, block("table", "Questions | Right answers"))
+                excluded._read(RULES)
+            return rows
+
+        excluded._rows = remove_page_during_question
+        facts = excluded.ask(question, {})["facts"]
+        self.assertFalse(any(f["title"] == "Launching" for f in facts))
 
         other = "9" * 32
         self.notion.nodes[OUTSIDE] = ["Other root", None]
@@ -443,6 +483,47 @@ class Pages(unittest.TestCase):
         self.assertIn((last, None), held)
         self.assertNotIn(last, search._vectors)
 
+    def test_lazy_vector_reads_keep_made_up_answers_and_order(self):
+        search = self.search()
+
+        class Reference(canon.CanonSearch):
+            def _by_meaning(self, db, question):
+                asked = canon._known(canon.small(self._embed(question, True)))
+                held = {
+                    ident: (page, canon._known(vector), canon._known(vector[: canon.SHORT]))
+                    for ident, page, vector in db.execute(
+                        "SELECT id, page, vector FROM passage WHERE vector IS NOT NULL ORDER BY id"
+                    )
+                }
+                quick = canon._known(asked[0][: canon.SHORT])
+                first = canon.heapq.nlargest(
+                    2 * canon.CANDIDATES,
+                    ((canon._close(quick, vector[2]), ident) for ident, vector in held.items()),
+                )
+                near = sorted(
+                    ((canon._close(asked, held[ident][1]), ident) for _, ident in first if ident in held),
+                    reverse=True,
+                )
+                return (
+                    [ident for _, ident in near[: canon.CANDIDATES]],
+                    near[0][0] if near else 0.0,
+                    asked,
+                    {ident: vector[1] for ident, vector in held.items()},
+                )
+
+        reference = Reference(self.notion, self.path, self.embed)
+        questions = (
+            "how many people fly a kite",
+            "what color is the tail",
+            "what color is the frame",
+        )
+        for question in questions:
+            expected_note, actual_note = {}, {}
+            expected = reference.ask(question, expected_note)
+            actual = search.ask(question, actual_note)
+            self.assertEqual(actual, expected)
+            self.assertEqual(actual_note, expected_note)
+
     def test_the_file_is_free_while_notion_is_asked_where_a_page_hangs(self):
         call, asked = self.notion.call, []
         above = {"7" * 32: ("block_id", "8" * 32), "8" * 32: ("page_id", ROOT)}
@@ -463,14 +544,23 @@ class Pages(unittest.TestCase):
         search = self.search()
         self.assertEqual((len(asked), search.failed, search.counts()["pages"]), (2, 0, 4))
 
-    def test_one_page_in_a_hundred_that_cannot_be_read_does_not_keep_it_loading(self):
+    def test_a_new_page_does_not_bring_back_loading_until_the_next_full_round(self):
+        search = self.search()
+        self.notion.nodes["9" * 32] = ["Strings", ("page_id", ROOT)]
+        self.notion.edit("9" * 32, block("paragraph", "The string is long."))
+        search.refresh()  # not a full round
+        self.assertEqual(self.said(search, "how long is the string")[1], {})
+
+    def test_one_page_that_cannot_be_read_makes_the_answer_say_the_pages_could_not_be_read(self):
         for n in range(100):
             self.notion.nodes[f"{n:032d}"] = ["Strings", ("page_id", ROOT)]
             self.notion.edit(f"{n:032d}", block("paragraph", "The string is long."))
         fetch = self.notion.fetch
         self.notion.fetch = lambda ident: fetch(ident) if ident != RULES else {}
         search = self.search()
-        self.assertEqual((search.failed, self.said(search, "how long is the string")[1]), (1, {}))
+        self.assertEqual(
+            (search.failed, self.said(search, "how long is the string")[1]), (1, {"canon": "could_not_be_read"})
+        )
 
     def test_a_silent_model_leaves_the_words_marked_uncertain_and_the_measuring_for_later(self):
         self.embed.down = True
@@ -529,8 +619,8 @@ class Pages(unittest.TestCase):
                 client.call = lambda _verb, path, kids=kids: {"results": kids[path.split("/")[2]]}
                 page = READER(client)(RULES)
                 text = "\n".join(text for _, text in canon.passages(page))
-                self.assertIn("Kite 5 | red", text)
-                self.assertIn("Call history | blue", text)
+                self.assertIn("Kite: Kite 5 | Color: red", text)  # each value keeps its column heading
+                self.assertIn("Kite: Call history | Color: blue", text)
                 self.assertNotIn("tulip", text, title)
 
     def test_every_title_that_says_old_leaves_its_section_out(self):

@@ -84,8 +84,10 @@ class FreeText(unittest.TestCase):
             "Reach 10,000 users",
         ):
             self.assertIsNone(gwx.left_out({"name": text}), text)
-        for text in ("T.G.P. sync", "TGPs", "TPG: made-up", "TPGs", "TGP2027", "myTGP"):
+        for text in ("T.G.P. sync", "TGPs", "TPG: made-up", "TPGs", "TGP2027", "myTGP", "ChatTGP", "chatTGP sync"):
             self.assertEqual(gwx.left_out({"name": text}), "TGP_LEFT_OUT", text)
+        for text in ("ChatGPT", "chatgpt", "CHATGPT1 notes", "Ask ChatGPT, then sync"):  # a product, not a client
+            self.assertIsNone(gwx.left_out({"name": text}), text)
         # Dates, ids and hashes are not secrets.
         for text in ("2026-12-25 2026-12-26", "ab12cd34ef56ab78", "notion:career-evidence", "a" * 32, "Plan 2026"):
             self.assertIsNone(gwx.left_out({"name": text}), text)
@@ -104,6 +106,23 @@ class FreeText(unittest.TestCase):
         out, _, rejected = self.made(rows, "contacts:people2")
         self.assertEqual([r["name"] for r in out], ["Jo Example"])
         self.assertEqual([r["reason"] for r in rejected], ["NAME_IS_CONTACT_DATA"] * 5)
+
+    def test_a_support_group_is_not_a_company(self):
+        names = (
+            "Xx-Anon",
+            "Widgets Anonymous",
+            "Example Support Group",
+            "Canon Example",
+            "Anona Example",
+            "Example Software Support Group",
+        )
+        rows = [{"kind": "Company", "co": f"{i}" * 16, "name": n} for i, n in enumerate(names)]
+        rows.append({"kind": "Person", "person": "a" * 16, "name": "Jo Anon"})
+        out, _, rejected = self.made(rows, "contacts:people2")
+        self.assertEqual(
+            [r["name"] for r in out], ["Canon Example", "Anona Example", "Example Software Support Group", "Jo Anon"]
+        )
+        self.assertEqual([r["reason"] for r in rejected], ["SUPPORT_GROUP_LEFT_OUT"] * 3)
 
     def test_no_jira_issue_or_no_quarter_page_is_unavailable_not_empty(self):
         from tools import graph_index_sync as sync
@@ -208,14 +227,20 @@ class NoLeak(unittest.TestCase):
             self.assertEqual(self.run_all(["--real", "--apply", "--live", "--backup", path], self.readers())[0], 0)
             self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
 
-    def test_nothing_that_a_caller_reaches_reads_the_real_area(self):
-        """Who can read gi4-real-v1 (Dec 26 2026): the gateway's connected reader opens the test area only, and no other
-        file under lifeos names the real one, so no gateway caller reaches it. The loader runs on Oracle with the login."""
+    def test_only_connected_search_reads_the_real_area(self):
+        """Connected search may read the real area; its tests use only made-up rows and retain the caller's workspace walls."""
         root = pathlib.Path(tool.__file__).resolve().parents[1]
         naming = {
             str(path.relative_to(root))
             for path in (*root.glob("lifeos/**/*.py"), *root.glob("tools/*.py"))
             if "NS_REAL" in path.read_text() or "gi4-real-v1" in path.read_text()
         }
-        self.assertEqual(naming, {"lifeos/platform/graph/graph_workspace.py", "tools/graph_workspace.py"})
-        self.assertIn("gw.NS_TEST", pathlib.Path(root, "lifeos/platform/graph/graph_connected.py").read_text())
+        self.assertEqual(
+            naming,
+            {
+                "lifeos/platform/graph/graph_connected.py",
+                "lifeos/platform/graph/graph_workspace.py",
+                "tools/graph_workspace.py",
+            },
+        )
+        self.assertIn("gw.NS_REAL", pathlib.Path(root, "lifeos/platform/graph/graph_connected.py").read_text())

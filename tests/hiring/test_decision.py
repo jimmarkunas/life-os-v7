@@ -596,7 +596,7 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual((len(got["rows"]), got["closed"], got["reasons"]), (1, 0, []))
         self.assertIsNone(got["rows"][0]["ledger_id"])
 
-    def test_the_legacy_retired_notes_closure_still_works_beside_the_new_one(self):
+    def test_a_retired_notes_page_does_not_close_without_a_ledger_decision(self):
         retired = {"id": "r1", "company": "Acme", "role": "Old", "rounds": 1, "retired": True}
         got = self.rows(
             [
@@ -606,8 +606,8 @@ class CompilerTests(unittest.TestCase):
             ],
             [retired],
         )
-        self.assertEqual([r["role"] for r in got["rows"]], ["Live"])
-        self.assertEqual(got["closed"], 2)
+        self.assertEqual([r["role"] for r in got["rows"]], ["Live", "Old"])
+        self.assertEqual(got["closed"], 1)
 
     def test_the_decision_and_the_row_id_are_read_from_the_ledger_page(self):
         source = Source()

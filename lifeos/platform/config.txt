@@ -15,7 +15,9 @@ BUZZ_SELFHOST_AGENT_OPENCLAW workflow_only:workflow Handed to the daily parity c
 BWS_ALERTS_NAMES workflow_only:workflow Names only, returned by the existing fixed-ID Bitwarden ALERTS reader for the Token Expiry list
 CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT agent the governed gateway may trigger (chatgpt_trigger); read from the credentials directory by the gateway only
 CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
+COMMITMENTS flag Commitments (step 43): `on` adds person, date basis and direction to followup_threads and to the graph loader's follow-ups; off (the default, also when unset) changes nothing
 CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
+DECISION_GUIDE flag Decision guide (step 44): `on` lets source_read answer `decision guide` with the Saturn canon page and its stamp; off (the default, also when unset) changes nothing
 LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)
 RELAY_URL input The private Buzz Production relay's one address (https or wss); the gateway, the relay's env and the Buzz tools read it, and refuse by name when it is unset (LIFE-1299)
 T0_PICK workflow_only:workflow Start time (epoch seconds) of the pick job, for the whole-run 60 s time gate of pr-tests.yml
@@ -104,7 +106,7 @@ HONCHO_MEMORY_TOKEN secret:honcho A workspace-scoped Honcho token the Oracle LIF
 NEO4J_AURA_FREE_URI secret:graph The Aura instance address of the graph index; read by the Oracle LIFE OS MCP (read-only client) and the graph loader; unset means the graph is not served
 NEO4J_AURA_FREE_USERNAME secret:graph The Aura login name; same readers as the address
 NEO4J_AURA_FREE_PASSWORD secret:graph The Aura password; placed encrypted with place-credentials, never in the repo
-GRAPH_SEARCH flag:graph Connected search in ask_sources on the gateway: off (the default, also when unset), graph or vectors; made-up records only until real data is approved
+GRAPH_SEARCH flag:graph Connected search in ask_sources on the gateway: off (default, including when unset), graph or vectors; reads only G2-approved Personal and Bytalos rows in gi4-real-v1 under caller grants; tests use made-up rows; TGP is excluded
 HONCHO_URL input The Honcho API the memory operations call (default loopback 8000; LIFE-868)
 INBOX_VIEW_CONFIRM flag:workflow Confirmation word (QA) the manual Action Inbox view QA proof needs; without it the stage is a dry run that touches no network
 INBOX_VIEW_MODE workflow_only:workflow Which manual run the inbox-view stage does (proof or recount); set by diag.yml from its stage input

@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from lifeos.platform.gate.authorization_gate import Grant  # noqa: E402
-from lifeos.platform.graph import graph_aura, graph_index as gi  # noqa: E402
+from lifeos.platform.graph import graph_aura, graph_connected as gc, graph_index as gi  # noqa: E402
 from lifeos.platform.graph import graph_workspace as gw, graph_workspace_read as gwr  # noqa: E402
 from lifeos.platform.graph import graph_workspace_sources as gws  # noqa: E402
 from lifeos.platform.graph.graph_sources import SourceError  # noqa: E402
@@ -50,7 +50,7 @@ class LoaderDriver(graph_aura.HttpDriver):
 
     def __init__(self, uri, user, password, **kw):
         super().__init__(uri, user, password, read_only=True, **kw)
-        self._allowed = gw.LOADER | {REMOVE, LEFT, gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS}
+        self._allowed = gw.LOADER | gc.SYNC | {REMOVE, LEFT, gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS}
 
 
 def remove(area):
@@ -66,6 +66,25 @@ def remove(area):
 
 def _refused(code):
     raise gi.Refused(code)
+
+
+def sync_vectors(area, ns, search, *, embed=None, today=None):
+    """Keep connected-search vectors in step with the just-loaded snapshot, when its existing switch is on."""
+    if gc.way(search) != "vectors":
+        return {"wanted": 0, "embedded": 0, "removed": 0}
+    nodes, _, foreign = area.read_area(ns)
+    if foreign:
+        _refused("NAMESPACE_OCCUPIED")
+    embed = embed or gc.Embedder(timeout=60)
+    today = today or datetime.now(timezone.utc).date()
+    return gc.sync(
+        area.run,
+        ns,
+        nodes,
+        gc.loader_vector_text,
+        embed,
+        today,
+    )
 
 
 def made_up_access(**tenants):
@@ -192,26 +211,10 @@ def personal_readers(environ, now):
 
     excluded, day = {}, now.date().isoformat()
 
-    def career():
-        source = sync.configured_id("CAREER_EVIDENCE_SOURCE", environ)
-        if not source:
-            raise sync.graph_sources.SourceError("SOURCE_INCOMPLETE")
-        token = sync.load_secrets({"notion_token": sync.SOURCE_NAMES["notion_token"]})["notion_token"]
-        notion = sync.Notion(
-            {"NOTION_READONLY_TOKEN": token}, token_name="NOTION_READONLY_TOKEN", allow_missing_source=True
-        )
-        try:
-            nodes, links = sync.graph_career_sources.live_career_records(
-                notion.query_data_source, source, day, excluded
-            )
-        except sync.NotionError:
-            raise sync.graph_sources.SourceError("SOURCE_INCOMPLETE") from None
-        return career_result(nodes, links, excluded)
-
     def goals():
         if not sync.configured_id("VISION_MASTER_PAGE_ID", environ):
             raise sync.graph_sources.SourceError("SOURCE_NOT_CONFIGURED")  # no quarter page: not empty, unavailable
-        nodes, links = sync.jfm_records_live(environ, excluded, now)
+        nodes, links = sync.jfm_records_live(environ, excluded, now, workspace_g2=True)
         if not any(n.get("kind") in ("Goal", "Task") for n in nodes):
             raise sync.graph_sources.SourceError(
                 "SOURCE_NO_ISSUES"
@@ -226,7 +229,6 @@ def personal_readers(environ, now):
         return nodes, links, people_states(report)
 
     return {
-        "career evidence": (career, "notion:career-evidence", "Personal"),
         "goals, quarter pages and Jira tickets": (goals, "jira:jfm", "Personal"),
         "people table": (people, "contacts:people2", "Personal"),
     }
@@ -250,8 +252,6 @@ def _registered():
 # which status of the present readers answers each list item that has no reader of its own in graph_workspace_readers
 PRESENT = {
     "goals and quarter pages": "goals, quarter pages and Jira tickets",
-    "Jira work and move tickets": "goals, quarter pages and Jira tickets",
-    "career evidence": "career evidence",
     "LinkedIn export": "people: LinkedIn",
     "calendar": "people: calendar",
     "contacts": "people: contacts",
@@ -272,7 +272,11 @@ def approved(records, status, own, links=()):
             state = own.get((ws, item))
             if state is None and ws == "Personal":
                 name = PRESENT.get(item, "")
-                state = status.get(name) or (status.get("people table") if name.startswith("people: ") else None)
+                state = (
+                    status.get(name)
+                    or status.get(item)
+                    or (status.get("people table") if name.startswith("people: ") else None)
+                )
             state = state or "unavailable:SOURCE_INCOMPLETE"
             if state in (READ, EMPTY):
                 state = READ if count or joined else EMPTY
@@ -421,10 +425,16 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     if now is None:
         now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
     environ = os.environ if environ is None else environ
+    named = {}  # commitments switch on: the person each commitment's words seem to name
     if more is None:
-        more = {} if readers else gwn.readers(environ, now, _load)  # made-up readers bring no live ones with them
+        from tools import graph_index_sync as sync
+
+        more = (
+            {} if readers else gwn.readers(environ, now, _load, named, jira_factory=sync.Jira)
+        )  # made-up readers bring no live ones
     readers = readers or personal_readers(environ, now)
     records, links, rejected, merged, status, own = real_rows(readers, now.date().isoformat(), more)
+    links += gwn.link_people(records, named)
     waiting = {ws: [name for name, labels in items.items() if not labels] for ws, items in gw.G2_LIST.items()}
     out(
         json.dumps(
@@ -457,7 +467,9 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     )
     if stop:
         _refused(stop)  # the load would hide records or links of a source it cannot read whole now
-    out(json.dumps({"mode": "live", "action": "load", **gw.apply(area, gw.NS_REAL, records, links)}))
+    loaded = gw.apply(area, gw.NS_REAL, records, links)
+    vectors = sync_vectors(area, gw.NS_REAL, environ.get("GRAPH_SEARCH", "off"))
+    out(json.dumps({"mode": "live", "action": "load", **loaded, "vectors": vectors}))
     return 0
 
 

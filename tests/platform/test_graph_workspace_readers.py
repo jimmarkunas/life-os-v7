@@ -11,6 +11,7 @@ import unittest
 
 from lifeos.platform.graph import graph_workspace_sources as gws
 from lifeos.sources.interview import granola_clients as meetings
+from lifeos.platform.graph import graph_workspace as gw
 from lifeos.sources.pipeline import graph_workspace_readers as gwn
 from tools import graph_workspace as tool
 
@@ -294,18 +295,49 @@ class Readers(unittest.TestCase):
         self.assertIn("LIFEOS_ACQ_DB_NAME", loaded)
         self.assertEqual(connected["LIFEOS_ACQ_DB_NAME"], "made-up-db")
 
-    def test_google_reader_searches_drive_through_the_gateway_and_never_reads_the_calendar_without_titles(self):
+    def test_google_reader_reads_through_the_gateway_and_never_takes_events_without_titles(self):
         calls = []
 
         def read(operation, arguments):
             calls.append((operation, arguments))
-            return {"ok": True, "data": {"results": []}}
+            found = [{"id": "made-up", "attendees": []}] if arguments.get("limit") == 1 else []
+            return {"ok": True, "data": {"results": found}}
 
         reader = gwn.GoogleReader(None, read)
         self.assertEqual(reader.drive_search("personal", "sponsor", limit=2)["results"], [])
-        with self.assertRaises(gwn.Unavailable):  # the gateway gives this client no meeting titles
-            reader.calendar_events("bytalos", "2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00")
+        window = ("2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00")
+        with self.assertRaises(gwn.Unavailable):  # the gateway gives this client no Personal meeting titles
+            reader.calendar_events("personal", *window)
         self.assertEqual(calls, [("drive_search", {"account": "personal", "query": "sponsor", "limit": 2})])
+        self.assertEqual(reader.calendar_events("bytalos", *window)["results"], [])
+        with self.assertRaises(gwn.Unavailable):  # an older gateway answers with people only
+            reader.calendar_events("bytalos", *window, limit=1)
+
+    def test_a_commitment_says_who_owes_whom_and_marks_every_guess_only_with_the_switch_on(self):
+        stamps = [("personal|made-up", "2026-12-26T17:00:00+00:00", "PASS")]
+        day, seen = "2027-01-02T00:00:00", "2026-12-20T00:00:00"
+        to_jim = ("a" * 64, day, seen, "external", "Sam: the signed form", "source", None)
+        by_jim = ("b" * 64, day, seen, "jim", "Send the deck to Alex", "suggested", None)
+        source, named = "followup:personal", {}
+        store = Store(stamps, [to_jim, by_jim])
+        found = gwn.followups(store.connect, rows("Personal", source), NOW, named)[0]
+        self.assertEqual([(r["owed"], r["due_basis"]) for r in found], [("to_jim", "source"), ("by_jim", "guess")])
+        self.assertNotIn("Sam", str(found))  # the words are read, not kept
+        person = {"kind": "Person", "source": "contacts", "source_version": "2026-12-01"}
+        people = [
+            {**person, "ws": "Personal", "key": "1" * 16, "name": "Sam Made-up"},
+            {**person, "ws": "Bytalos", "key": "2" * 16, "name": "Alex Made-up"},  # the other workspace
+        ]
+        links = gwn.link_people(found + people, named)
+        self.assertEqual(len(links), 1)  # Alex is only in Bytalos, so the Personal commitment gets no person
+        link = links[0]
+        self.assertEqual((link["src"], link["dst"]), (gw.record_id(people[0]), gw.record_id(found[0])))
+        self.assertEqual((link["basis"], link["confidence"]), ("inferred", "low"))
+        gw.validate_link(link, {gw.record_id(r) for r in found + people})
+        two = people + [{**person, "ws": "Personal", "key": "3" * 16, "name": "Sam Other"}]
+        self.assertEqual(gwn.link_people(found + two, named), [])  # two people called Sam: no pick
+        off = gwn.followups(Store(stamps, [to_jim[:3]]).connect, rows("Personal", source), NOW)[0][0]
+        self.assertNotIn("owed", off)
 
     def test_only_the_approved_workbook_counts_among_files_with_the_same_words(self):
         files = [

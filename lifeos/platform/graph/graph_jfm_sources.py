@@ -8,7 +8,7 @@ its bound, is SOURCE_INCOMPLETE, so nothing partial is loaded. Counts leave here
 
 import re
 
-from lifeos.platform.graph import graph_index as gi
+from lifeos.platform.graph import graph_index as gi, graph_workspace_exclude as workspace_exclude
 from lifeos.platform.graph.graph_life_key import id_key
 from lifeos.platform.graph.graph_sources import SourceError, search
 
@@ -49,15 +49,28 @@ def _node(kind, field, ident, name, status, **more):
     return node
 
 
-def jfm_records(jira, today, excluded, quarter_pages=None):
+def _workspace_reason(issue):
+    checked = workspace_exclude.jira_without_link_addresses(issue)
+    return (
+        "WORKSPACE_UNCLEAR" if workspace_exclude.names_bytalos(checked) else workspace_exclude.ticket_left_out(checked)
+    )
+
+
+def jfm_records(jira, today, excluded, quarter_pages=None, workspace_g2=False):
     """-> (nodes, edges). `jira.get(path, params)` is the read-only Jira client; `quarter_pages` is a list of (page id, title) under Vision Master, or None when that
     page is not configured. `excluded` receives counts only."""
-    epics = search(jira, f"project = {PROJECT} AND issuetype = Epic ORDER BY key ASC", EPIC_FIELDS)
+    epic_fields = EPIC_FIELDS + (",description" if workspace_g2 else "")
+    task_fields = TASK_FIELDS + (",description" if workspace_g2 else "")
+    epics = search(jira, f"project = {PROJECT} AND issuetype = Epic ORDER BY key ASC", epic_fields)
     nodes, edges, by_key, quarters = {}, {}, {}, {}
     for issue in epics:
         key, fields = issue.get("key"), issue.get("fields")
         if not (isinstance(key, str) and _KEY.match(key) and isinstance(fields, dict)):
             raise SourceError("SOURCE_SHAPE")
+        reason = _workspace_reason(issue) if workspace_g2 else None
+        if reason:
+            excluded["jfm_g2_" + reason.lower()] = excluded.get("jfm_g2_" + reason.lower(), 0) + 1
+            continue
         quarter = _quarter(fields)
         node = _node("Goal", "goal", key, _text(fields.get("summary"), gi.TEXT_LIMIT), _status(fields), quarter=quarter)
         by_key[key] = gi.node_id(node)
@@ -67,11 +80,15 @@ def jfm_records(jira, today, excluded, quarter_pages=None):
     keys = sorted(by_key)
     for start in range(0, len(keys), CHUNK):
         chunk = ", ".join(keys[start : start + CHUNK])
-        for issue in search(jira, f"parent in ({chunk}) ORDER BY key ASC", TASK_FIELDS):
+        for issue in search(jira, f"parent in ({chunk}) ORDER BY key ASC", task_fields):
             key, fields = issue.get("key"), issue.get("fields")
             parent = ((fields or {}).get("parent") or {}).get("key") if isinstance(fields, dict) else None
             if not (isinstance(key, str) and _KEY.match(key) and parent in by_key):
                 raise SourceError("SOURCE_SHAPE")
+            reason = _workspace_reason(issue) if workspace_g2 else None
+            if reason:
+                excluded["jfm_g2_" + reason.lower()] = excluded.get("jfm_g2_" + reason.lower(), 0) + 1
+                continue
             due = fields.get("duedate")
             node = _node(
                 "Task",

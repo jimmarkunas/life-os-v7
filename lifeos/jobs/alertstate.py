@@ -2,15 +2,16 @@
 
 # Prints: open alert keys (source names only); per source the new jobs in the last 24 hours against the 14-day
 # baseline; the jobs stuck_jobs counts, by status; link and Notion page presence; Fit admission and stop reason code;
-# and the page-body shape publish would send. With ALERTS_MESSAGE_REF (the SHA-256 of one Gmail message id) it returns
-# only that message's trace.
+# the page-body shape publish would send; and the cloud-scored jobs that show another score. With ALERTS_MESSAGE_REF
+# (the SHA-256 of one Gmail message id) it returns only that message's trace.
 import datetime as dt
 import os
 import re
 import unicodedata
 
-from lifeos.jobs import alerts, funnel, store
-from lifeos.platform import codes
+from lifeos.jobs import alerts, funnel, sponsors, store
+from lifeos.jobs.fit import stage
+from lifeos.platform import clock, codes
 from lifeos.platform.fixed_code import fixed
 
 IN_FLIGHT, TERMINAL = ("NEW", "RESOLVED", "READY"), ("PUBLISHED", "CLOSED", "DUPLICATE", "PURGED")
@@ -39,7 +40,7 @@ def stuck(cursor, now):
 
 
 def _units(text):
-    return len(text.encode("utf-16-le")) // 2
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
 def body_shape(blocks):
@@ -106,6 +107,36 @@ def publish_bodies(cursor):
             desc["summary"] = (full or "")[:6000]
         out.append(body_shape(publish.body_blocks("diag", desc)))
     return out
+
+
+CLOUD_AGES = ((7, "0-6"), (30, "7-29"), (60, "30-59"))
+CLOUD_DIFFERS = (
+    "SELECT j.status, f.admission, f.cloud_score, f.exclusion, f.scored_at, f.cloud_at, f.cloud_jd_fingerprint = d.fingerprint, j.id, j.title, j.company, d.full_text,"
+    " d.fingerprint, j.lane, j.location_text, j.salary_text, j.posted_date, j.first_seen, j.route_evidence, j.source FROM v7_job_fit f JOIN v7_jobs j ON j.id = f.job_id"
+    " LEFT JOIN v7_job_descriptions d ON d.job_id = j.id WHERE f.cloud_status='CANARY' AND f.cloud_score IS NOT NULL AND (f.score IS NULL OR f.score <> f.cloud_score)"
+)
+
+
+def cloud_scores(connection, now):
+    """Jobs marked as cloud-scored that show another score, as counts: by status, the group shown, the group the lane
+    rules give the cloud score on the day it was scored, whether the job text is unchanged, and the cloud answer's age.
+    """
+    out = {"differ": 0, "wrong_group": 0, "by": {}}
+    with fixed(Exception, store.StoreError, "ALERT_STATE_QUERY_FAILED"), connection.cursor() as cursor:
+        found = _select(cursor, CLOUD_DIFFERS, ())
+        register = sponsors.load(connection)
+        for status, shown, score, exclusion, scored_at, cloud_at, same_text, *row in found:
+            group, text = "unknown", "gone"
+            if row[3] is not None:
+                text = "same" if same_text else "changed"
+                group = stage.decide_row(row, score, exclusion, clock.date_ct(scored_at or now), register)[0].status
+            age = (now - cloud_at).days if cloud_at else None
+            days = "unknown" if age is None else next((name for top, name in CLOUD_AGES if age < top), "60+")
+            key = f"{status}|shown={shown or 'none'}|cloud={group}|text={text}|days={days}"
+            out["differ"] += 1
+            out["wrong_group"] += group not in ("unknown", shown)
+            out["by"][key] = out["by"].get(key, 0) + 1
+    return {**out, "by": dict(sorted(out["by"].items()))}
 
 
 def _select(cursor, sql, args):
@@ -200,6 +231,7 @@ def run(limit, live):
             }
             stuck_rows = stuck(cursor, now)
             bodies = publish_bodies(cursor)
+        cloud = cloud_scores(connection, now)
     return {
         "open_alerts": {
             key: {"severity": value["severity"], "last_notified": str(value["last_notified"])}
@@ -210,5 +242,6 @@ def run(limit, live):
         "sources_failing": counts["sources_failing"],
         "stuck": stuck_rows,
         "publish_bodies": bodies,
+        "cloud_scores": cloud,
         "sources": dict(sorted(sources.items())),
     }

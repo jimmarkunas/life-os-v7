@@ -8,14 +8,17 @@ not a plain LIFE-n or LOS8-n, a ticket that does not exist, or an unreadable sit
 the ticket lookup as their canonical source."""
 
 import base64
+import concurrent.futures
 from datetime import datetime, timezone
+import itertools
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import ct_stamp, drive_text
 from lifeos.platform.jira import ticket_check
 
 TICKET = re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$")
@@ -132,6 +135,176 @@ def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
     return search
 
 
+TEXT_PROJECTS = "LIFE, LOS8, JFM"  # the projects the question tool searches; JFM read-only (Jim, Dec 27 2026)
+TEXT_KEY = re.compile(r"^(?:LIFE|LOS8|JFM)-[0-9]{1,6}$")  # `jira_ticket` itself still reads TICKET keys only
+TEXT_FIELDS = "summary,status,updated,description,comment"
+LIGHT_FIELDS = "summary,status,updated"  # the first round: no bodies, so 25 candidates stay a few KB
+TEXT_DEADLINE = (
+    3.0  # seconds for everything Jira does for one question (both rounds), inside the 4.8 an answer is given
+)
+TEXT_FIRST = 2.0  # seconds round one may take: later, the search goes on with what has arrived
+TEXT_READ = 2_000_000  # bytes of one answer; a longer one is a failed read, never cut JSON (an answer takes about 20 times its size in memory)
+TEXT_HITS = 25  # candidates the text request brings, by title, status and day only (the title request brings `limit`)
+TEXT_FULL = 5  # the best candidates whose whole text is read, in one second request: only these can be shown
+TEXT_MAX = 200_000  # characters of one ticket's own words kept: all of it is checked for what must stay out
+
+
+def _plain(node, out):
+    """The words of an Atlassian document (description or comment body), in reading order."""
+    if isinstance(node, str):
+        out.append(node)
+    elif isinstance(node, dict):
+        if isinstance(node.get("text"), str):
+            out.append(node["text"])
+        for child in node.get("content") or []:
+            _plain(child, out)
+        if node.get("type") in ("paragraph", "heading", "listItem", "codeBlock", "tableRow"):
+            out.append("\n")
+    elif isinstance(node, list):
+        for child in node:
+            _plain(child, out)
+    return out
+
+
+LOW = frozenset(
+    "out left run day days week time set get got make made use used new old one two also each ticket tickets covers see "
+    "says find found often every gets".split()
+)
+CLAUSES, TERMS = 15, 6  # the word groups one search may ask for, and the 6 longest words they are made of
+RETRY_WORDS = 3  # words one ticket must hold in the second search, asked only when the first one found nothing
+RETRY_ROOM, RETRY_FULL = 1.5, 1.0  # seconds left to search again, and of those kept for the whole-text read
+
+
+def needed(count):
+    """How many of a question's words one ticket must hold: all of a short question, three in five of a longer one."""
+    return count if count <= 4 else min(count, max(2, -(-count * 3 // 5)))
+
+
+def _clauses(field, terms, need):
+    """One JQL clause per group of `need` words, each read by Jira as all of its words: `text ~ "a b c"`."""
+    groups = itertools.combinations(terms, need)
+    return " OR ".join(f'{field} ~ "{" ".join(g)}"' for g in itertools.islice(groups, CLAUSES))
+
+
+def text_searcher(base, email, token, opener=urllib.request.urlopen):
+    """-> search(words, limit): read-only text searches over the tickets of TEXT_PROJECTS, with the same login as `reader`.
+    Jira does not rank by fit, so it is asked for the tickets that hold as many of the words as an answer needs (not any
+    one of them), twice at the same time: once by title, once by title, description and comments. Title hits come first (`limit` of them; the text request brings TEXT_HITS, all for the caller to rank);
+    one that is late or fails never costs the other its rows. When both find nothing and time is left, one more search asks
+    for fewer of the words (never a time or filler, never one word alone), and its rows carry `retried`. Each row: key, summary, status, updated day, and `text`, the
+    ticket's own words (description, then comments newest first, each with its day). Never writes."""
+    auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
+
+    def get(jql, limit, fields, until):
+        left = until - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("deadline")
+        query = urllib.parse.urlencode({"jql": jql, "fields": fields, "maxResults": limit})
+        request = urllib.request.Request(
+            f"{base.rstrip('/')}/rest/api/3/search/jql?{query}",
+            headers={"Authorization": auth, "Accept": "application/json"},
+            method="GET",
+        )
+        chunks, size = [], 0
+        with opener(request, timeout=left) as reply:
+            while True:
+                chunk = reply.read1(65536)  # what has arrived, at most: the deadline is checked between pieces
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > TEXT_READ or time.monotonic() > until:  # too long, or late: stop reading now
+                    raise ValueError("answer too long or late")
+                chunks.append(chunk)
+        data = json.loads(b"".join(chunks))
+        rows = []
+        for item in (data.get("issues") if isinstance(data, dict) else None) or []:
+            key, fields = item.get("key"), item.get("fields") or {}
+            if not isinstance(key, str) or not TEXT_KEY.match(key):  # a key outside TEXT_PROJECTS is never shown
+                continue
+            parts = ["".join(_plain(fields.get("description"), []))]
+            comments = ((fields.get("comment") or {}).get("comments")) or []
+            for c in sorted(comments, key=lambda c: str(c.get("created")), reverse=True):
+                parts.append(f"[comment {str(c.get('created'))[:10]}] " + "".join(_plain(c.get("body"), [])))
+            rows.append(
+                {
+                    "key": key,
+                    "summary": str(fields.get("summary") or "")[:SUMMARY_MAX],
+                    "status": ((fields.get("status") or {}).get("name")) or "",
+                    "updated": str(fields.get("updated") or "")[:10],
+                    "text": "\n".join(p for p in parts if p.strip())[:TEXT_MAX],
+                }
+            )
+        return rows
+
+    def search(words, limit):
+        pool = [w for w in dict.fromkeys(re.sub(r"[^\w-]", "", str(w)) for w in words) if len(w) >= 3]
+        terms = ([w for w in pool if w not in LOW] or pool)[:TERMS]
+        if not terms:
+            return []
+        limit = min(max(limit, 1), 10)
+        fewer = [re.sub(r"[^\w-]", "", w) for w in drive_text.telling(str(w) for w in words) if ":" not in w]
+        fewer = sorted((w for w in fewer if len(w) >= 3), key=lambda w: w.isalpha() or w.isdigit())  # ids first
+        until = (
+            time.monotonic() + TEXT_DEADLINE
+        )  # one deadline for both rounds; a read still open after it stops itself
+        where = f"project in ({TEXT_PROJECTS}) AND ("
+        # short titles hold few words, so a title needs only as many as an answer does; long texts hold most common words,
+        # so a text needs all but one (every one of a short question), or any recent long ticket would fill the page
+        n = len(terms)
+        jobs = [
+            (where + _clauses("summary", terms, needed(n)) + ")", limit),
+            (where + _clauses("text", terms, n if n <= 4 else n - 1) + ")", TEXT_HITS),
+        ]
+        pool_ = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        try:
+            first = min(
+                until, time.monotonic() + TEXT_FIRST
+            )  # a slow first request ends there and never costs the other its rows
+            futures = [pool_.submit(get, jql, size, LIGHT_FIELDS, first) for jql, size in jobs]
+            done, _ = concurrent.futures.wait(futures, timeout=max(first - time.monotonic(), 0))
+            found = [f.result() if f in done and not f.exception() else None for f in futures]
+            if all(r is None for r in found):
+                raise TicketError("source_unavailable")
+            titled, body = (r or [] for r in found)
+            retried = False
+            # both answered and hold nothing: too many words were required. Any `size` of the most telling ones are asked
+            size = min(RETRY_WORDS, (n if n <= 4 else n - 1) - 1, len(fewer))
+            if found == [[], []] and size >= 2 and until - time.monotonic() >= RETRY_ROOM:
+                by = until - RETRY_FULL
+                jql = where + _clauses("text", fewer[: size + 1], size) + ")"
+                again = pool_.submit(get, jql, TEXT_HITS, LIGHT_FIELDS, by)
+                try:
+                    body, retried = again.result(timeout=max(by - time.monotonic(), 0)), True
+                except Exception:  # noqa: BLE001  the first search did answer: nothing was found
+                    return []
+            half, rows, seen = limit // 2 + 1, [], set()
+            for row in titled[:half] + body + titled[half:]:
+                if row["key"] not in seen:
+                    seen.add(row["key"])
+                    rows.append(row)
+            # the best few by how many words their title holds, then the newest: their whole text is read, in one request
+            rows.sort(key=lambda r: r["updated"], reverse=True)
+            best = sorted(rows, key=lambda r: sum(t.casefold() in r["summary"].casefold() for t in terms), reverse=True)
+            best = best[:TEXT_FULL]
+            if not best:
+                return []
+            full = pool_.submit(get, f"key in ({', '.join(r['key'] for r in best)})", len(best), TEXT_FIELDS, until)
+            try:
+                got = full.result(timeout=max(until - time.monotonic(), 0))
+            except Exception:  # noqa: BLE001  late, too long or failed: no ticket is shown without its whole text read
+                if retried:  # the first search did answer: nothing was found
+                    return []
+                raise TicketError("source_unavailable") from None
+            if retried:
+                got = [{**r, "retried": True} for r in got]
+            order = {r["key"]: n for n, r in enumerate(best)}
+            return sorted(got, key=lambda r: order.get(r["key"], 99))
+        finally:
+            pool_.shutdown(wait=False, cancel_futures=True)
+
+    return search
+
+
 def run(op, args, state):
     """-> the record with its provenance, or raises TicketError(reason)."""
     if op not in OPS:
@@ -190,5 +363,6 @@ def wire(environ, state):
     if base.startswith("https://") and email and token and "\n" not in base + email + token:
         state["read"] = reader(base, email, token)
         state["search"] = searcher(base, email, token)
+        state["search_text"] = text_searcher(base, email, token)
         state["search_active"] = searcher(base, email, token, jql=ACTIVE_JQL)
         state["check_get"] = ticket_check.getter(base, email, token)

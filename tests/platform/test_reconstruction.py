@@ -3,6 +3,7 @@
 import hashlib
 import json
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 
 from lifeos.platform.notion import reconstruction as R
@@ -218,6 +219,27 @@ class ThroughSourceRead(unittest.TestCase):
         self.assertEqual((part["content"], part["truncated"], part["next_offset"]), ("part ", True, 5))
         raw = S.read_source({"source": "notion", "page_id": MASTER}, fetchers, NOW)
         self.assertEqual((raw["content"], "view" in raw), (master[: S.MAX_TEXT], False))
+
+    def test_every_reader_of_the_decision_guide_gets_the_same_whole_text_and_stamp(self):
+        fetchers, original, _ = self.fetchers()
+        env = {"DECISION_GUIDE": "on", "LIFEOS_NOTION_SATURN_OS_DOCTRINE": MASTER}
+        fetchers["resolve"] = lambda name: S._resolve(name, env)
+        ask = {"source": "notion", "page_id": "decision guide"}
+        one, other = (S.read_source({**ask, "page_id": n}, fetchers, NOW) for n in ("decision guide", "notion:Saturn"))
+        self.assertEqual((one["content"], one["view"], one["complete"]), (original, "logical", True))
+        self.assertEqual((one["content"], one["guide"]), (other["content"], other["guide"]))
+        self.assertIn(sha(original)[:12], one["guide"]["stamp"])
+        self.assertIn("unknown", one["guide"]["use"])
+        env.pop("LIFEOS_NOTION_SATURN_OS_DOCTRINE")  # the guide is missing: unknown, never another page
+        self.assertEqual(reason(S.read_source, ask, fetchers, NOW), "unknown_source")
+        env.update(
+            DECISION_GUIDE="off", LIFEOS_NOTION_SATURN_OS_DOCTRINE=MASTER
+        )  # off: the name is looked up as before
+        with mock.patch(
+            "lifeos.platform.canon_pages.resolve_page", side_effect=ValueError("route_page_missing")
+        ) as old:
+            self.assertEqual(reason(S.read_source, ask, fetchers, NOW), "unknown_source")
+        old.assert_called_once_with("decision guide", env)
 
     def test_bad_views_and_non_notion_sources_and_a_master_without_a_manifest(self):
         fetchers, _, _ = self.fetchers()

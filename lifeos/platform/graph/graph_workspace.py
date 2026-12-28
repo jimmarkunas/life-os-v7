@@ -27,18 +27,29 @@ KINDS = {
     **{k: WORKSPACES for k in ("Project", "Decision", "Task", "Page")},
     **{k: BUILD for k in ("Agent", "Tool", "Host", "Repository")},
 }
-NAMED = frozenset(gi.OPTIONAL)  # the nine kinds that keep a short name (Jim, Dec 25 2026); no other kind stores a word
+NAMED = frozenset(gi.OPTIONAL)  # kinds whose optional names are validated by graph_index
 _DAY = gi._PATTERN["due"]
+_TITLE = "title"
+TITLE_KINDS = frozenset(("Experience", "Evidence", "Outcome", "Asset", "Project", "Decision"))
 # the fields of the other kinds: name -> the values it takes. A field ending in `!` is required.
 _FIELDS = {
     "Concept": {
         "type!": ("idea", "theme", "problem", "solution", "risk", "assumption", "requirement"),
     },
-    "Commitment": {"status!": ("open", "closed", UNKNOWN), "due": _DAY},
+    **{kind: {"name": _TITLE} for kind in ("Experience", "Evidence", "Outcome", "Asset")},
+    "Project": {"name": _TITLE, "status": re.compile(r"^.{1,40}$"), "due": _DAY},
+    "Commitment": {
+        "status!": ("open", "closed", UNKNOWN),
+        "due": _DAY,
+        "owed": ("by_jim", "to_jim", UNKNOWN),  # who owes whom
+        "due_basis": ("source", "guess"),  # a date nobody wrote down is a guess
+    },
     "Decision": {"decided": _DAY},
 }
 _KEY = {"Agent": gi._PATTERN["slug"], "Tool": gi._PATTERN["slug"], "Host": gi._PATTERN["slug"]}
 _KEY["Repository"] = gi._PATTERN["repo"]
+_KEY["Project"] = gi._PATTERN["slug"]
+_KEY["Decision"] = re.compile(r"^(?:DEC-[A-Za-z0-9][A-Za-z0-9._-]{0,60}|[0-9a-f]{16})$")
 _HASH = re.compile(r"^[0-9a-f]{16}$")
 _SOURCE = re.compile(
     r"^(fixture|repo|jira|notion|calendar|granola|contacts|gmail|drive|memory|todoist|followup)"
@@ -172,6 +183,18 @@ def kind_of(rid):
     return rid.split("/", 1)[1].split(":", 1)[0]
 
 
+def title_name(kind, row):
+    """A title-only projection. Call after exclusions have checked the complete raw row."""
+    if kind not in TITLE_KINDS:
+        return None
+    value = row.get("name") or row.get("title")
+    if kind == "Decision" and not value:
+        value = row.get("statement") or row.get("text")
+        if isinstance(value, str):
+            value = re.split(r"(?<=[.!?])\s+", value.strip(), maxsplit=1)[0]
+    return value[: gi.TEXT_LIMIT] if isinstance(value, str) and value else None
+
+
 def _refuse(code, name=""):
     raise gi.Refused(f"{code}:{name}" if name else code)
 
@@ -198,8 +221,13 @@ def validate_node(node):
     _text(node.get("key"), _KEY.get(kind, _HASH), "key")
     extra = {k: v for k, v in node.items() if k not in _COMMON}
     if kind in NAMED:  # the same fields and checks as in the served graph
-        gi.validate_node({"kind": kind, gi.KINDS[kind][0][0]: node["key"], **extra})
-        return node
+        identity = node["key"]
+        if kind == "Decision" and _HASH.fullmatch(identity):
+            identity = "DEC-" + identity
+        gi.validate_node(
+            {"kind": kind, gi.KINDS[kind][0][0]: identity, **{k: v for k, v in extra.items() if k in gi.OPTIONAL[kind]}}
+        )
+        extra = {k: v for k, v in extra.items() if k not in gi.OPTIONAL[kind]}
     fields = _FIELDS.get(kind, {})
     known = {f.rstrip("!"): allowed for f, allowed in fields.items()}
     for name in extra:
@@ -211,6 +239,10 @@ def validate_node(node):
                 _refuse("PROPERTY_MISSING", name)
         elif isinstance(allowed, tuple):
             if extra[name] not in allowed:
+                _refuse("VALUE_NOT_ALLOWED", name)
+        elif allowed == _TITLE:
+            value = extra[name]
+            if not isinstance(value, str) or not value.strip() or len(value) > gi.TEXT_LIMIT or not value.isprintable():
                 _refuse("VALUE_NOT_ALLOWED", name)
         else:
             _text(extra[name], allowed, name)
@@ -393,7 +425,7 @@ def fixture():
     nodes, links = [], []
 
     def node(ws, kind, word, **fields):
-        fields = {"name": f"Made-up {word} {ws}", **fields} if kind in NAMED else fields
+        fields = {"name": f"Made-up {word} {ws}", **fields} if kind in NAMED | TITLE_KINDS else fields
         row = {"kind": kind, "ws": ws, "key": key(kind.lower(), f"made up {word}"), **fields}
         nodes.append({**row, "source": f"fixture:{ws.lower()}-{word}", "source_version": "1"})
         return record_id(row)
@@ -407,6 +439,7 @@ def fixture():
     for ws in LIFE:
         person, company = node(ws, "Person", "person"), node(ws, "Company", "company")
         project, page = node(ws, "Project", f"project {ws}".replace(" ", "-")), node(ws, "Page", "page")
+        node(ws, "Decision", f"decision-{ws.lower()}")
         promise = node(ws, "Commitment", "promise", status="open", due="2027-01-04")
         meeting, idea = node(ws, "Meeting", "meeting"), node(ws, "Concept", "idea", type="idea")
         link("WORKS_AT", person, company, true_from="2026-01-01")

@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from lifeos.platform.followup_threads import describe_thread
+from lifeos.platform.followup_threads import describe_thread, person_in, switched_on
 
 
 class FollowupThreadsTests(unittest.TestCase):
@@ -33,6 +33,64 @@ class FollowupThreadsTests(unittest.TestCase):
                 "freshness_ct": "12/15 · 7:02 PM CT",
             },
         )
+
+    def test_a_commitment_names_its_person_as_a_guess_and_says_how_sure_the_date_is(self):
+        thread = {
+            "thread_id": "c" * 64,
+            "klass": "waiting",
+            "owner": "external",
+            "state": "waiting",
+            "effective_checkpoint": "2027-01-04T18:00:00Z",
+            "source_refs": ["https://example.com/source"],
+            "outcome": "Sam: the signed form",
+            "checkpoint_basis": "source",
+            "overridden": False,
+        }
+        when = datetime(2026, 12, 16, 1, 2, tzinfo=timezone.utc)
+        read = describe_thread(thread, when)
+        self.assertEqual(
+            [read[k] for k in ("direction", "person", "person_basis", "date_basis")],
+            ["owed_to_jim", "Sam", "guess", "source"],
+        )
+        self.assertNotIn("signed form", str(read))  # the words stay in their source
+        words = [
+            "the deck to Alex",
+            "with Robin about the plan",
+            "Sam the signed form",
+            "Review the budget",
+            "approval",
+        ]
+        self.assertEqual([person_in(w) for w in words], ["Alex", "Robin", "Sam", None, None])
+        unknown = describe_thread({**thread, "outcome": "approval", "effective_checkpoint": ""}, when)
+        self.assertEqual(
+            (unknown["person"], unknown["person_basis"], unknown["date_basis"]), (None, "unknown", "unknown")
+        )
+        self.assertFalse(switched_on({}))
+
+    def test_a_mail_prefix_or_words_the_graph_leaves_out_name_nobody(self):
+        self.assertEqual([person_in(w) for w in ("Re: the budget", "Fwd: plan", "Fw: plan", "Subject: x")], [None] * 4)
+        thread = {
+            "thread_id": "d" * 64,
+            "klass": "waiting",
+            "owner": "external",
+            "state": "waiting",
+            "source_refs": ["https://example.com/source"],
+            "outcome": "Sam: TGP invoice",
+        }
+        read = describe_thread(thread, datetime(2026, 12, 16, tzinfo=timezone.utc))
+        self.assertEqual((read["person"], read["person_basis"]), (None, "unknown"))
+
+    def test_a_personal_thread_that_names_bytalos_names_nobody(self):
+        thread = {
+            "thread_id": "e" * 64,
+            "klass": "waiting",
+            "owner": "external",
+            "state": "waiting",
+            "source_refs": ["https://example.com/source"],
+            "outcome": "Sam: the Bytalos deck",
+        }
+        read = describe_thread(thread, datetime(2026, 12, 16, tzinfo=timezone.utc))
+        self.assertEqual((read["person"], read["person_basis"]), (None, "unknown"))
 
     def test_ambiguous_owner_requires_review(self):
         result = describe_thread(
