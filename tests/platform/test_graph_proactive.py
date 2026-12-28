@@ -214,6 +214,55 @@ class Proactive(unittest.TestCase):
         self.assertTrue(all(s["evidence"] and all(e["source"] and e["seen"] for e in s["evidence"]) for s in shown))
         self.assertEqual(text.count("Sources:"), 3)
 
+    def test_due_date_breaks_ties_and_stale_overdue_signals_do_not_beat_soon_work(self):
+        def candidate(key_, offset, score):
+            return {
+                "key": key_,
+                "kind": "risk",
+                "title": key_,
+                "why_now": "made-up evidence",
+                "evidence": [{"source": "fixture:jira", "seen": d(0)}],
+                "due": d(offset),
+                "effort": "low",
+                "workspaces": ["Personal"],
+                "confirmed": True,
+                "next": "Review the made-up row",
+                "score": score,
+            }
+
+        rows = [
+            candidate("nearer", 2, 7),
+            candidate("farther", 5, 7),
+            candidate("recent-overdue", -2, 7),
+            candidate("stale-overdue", -60, 7),
+        ]
+        shown, _, _ = gp.brief(rows, {}, TODAY)
+        self.assertEqual([row["key"] for row in shown], ["nearer", "farther", "recent-overdue"])
+
+        soon = gp._signal(
+            "risk",
+            ["soon"],
+            "soon",
+            "due",
+            [{"source": "fixture:jira", "seen": d(0)}],
+            "low",
+            {"Personal"},
+            TODAY,
+            due=TODAY + timedelta(days=2),
+        )
+        stale = gp._signal(
+            "risk",
+            ["stale"],
+            "stale",
+            "overdue",
+            [{"source": "fixture:jira", "seen": d(0)}],
+            "low",
+            {"Personal"},
+            TODAY,
+            due=TODAY - timedelta(days=60),
+        )
+        self.assertGreater(soon["score"], stale["score"])
+
     def test_dismissed_signals_stay_out_even_after_a_reload_that_only_moves_the_source_day(self):
         cands = list(found().values())
         shown, memory, _ = gp.brief(cands, {}, TODAY)

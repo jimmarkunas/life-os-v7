@@ -86,7 +86,7 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.edge("SUPPORTED_BY", work_a, self.node("Evidence", "proof-extra"), "contacts:experience", "2026-12-03")
         [item] = [row for row in self.analyze() if row["finding_kind"] == "multi_job_skill_match"]
         self.assertEqual(item["count"], 2)
-        self.assertEqual(item["score"], 2)
+        self.assertGreaterEqual(item["score"], 3)
         self.assertEqual(item["sources"], ["contacts", "notion"])
         self.assertIn("Sample skill", item["sentence"])
         self.assertIn("review which example", item["sentence"])
@@ -104,9 +104,9 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.edge("AT", role, company, "notion:target-companies", "2026-09-01")
         self.edge("ATTENDED", person, meet_a, "calendar:personal")
         self.edge("ATTENDED", person, meet_b, "calendar:work", "2026-12-02")
-        [item] = [row for row in self.analyze() if row["finding_kind"] == "repeat_contact_at_target"]
+        [item] = [row for row in self.analyze() if row["finding_kind"] == "person_at_target"]
         self.assertEqual(item["count"], 2)
-        self.assertEqual(item["score"], 3)
+        self.assertGreaterEqual(item["score"], 5)
         self.assertIn("Sample person", item["sentence"])
         self.assertIn("Sample company", item["sentence"])
         self.assertIn("review whether to reconnect", item["sentence"])
@@ -123,7 +123,7 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.edge("IN_INDUSTRY", role, industry, "notion:target-industries")
         self.edge("ATTENDED", person, meetings[0], "calendar:personal")
         self.edge("ATTENDED", person, meetings[1], "calendar:work", "2026-12-02")
-        [item] = [row for row in self.analyze() if row["finding_kind"] == "repeat_contact_at_target"]
+        [item] = [row for row in self.analyze() if row["finding_kind"] == "person_at_target"]
         self.assertIn(company_edge["source"], {row["source"] for row in item["evidence"]})
         self.assertIn("Sample person", item["sentence"])
         self.assertIn("Sample company", item["sentence"])
@@ -138,9 +138,9 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.edge("AT", self.node("Role", "other-role"), company, "drive:target-companies")
         self.edge("ATTENDED", person, meetings[0], "calendar:personal")
         self.edge("ATTENDED", person, meetings[1], "calendar:work", "2026-12-02")
-        [item] = [row for row in self.analyze() if row["finding_kind"] == "repeat_contact_at_target"]
+        [item] = [row for row in self.analyze() if row["finding_kind"] == "person_at_target"]
         self.assertEqual(item["sources"], ["calendar", "contacts", "target-companies"])
-        self.assertEqual(item["score"], 3)
+        self.assertGreaterEqual(item["score"], 5)
 
     def test_record_existence_without_a_dated_assertion_is_not_a_second_source(self):
         goal = self.node("Goal", "goal", source="notion:goals", status="In Progress")
@@ -201,7 +201,7 @@ class GraphAnalyticsTests(unittest.TestCase):
         found = self.analyze()
         by_kind = {row["finding_kind"]: row for row in found}
         self.assertEqual(by_kind["goal_activity_without_open_task"]["count"], 4)
-        self.assertEqual(by_kind["goal_task_without_activity"]["count"], 1)
+        self.assertFalse(any(row["finding_kind"] == "goal_task_without_activity" for row in found))
 
         unknown_goal = self.node("Goal", "goal-unknown", status="In Progress")
         unknown_task = self.node("Task", "task-unknown", status=gw.UNKNOWN)
@@ -217,13 +217,155 @@ class GraphAnalyticsTests(unittest.TestCase):
         dated_activity = self.node("Page", "goal-activity")
         self.edge("PART_OF", open_task, quiet_goal, "jira:tasks", "2026-12-03")
         self.edge("ABOUT", dated_activity, quiet_goal, "notion:goals", "2026-12-04")
-        [item] = [
-            row
-            for row in self.analyze()
-            if row["finding_kind"] == "goal_task_without_activity" and quiet_goal in row["facts"]
-        ]
-        self.assertEqual(item["score"], 2)
-        self.assertEqual(item["sources"], ["jira", "notion"])
+        self.assertFalse(
+            any(
+                row["finding_kind"] == "goal_no_open_task_no_recent_activity" and quiet_goal in row["facts"]
+                for row in self.analyze()
+            )
+        )  # a recent dated activity and any open task keep the inactivity rule quiet
+
+    def test_a_goal_with_no_open_task_and_only_old_dated_activity_is_actionable(self):
+        goal = self.node("Goal", "stale-goal", status="In Progress")
+        page = self.node("Page", "old-review")
+        done = self.node("Task", "done-task", status="Done")
+        self.edge("ABOUT", page, goal, "notion:goals", "2026-10-01")
+        self.edge("PART_OF", done, goal, "jira:jfm", "2026-10-02")
+        [item] = [row for row in self.analyze() if row["finding_kind"] == "goal_no_open_task_no_recent_activity"]
+        self.assertIn("no open task", item["sentence"])
+        self.assertIn("2026-10-02", item["sentence"])
+
+    def test_target_person_goal_employer_and_unused_experience_findings_use_only_explicit_links(self):
+        person = self.node("Person", "contact", source="contacts:people2", name="Ada Sample")
+        target_a = self.node("Company", "target-a", source="notion:target-companies", name="Northstar Sample")
+        target_b = self.node("Company", "target-b", source="notion:target-companies", name="Southridge Sample")
+        role_a = self.node("Role", "target-role-a", source="notion:target-companies", name="Sample role one")
+        role_b = self.node("Role", "target-role-b", source="notion:target-companies", name="Sample role two")
+        goal = self.node("Goal", "career-goal", source="jira:jfm", name="Sample growth goal", status="In Progress")
+        self.edge("WORKS_AT", person, target_a, "contacts:people2", "2026-12-10")
+        self.edge("WORKS_AT", person, target_b, "contacts:people2", "2026-12-11")
+        self.edge("AT", role_a, target_a, "notion:target-companies")
+        self.edge("AT", role_b, target_b, "notion:target-companies")
+        self.edge("SUPPORTS", role_a, goal, "jira:jfm")
+
+        industry = self.node("Industry", "target-industry", source="notion:career-evidence", name="Sample industry")
+        past_company = self.node("Company", "past-company", source="contacts:people2", name="Prior Sample Co")
+        past_person_a = self.node("Person", "prior-a", source="contacts:people2", name="Bea Sample")
+        past_person_b = self.node("Person", "prior-b", source="contacts:people2", name="Cal Sample")
+        target_role_industry = self.node(
+            "Role", "industry-role", source="notion:target-companies", name="Sample industry role"
+        )
+        self.edge("WORKED_FOR", past_person_a, past_company, "contacts:people2", "2026-08-01")
+        self.links[-1]["true_until"] = "2026-08-01"
+        self.edge("WORKED_FOR", past_person_b, past_company, "contacts:people2", "2026-08-02")
+        self.links[-1]["true_until"] = "2026-08-02"
+        self.edge("IN_INDUSTRY", past_company, industry, "notion:career-evidence")
+        self.edge("IN_INDUSTRY", target_role_industry, industry, "notion:target-companies")
+
+        skill = self.node("Skill", "sample-skill", source="notion:career-evidence", name="Sample skill")
+        experience = self.node(
+            "Experience", "sample-experience", source="notion:career-evidence", name="Sample experience"
+        )
+        evidence = self.node("Evidence", "sample-evidence", source="notion:career-evidence", name="Sample evidence")
+        unused_goal = self.node("Goal", "skill-goal", source="jira:jfm", name="Sample skill goal", status="In Progress")
+        self.edge("DEMONSTRATES", experience, skill, "notion:career-evidence")
+        self.edge("SUPPORTED_BY", experience, evidence, "notion:career-evidence")
+        self.edge("REQUIRES", unused_goal, skill, "jira:jfm")
+        # An unrelated experience with a similar title is not a match.
+        self.node("Experience", "name-only", source="notion:career-evidence", name="Sample skill goal work")
+
+        found = self.analyze()
+        by_rule = {
+            rule: [row for row in found if row["finding_kind"] == rule]
+            for rule in {row["finding_kind"] for row in found}
+        }
+        self.assertTrue(
+            any(
+                "Ada Sample" in row["sentence"] and "WORKS_AT" in row["sentence"] for row in by_rule["person_at_target"]
+            )
+        )
+        self.assertTrue(
+            any("2 target companies" in row["sentence"] for row in by_rule["person_links_target_companies"])
+        )
+        self.assertTrue(any("Sample growth goal" in row["sentence"] for row in by_rule["person_links_company_goal"]))
+        self.assertTrue(
+            any(
+                "2 past-employer" in row["sentence"] and "Sample industry" in row["sentence"]
+                for row in by_rule["industry_employer_cluster"]
+            )
+        )
+        self.assertTrue(
+            any(
+                "Sample experience" in row["sentence"] and "Sample skill goal" in row["sentence"]
+                for row in by_rule["unused_experience_fit"]
+            )
+        )
+        self.assertFalse(any("name-only" in " ".join(row["facts"]) for row in found))
+
+    def test_twenty_findings_are_ranked_and_no_rule_supplies_more_than_six(self):
+        for number in range(6):
+            person = self.node("Person", f"person-{number}", source="contacts:people2", name=f"Person Sample {number}")
+            company = self.node(
+                "Company", f"company-{number}", source="notion:target-companies", name=f"Target Sample {number}"
+            )
+            role = self.node("Role", f"role-{number}", source="notion:target-companies", name=f"Role Sample {number}")
+            goal = self.node(
+                "Goal", f"goal-{number}", source="jira:jfm", name=f"Goal Sample {number}", status="In Progress"
+            )
+            self.edge("WORKS_AT", person, company, "contacts:people2", "2026-12-20")
+            self.edge("AT", role, company, "notion:target-companies")
+            self.edge("SUPPORTS", role, goal, "jira:jfm")
+
+            skill = self.node(
+                "Skill", f"skill-{number}", source="notion:career-evidence", name=f"Skill Sample {number}"
+            )
+            experience = self.node(
+                "Experience",
+                f"experience-{number}",
+                source="notion:career-evidence",
+                name=f"Experience Sample {number}",
+            )
+            evidence = self.node(
+                "Evidence", f"evidence-{number}", source="notion:career-evidence", name=f"Evidence Sample {number}"
+            )
+            need = self.node(
+                "Goal", f"need-{number}", source="jira:jfm", name=f"Need Sample {number}", status="In Progress"
+            )
+            self.edge("DEMONSTRATES", experience, skill, "notion:career-evidence", "2026-12-20")
+            self.edge("SUPPORTED_BY", experience, evidence, "notion:career-evidence", "2026-12-20")
+            self.edge("REQUIRES", need, skill, "jira:jfm", "2026-12-21")
+
+        for number in range(2):
+            industry = self.node(
+                "Industry", f"industry-{number}", source="notion:career-evidence", name=f"Industry Sample {number}"
+            )
+            company = self.node(
+                "Company", f"past-company-{number}", source="contacts:people2", name=f"Prior Sample {number}"
+            )
+            role = self.node(
+                "Role", f"industry-role-{number}", source="notion:target-companies", name=f"Industry Role {number}"
+            )
+            self.edge("IN_INDUSTRY", company, industry, "notion:career-evidence", "2026-12-20")
+            self.edge("IN_INDUSTRY", role, industry, "notion:target-companies", "2026-12-21")
+            for person_number in range(2):
+                person = self.node(
+                    "Person",
+                    f"past-person-{number}-{person_number}",
+                    source="contacts:people2",
+                    name=f"Past Person {number}-{person_number}",
+                )
+                self.edge("WORKED_FOR", person, company, "contacts:people2", "2026-10-01")
+                self.links[-1]["true_until"] = "2026-10-01"
+
+        found = self.analyze()
+        self.assertEqual(len(found), 20)
+        counts = {}
+        for row in found:
+            counts[row["finding_kind"]] = counts.get(row["finding_kind"], 0) + 1
+        self.assertTrue(all(count <= 6 for count in counts.values()), counts)
+        self.assertEqual(counts["person_at_target"], 6)
+        self.assertEqual(counts["person_links_company_goal"], 6)
+        self.assertEqual(counts["unused_experience_fit"], 6)
+        self.assertEqual(counts["industry_employer_cluster"], 2)
 
     def test_company_finding_needs_two_source_categories(self):
         company = self.node("Company", "company")

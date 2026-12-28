@@ -82,7 +82,15 @@ def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed
         "confirmed": confirmed,
         "next": next_step,
         "score": WEIGHT[kind]
-        + (3 if due and (due - today).days <= 7 else 1 if due and (due - today).days <= 30 else 0)
+        + (
+            3
+            if due and 0 <= (due - today).days <= 7
+            else 1
+            if due and 0 <= (due - today).days <= 30
+            else 1
+            if due and -7 <= (due - today).days < 0
+            else 0
+        )
         + (1 if confirmed else 0)
         - EFFORT[effort],
     }
@@ -340,7 +348,7 @@ def brief(candidates, memory, today, degraded=()):
     """-> (the signals to show, at most three; the new `memory`; the text). `memory` maps key to what Jim answered, or to
     what was shown: {"disp", "print", "until"}. Nothing is shown without a source or twice with the same evidence."""
     memory, shown = dict(memory or {}), []
-    for s in sorted(candidates, key=lambda s: (-s["score"], s["key"])):
+    for s in sorted(candidates, key=lambda s: (-s["score"], _due_rank(s, today), s["key"])):
         if not s["evidence"] or s["score"] < 3:
             continue
         old = memory.get(s["key"])
@@ -352,6 +360,23 @@ def brief(candidates, memory, today, degraded=()):
             shown.append(s)
             memory[s["key"]] = {"disp": "shown", "print": _print(s), "until": None}
     return shown, memory, text(shown, degraded)
+
+
+def _due_rank(signal, today):
+    """Upcoming dates win ties, then near overdue dates; stale overdue work falls behind soon work."""
+    due = _day(signal.get("due"))
+    if due is None:
+        return (5, 0)
+    delta = (due - today).days
+    if 0 <= delta <= SOON:
+        return (0, delta)
+    if -SOON <= delta < 0:
+        return (1, abs(delta))
+    if SOON < delta <= 30:
+        return (2, delta)
+    if delta < -SOON:
+        return (3, abs(delta))
+    return (4, delta)
 
 
 def answer(memory, key, disp, today, days=14):
