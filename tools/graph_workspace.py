@@ -179,6 +179,21 @@ PEOPLE = {
 }
 
 
+# Jim, Dec 28 2026: use the LinkedIn export we hold, as a new one takes days. It is read however old it is, with its
+# own date on every record and link from it. A failed, partial or empty read still stops, and no other source is eased.
+OLD_OK = ("linkedin",)
+
+
+def export_versions(links):
+    """-> {LinkedIn label: the newest date its links carry}: a record only LinkedIn holds says as of then, not today."""
+    out = {}
+    for link in links:
+        label, version = gws.stable_source(link.get("ref"), "")
+        if label in gw.people_labels("drive") and version > out.get(label, ""):
+            out[label] = version
+    return out
+
+
 def people_states(report):
     """The people table's report -> {source: read, read and empty, or unavailable:<code>} for the sources on the list."""
     out, by_source = {}, {row.get("source"): row for row in report if isinstance(row, dict)}
@@ -225,7 +240,9 @@ def personal_readers(environ, now):
         people_sources = sync.graph_people_sources
         people_sources.use_hostinger_settings(sync.load_secrets({}, optional=people_sources.HOSTINGER_NAMES))
         central = now.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).date().isoformat()
-        nodes, links, report = sync.graph_people_jobs.table_people_records(central, excluded, only=tuple(PEOPLE))
+        nodes, links, report = sync.graph_people_jobs.table_people_records(
+            central, excluded, only=tuple(PEOPLE), old_ok=OLD_OK
+        )
         return nodes, links, people_states(report)
 
     return {
@@ -346,7 +363,14 @@ def real_rows(readers, day, more=None):
             continue
         status.update(states)
         if nodes and any(state in (READ, EMPTY) for state in states.values()):  # else the reader read nothing whole
-            made = gws.from_reader_output(nodes, links, workspace=workspace, source=fallback, source_version=day)
+            made = gws.from_reader_output(
+                nodes,
+                links,
+                workspace=workspace,
+                source=fallback,
+                source_version=day,
+                versions_by_source=export_versions(links),
+            )
             batches.append(_whole_sources(*made, states))
     for (ws, item), read in (more or {}).items():
         try:

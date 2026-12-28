@@ -720,7 +720,7 @@ def _clusters(rows, counts):
     return list(groups.values()), joined
 
 
-def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
+def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, dated=()):
     """-> (nodes, edges, person ids). `excluded` receives counts only; `proposals` the low-confidence facts and `info` per person
     {name, links, last, upcoming} for the Inbox suggestions: both hold names and stay in the private run."""
     excluded = {} if excluded is None else excluded
@@ -800,9 +800,9 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None):
             for n, source in enumerate(sources):
                 mine = [m for m in members if m["s"] == source]
                 excluded[f"people_from_{source}"] = excluded.get(f"people_from_{source}", 0) + 1
-                ref = f"{PREFIX[source]}:{RUN}-{tag if n else ''}{run_day}"
                 days = sorted(m["day"] for m in mine if _DAY.match(m["day"]))
                 day = days[-1] if days else run_day
+                ref = f"{PREFIX[source]}:{RUN}-{tag if n else ''}{day if source in dated else run_day}"
                 if source in ("gmail", "calendar", "granola"):
                     last["last"] = max(last["last"], day)
                 node_ref = "SourceRef:" + ref
