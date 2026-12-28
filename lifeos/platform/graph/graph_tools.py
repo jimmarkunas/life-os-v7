@@ -2406,17 +2406,23 @@ def _summary(question, args, state, now):
         return {"facts": facts, "freshness": "fresh", "provenance": {"fetched_at": row.get("fetched_ct")}}
 
     def people(_question):
-        """A person's relationship as the jim_context pack gives it (Jim's own words or the people graph): the served graph
-        does not carry it. Read under the caller's own jim_context grant, beside the other sources."""
-        read = state.get("jim_context")
-        pack = read() if callable(read) else None
-        part = (pack.get("people") if isinstance(pack, dict) else None) or {}
+        """A person's relationship and last contact day as the people part of jim_context gives them (Jim's own words or the
+        people graph): the served graph does not carry them. Only that one person is read (`jim_person`) when the gateway
+        offers it, not the whole pack. Read under the caller's own jim_context grant, beside the other sources."""
+        one, read = state.get("jim_person"), state.get("jim_context")
+        if callable(one):
+            part = one(name) or {}
+        else:
+            pack = read() if callable(read) else None
+            part = (pack.get("people") if isinstance(pack, dict) else None) or {}
         wanted = graph_life_key.norm(name)
         mine = [
             p for p in part.get("people") or [] if isinstance(p, dict) and graph_life_key.norm(p.get("name")) == wanted
         ]
         # the last day Jim was in touch (mail, calendar, meeting notes or contacts): a day only, so it is shown even when
-        # the relationship's words may not be; but nothing of a TGP person
+        # the relationship's words may not be; but nothing of a TGP person, and nothing while Jim's own words (the Key
+        # people page, where a client is named) could not be read
+        page_read = part.get("key_people_page", "ok") == "ok"
         contact = [
             {
                 "subject": "last contact",
@@ -2427,7 +2433,8 @@ def _summary(question, args, state, now):
                 "slot": "last contact",
             }
             for p in mine
-            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(p.get("last_contact") or "")[:10])
+            if page_read
+            and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(p.get("last_contact") or "")[:10])
             and not graph_workspace_exclude.TGP.search(str(p.get("relationship") or ""))
         ][:1]
         facts = (

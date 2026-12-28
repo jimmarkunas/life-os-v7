@@ -1,9 +1,11 @@
 """A current summary of one person, company or project: true now, changed lately, unknown, each with source and day."""
 
+import time
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from unittest import mock
 
-from lifeos.platform import synthesis
+from lifeos.platform import jim_context, synthesis
 from lifeos.platform.gate import mcp_access
 from lifeos.platform.graph import graph_index as gi
 from lifeos.platform.graph import graph_life_key
@@ -439,6 +441,75 @@ class CurrentSummary(unittest.TestCase):
         pack["people"]["people"][0]["relationship"] = "client contact at TGP"
         said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda: pack)
         self.assertNotIn("2026-12-21", repr(said))
+
+
+PAGE = "Name | Also appears as | Relationship | Said\nPat Sample | Patty Sample | former colleague | Dec 16 2026\n"
+
+
+def people_state(page_wait=0.0, table_wait=0.0):
+    """Made-up people table rows (no addresses): Pat Sample is met far less than eleven others, partly under another name."""
+    day = date(2026, 12, 20)
+    busy = [("calendar", "", f"Kim Busy{n}", day - timedelta(days=d), 1) for n in range(11) for d in range(6)]
+    pat = [
+        ("granola", "", "Patty Sample", day - timedelta(days=9), 1),
+        ("calendar", "", "Pat Sample", day - timedelta(days=3), 1),
+        ("gmail", "", "Pat Sample", day, 1),
+    ]
+
+    def table(_since):
+        time.sleep(table_wait)
+        return {"contacts": busy + pat + [("gmail", "", "Lee Writer", day, 3)], "others": [], "fresh": {}}
+
+    def fetch(_page):
+        time.sleep(page_wait)
+        return {"text": PAGE}
+
+    def never(*_a):
+        raise AssertionError("the one-person read reads nothing else")
+
+    return {"people_table": table, "fetch": fetch, "ids": lambda _n: "key-page", "people": never, "todoist": never}
+
+
+class OnePerson(unittest.TestCase):
+    setUp = CurrentSummary.setUp  # the same made-up graph and grants as the summaries above
+
+    def test_a_slow_other_part_of_the_pack_does_not_lose_the_last_contact_day(self):
+        def slow_pack():
+            time.sleep(9)  # the rest of the pack (goals, Jira, Todoist, Followup) is slow today
+            return {}
+
+        one = lambda name: jim_context.person(name, people_state())  # noqa: E731
+        began = time.monotonic()
+        said = CurrentSummary.ask(
+            self, "What should I know before talking to Pat Sample?", jim_context=slow_pack, jim_person=one
+        )
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertIn(
+            {"fact": "last contact: 2026-12-20", "source": "people: people table", "date": "2026-12-20"},
+            said["summary"]["now"],
+        )
+        self.assertIn("relationship: former colleague", repr(said["summary"]["now"]))
+
+    def test_one_person_is_found_past_the_top_ten_under_another_name_and_a_mail_only_writer_is_no_person(self):
+        got = jim_context.person("Pat Sample", people_state())
+        self.assertEqual((got["status"], got["key_people_page"]), ("ok", "ok"))
+        self.assertEqual(
+            [(p["name"], p["last_contact"], p["relationship"]) for p in got["people"]],
+            [("Pat Sample", "2026-12-20", "former colleague")],
+        )
+        self.assertEqual(sorted(got["seconds"]), ["key_people_page", "store"])
+        self.assertEqual(jim_context.person("Lee Writer", people_state())["people"], [])
+
+    def test_a_late_key_people_page_is_named_and_then_no_last_contact_is_shown(self):
+        with mock.patch.object(jim_context, "KEY_PEOPLE_WAIT", 0.2):
+            began = time.monotonic()
+            got = jim_context.person("Pat Sample", people_state(page_wait=2))
+            self.assertLess(time.monotonic() - began, 1.5)
+            self.assertEqual((got["key_people_page"], got["people"][0]["relationship"]), ("late", "unknown"))
+            said = CurrentSummary.ask(
+                self, "What should I know before talking to Pat Sample?", jim_person=lambda _n: got
+            )
+        self.assertNotIn("last contact", repr(said["summary"]))
 
 
 if __name__ == "__main__":
