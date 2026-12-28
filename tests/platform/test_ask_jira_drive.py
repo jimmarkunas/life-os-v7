@@ -140,6 +140,21 @@ class AskJiraAndDrive(unittest.TestCase):
             self.assertTrue(got and "Tuesday" in got[0]["value"], text)
             self.assertNotIn("sample123", got[0]["value"], text)
 
+    def test_a_heading_table_title_or_short_line_that_holds_the_name_of_a_secret_hides_what_hangs_under_it(self):
+        answer = "The staging window is Tuesday."
+        for text in (
+            f"## API key values\n- sample123\n- other456\n\n{answer}",  # a heading over a list
+            f"| Note | API key value |\n| --- | --- |\n| {answer} | sample123 |",  # a table titled with the name
+            f"### Tokens in rotation\n\n- sample123\n- other456\n\n{answer}",
+            f"Recovery codes for the staging account:\nsample123\nother456\n\n{answer}",  # a line, then its lines
+            f"## Release notes\n\n{answer}\n\n## Private key backup\n```\nsample123\n```\nmore sample123\n\n## Other",
+        ):
+            got = self.shown({"text": text})
+            self.assertTrue(got and "Tuesday" in got[0]["value"], text)
+            self.assertNotIn("sample123", got[0]["value"], text)
+        plain = "The credential list and the restricted secret rows are checked.\nThe staging window is Tuesday evening"
+        self.assertIn("Tuesday", self.shown({"text": plain})[0]["value"])  # the three words alone are no label
+
     def test_two_shared_words_do_not_make_an_answer_to_a_longer_question(self):
         out = self.ask(
             "Which vendor signed the staging window contract for the pilot region?", jira_text=lambda w, n: [ROWS[0]]

@@ -195,19 +195,42 @@ def without_private(text, limit=None):
 _LABEL_NAME = re.compile(
     rf"^\W*(?:[\w&/'-]+ ){{0,3}}(?:{_NAMES}|{_IDS}|tokens?|cards?)(?: {_NUMBER})?\W*(?:\([^)]*\))?$", re.I
 )  # a line that is only the name of a secret, with up to three words before it
+# The blunt rule (ours to choose): a heading, a table title or a short line that is no sentence is a label when it holds one
+# of these anywhere, in any case, in the plural or with words around it. "credential", "secret", "restricted" alone are none.
+_HOLDS = re.compile(
+    r"pass(?:words?|wd|codes?|phrases?)|\bpins?\b|(?:api|secret|private|access|ssh)[ _-]?keys?|tokens?|bearer|"
+    r"recovery[ _-]?codes?|seed[ _-]?phrases?|(?:account|routing|card)[ _-]?numbers?|\biban|\bssn",
+    re.I,
+)
 _FENCE = re.compile(r"^\s*(?:```|~~~)")
 _CELLS = re.compile(r"(?<!\\)\|")
+_HEADING = re.compile(r"^\s{0,3}(#+)\s")
+
+
+def _names(text):
+    plain = re.sub(r"[*_`]", " ", text).strip()
+    return bool(_HOLDS.search(plain) or _LABEL_NAME.match(plain))
+
+
+def _sentence(line):
+    return line.rstrip().endswith((".", "!", "?")) and line.count(" ") > 2
 
 
 def _label(line):
-    bare = re.sub(r"[#>*`|]", " ", line).replace("_", " ").strip()
-    return bool(bare) and len(bare) <= 60 and not line.lstrip().startswith("|") and bool(_LABEL_NAME.match(bare))
+    """A heading, or a line of at most 80 characters that ends with ':' or has no end point, that holds the name of a secret."""
+    bare = line.strip()
+    if not bare or bare.startswith("|"):
+        return False
+    if _HEADING.match(line):
+        return _names(re.sub(r"^#+", " ", bare))
+    plain = re.sub(r"[#>*`]", " ", bare).strip()
+    return len(bare) <= 80 and (bare.endswith(":") or not bare.endswith((".", "!", "?"))) and _names(plain)
 
 
 def _table(rows):
-    """One table of '|' rows: a column whose title names a secret is left out under that title, whatever the other columns say."""
+    """One table of '|' rows: a column whose title holds the name of a secret is left out under that title."""
     cells = [[c.strip() for c in _CELLS.split(r.strip())[1:-1]] or [r] for r in rows]
-    secret = {n for n, c in enumerate(cells[0]) if _LABEL_NAME.match(re.sub(r"[*_`]", " ", c).strip())}
+    secret = {n for n, c in enumerate(cells[0]) if _names(c)}
     out = [rows[0]]
     for row, parts in zip(rows[1:], cells[1:]):
         if all(re.fullmatch(r":?-{2,}:?", c) for c in parts if c):
@@ -217,42 +240,61 @@ def _table(rows):
     return out
 
 
+def _block(lines, start, hidden):
+    """Hide the code block that begins at `start` (its fence); -> the line after it."""
+    end = start + 1
+    while end < len(lines) and not _FENCE.match(lines[end]):
+        end += 1
+    hidden.update(range(start, min(end + 1, len(lines))))
+    return end + 1
+
+
 def labelled(text):
-    """The text with every value that stands under its label left out with it: a table column under a title that names a
-    secret (password, PIN, API key, token, card, account number...), the lines below a heading or a line that is only such a
-    name, and a code block below it. A sentence that only uses the word (credential, secret) is no label and stays."""
-    lines, out, i = text.split("\n"), [], 0
-    while i < len(lines):
-        line = lines[i]
-        if line.lstrip().startswith("|"):
+    """The text with every value that stands under its label left out with it. A label is a heading, a table title, or a short
+    line that is no sentence, that holds the name of a secret (password, PIN, API key, token, card number...). Left out: the
+    table column; for a heading, everything up to the next heading of its level or above (full sentences stay); for a line,
+    the lines up to the next blank line or sentence; and any code block. A sentence that only uses the word (credential,
+    secret, restricted) is no label and stays."""
+    lines, rows, i = text.split("\n"), [], 0
+    while i < len(lines):  # tables first: the column under a title that names a secret
+        if lines[i].lstrip().startswith("|"):
             j = i
             while j < len(lines) and lines[j].lstrip().startswith("|"):
                 j += 1
-            out += _table(lines[i:j])
+            rows += _table(lines[i:j])
             i = j
-            continue
-        out.append(line)
+        else:
+            rows.append(lines[i])
+            i += 1
+    lines, hidden, i = rows, set(), 0
+    while i < len(lines):
+        line = lines[i]
         i += 1
-        if _label(line):
-            j = i
-            while j < len(lines) and not lines[j].strip() and j - i < 2:
-                j += 1
-            if j < len(lines) and _FENCE.match(lines[j]):  # a code block: all of it
-                end = j + 1
-                while end < len(lines) and not _FENCE.match(lines[end]):
-                    end += 1
-                out += lines[i:j] + [LEFT_OUT] * (min(end + 1, len(lines)) - j)
-                i = end + 1
-                continue
-            hidden = 0
-            while j < len(lines) and lines[j].strip() and not re.match(r"\s*#", lines[j]) and hidden < 20:
-                if lines[j].strip().endswith(".") and lines[j].count(" ") > 3:  # a sentence ends it
+        if i - 1 in hidden or not _label(line):
+            continue
+        level = _HEADING.match(line)
+        j = i
+        if level:
+            while j < len(lines):
+                head = _HEADING.match(lines[j])
+                if head and len(head[1]) <= len(level[1]):
                     break
-                hidden, j = hidden + 1, j + 1
-            if hidden:
-                out += lines[i : j - hidden] + [LEFT_OUT] * hidden
-                i = j
-    return "\n".join(out)
+                if _FENCE.match(lines[j]):
+                    j = _block(lines, j, hidden)
+                    continue
+                if not _sentence(lines[j]) and lines[j].strip() and not head:
+                    hidden.add(j)
+                j += 1
+            continue
+        while j < len(lines) and not lines[j].strip() and j - i < 1:
+            j += 1
+        if j < len(lines) and _FENCE.match(lines[j]):
+            _block(lines, j, hidden)
+            continue
+        while j < len(lines) and lines[j].strip() and not _HEADING.match(lines[j]) and not _sentence(lines[j]):
+            hidden.add(j)
+            j += 1
+    return "\n".join(LEFT_OUT if n in hidden else line for n, line in enumerate(lines))
 
 
 def safe(value):
