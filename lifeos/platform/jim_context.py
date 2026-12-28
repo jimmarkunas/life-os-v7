@@ -300,6 +300,9 @@ def person(name, state, now=None):
         wanted = _norm(name)
         names = key_people["names_of"].get(wanted, {wanted})
         rows = [r for r in rank_people(got["contacts"], today, key_people["aliases"]) if _norm(r["name"]) in names][:1]
+        # Anyone in the 90-day table can be asked for, and one not on the Key people page has no words to screen: a person
+        # with a client or work-side address (TGP, TPG, Bytalos) is left out here, before anything is returned.
+        rows = [r for r in rows if not any(exclude.TGP.search(e) or exclude.names_bytalos([e]) for e in r["emails"])]
         known = {
             other
             for other, email, other_name in got["others"]

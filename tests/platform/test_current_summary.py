@@ -511,6 +511,19 @@ class OnePerson(unittest.TestCase):
             )
         self.assertNotIn("last contact", repr(said["summary"]))
 
+    def test_a_person_with_a_client_or_work_side_address_is_left_out_though_not_on_the_key_people_page(self):
+        day, state = date(2026, 12, 20), people_state()
+        at = lambda user, domain: user + chr(64) + domain  # noqa: E731 - built here, so no address stands in this file
+        rows = [
+            ("calendar", at("robin", "tgpsample.invalid"), "Robin Client", day, 1),
+            ("granola", at("sam", "bytalos.invalid"), "Sam Work", day, 1),
+            ("calendar", at("dana", "sample.invalid"), "Dana Friend", day, 1),
+        ]
+        state["people_table"] = lambda _since: {"contacts": rows, "others": [], "fresh": {}}
+        for name in ("Robin Client", "Sam Work"):
+            self.assertEqual(jim_context.person(name, state)["people"], [])
+        self.assertEqual(jim_context.person("Dana Friend", state)["people"][0]["last_contact"], "2026-12-20")
+
 
 if __name__ == "__main__":
     unittest.main()
