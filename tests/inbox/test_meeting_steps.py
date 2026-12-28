@@ -82,7 +82,11 @@ class Evidence(unittest.TestCase):
         self.assertEqual(len(projection.native), 1)
         self.assertIn("evidence 2", projection.native[0]["notes"])
         owed = ms.evidence(meeting(), "## Next steps\n- Pat Sample to review the draft by 2026-12-18")
-        task = {"source": "todoist", "title": "Waiting on: Pat Sample: review the draft", "link": "https://example.com/2"}
+        task = {
+            "source": "todoist",
+            "title": "Waiting on: Pat Sample: review the draft",
+            "link": "https://example.com/2",
+        }
         same = {**followup.classify({**task, "observed_at": owed[0]["observed_at"]}), "workspace": "personal"}
         self.assertEqual(len(followup.project(owed + [same], datetime(2026, 12, 15, tzinfo=timezone.utc)).native), 1)
 
