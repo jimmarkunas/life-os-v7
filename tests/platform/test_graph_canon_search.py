@@ -619,12 +619,13 @@ class Pages(unittest.TestCase):
         page = {"title": "Kites", "modified": datetime(2026, 12, 1, tzinfo=timezone.utc), "top": list(blocks)}
         return "\n".join(f"{top}\n{text}" for top, text in canon.passages(page))
 
-    def test_a_value_under_a_private_title_of_a_table_is_left_out(self):
+    def test_a_value_under_a_private_title_of_a_table_is_hidden_and_its_row_stays(self):
         for title in ("Password", "Door code"):
             rows = (f"Shed | {title} | Color", "North | tulip\nfour | red", "South |  | blue")
             for text in (self.cut(block("table", *rows)), self.cut(block("column_list", "Sheds", *rows, "The end"))):
                 self.assertNotRegex(text, "tulip|four")
-                self.assertIn("South |  | blue", text)
+                self.assertIn("Color: red", text)  # the row itself stays
+                self.assertIn("Shed: South | Color: blue", text)
 
     def test_two_nested_tables_are_judged_apart(self):
         table = lambda ident, *rows: (

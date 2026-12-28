@@ -8,7 +8,6 @@ import concurrent.futures
 import contextlib
 import contextvars
 from datetime import datetime, timezone
-from pathlib import Path
 import re
 import sys
 import threading
@@ -19,6 +18,7 @@ from lifeos.platform import (
     ct_stamp,
     drive_text,
     memory_router,
+    secret_mask,
     service_owners,
     skill_manifest,
     synthesis,
@@ -2320,10 +2320,15 @@ def ask_sources(args, state):
             if extra:
                 out = {**out, "connected": extra, "untrusted_text": True}
         # whatever the source, no password, key, or ID or card number leaves the question tool
-        return {k: v if k == "skill" else drive_text.safe(v) for k, v in out.items()}
+        return {k: v if k == "skill" else _screened(v) if k == "facts" else drive_text.safe(v) for k, v in out.items()}
     finally:
         graph_connected.QUERIES.reset(asked)
         SERVE_MEMO.reset(token)
+
+
+def _screened(facts):
+    """Notion is LIFE OS's own tables: only a secret value is hidden there. Every other source keeps the broader rule."""
+    return [secret_mask.every(f) if f.get("source") == "notion" else drive_text.safe(f) for f in facts]
 
 
 def _ask_sources(args, state):
