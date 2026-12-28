@@ -14,9 +14,9 @@ from datetime import date, datetime, timedelta, timezone
 import re
 import time
 
-from lifeos.platform import ct_stamp, followup_threads
+from lifeos.platform import ct_stamp, followup_threads, memory_honcho
 from lifeos.platform.clock import CT
-from lifeos.platform.graph import graph_workspace_exclude as exclude
+from lifeos.platform.graph import graph_proactive, graph_workspace_exclude as exclude
 from lifeos.platform.jira.jira_ticket import OWED_PROJECTS
 from lifeos.platform.notion.notion_ids import configured_id
 
@@ -491,7 +491,7 @@ def _projects(state, now):
 
 
 def run(op, args, state):
-    if op not in OPS or args:
+    if op not in OPS or set(args) - {"_client"}:  # the signed-in caller, set by the gateway and never by the call
         raise JimContextError("unknown_operation" if op not in OPS else "invalid_argument")
     state = {"ids": lambda name: "", "zone": CT, **state}
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
@@ -505,6 +505,8 @@ def run(op, args, state):
     }
     if state.get("commitments_on"):
         parts["jira_owed"] = _jira_owed
+    if state.get("signals") and args.get("_client"):  # what may be shown depends on who asks
+        parts["signals"] = lambda state, now: state["signals"](args["_client"], now.astimezone(CT).date())
     timing = {}
 
     def timed(name):
@@ -529,6 +531,7 @@ def run(op, args, state):
         "people": got["people"],
         "commitments": commitments,
         "projects": got["projects"],
+        **({"signals": got["signals"]} if "signals" in got else {}),
         "seconds": timing,
         "generated_ct": _ct(now),
         "note": "Read live on this call; nothing is stored. Canonical sources beat this pack; an item that says unknown names its source.",
@@ -540,6 +543,10 @@ def wire(environ, state, sources):
     state.update(sources)
     state["zone"] = CT
     state["commitments_on"] = followup_threads.switched_on(environ)
+    honcho = memory_honcho.client_from_env(environ)
+    state["signals"] = graph_proactive.wire(
+        environ, lambda: memory_honcho.live_codes(honcho, graph_proactive.DISMISSED) if honcho else None
+    )
     state["ids"] = lambda name: configured_id(name, environ)
     state.setdefault("people_table", lambda since: read_people_table(since, environ))
 
