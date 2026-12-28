@@ -120,6 +120,27 @@ class StoreCredential(unittest.TestCase):
             self.run_script("import", "claude-code-web", stdin_text=token).stdout.strip(), "claude-code-web exists"
         )
 
+    def test_the_fidelity_access_token_comes_from_stdin_is_stored_alone_once_and_never_printed(self):
+        token = "access-production-" + "1a2b3c4d-" * 4 + "0000"
+        for bad in ("access-sandbox-" + "a" * 36, "access-production-", "x", token + "\nsecond"):
+            done = self.run_script("import", "plaid_fidelity_access_token", stdin_text=bad)
+            self.assertEqual(done.stdout.strip(), "plaid_fidelity_access_token failed", bad)
+        self.assertEqual(self.created_values(), {})
+        done = self.run_script("import", "plaid_fidelity_access_token", stdin_text=token + "\n")
+        self.assertRegex(done.stdout.strip(), r"^plaid_fidelity_access_token [0-9a-f-]{36} ok$")
+        self.assertEqual(self.created_values(), {"lifeos/edge/PLAID_FIDELITY_ACCESS_TOKEN": token})
+        self.assertNotIn(token, done.stdout + done.stderr)
+        self.assertEqual(
+            self.run_script("import", "plaid_fidelity_access_token", stdin_text=token).stdout.strip(),
+            "plaid_fidelity_access_token exists",
+        )
+        self.assertEqual(len(self.created_values()), 1)  # never overwritten
+        for other in ("plaid_client_id", "plaid_production_secret", "PLAID_FIDELITY_ACCESS_TOKEN"):
+            self.assertEqual(self.run_script("import", other, stdin_text=token).stdout.strip(), f"{other} failed")
+        self.assertEqual(
+            self.run_script("PLAID_FIDELITY_ACCESS_TOKEN").stdout.strip(), "PLAID_FIDELITY_ACCESS_TOKEN failed"
+        )
+
     def test_an_import_refuses_an_unlisted_name_and_a_wrong_shape_and_stores_nothing(self):
         good = json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "c"})
         for args, text in (

@@ -103,6 +103,80 @@ class SignIn(unittest.TestCase):
         self.assertEqual(sorted(asked), ["PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET"])
 
 
+class Done:
+    def __init__(self, code=0, out=b""):
+        self.returncode, self.stdout = code, out
+
+
+class StoreSink(unittest.TestCase):
+    def sink(self, code=0, out=b"plaid_fidelity_access_token 0000 ok\n", listing="'lifeos/edge/PLAID_CLIENT_ID'\n"):
+        self.calls = []
+
+        def run(argv, **kw):
+            self.calls.append((argv, kw))
+            return Done(code, listing if "--list-names" in argv else out)
+
+        return L.StoreCredentialSink(run=run, store="/s/store-credential", place="/s/place-credentials")
+
+    def test_the_token_travels_on_standard_input_only(self):
+        sink = self.sink()
+        sink.put(L.TOKEN, TOKEN)
+        argv, kw = self.calls[0]
+        self.assertEqual(argv, ["/s/store-credential", "import", "plaid_fidelity_access_token"])
+        self.assertEqual(kw["input"], TOKEN.encode())
+        self.assertNotIn(
+            TOKEN, repr((argv, {k: v for k, v in kw.items() if k != "input"}))
+        )  # not an argument, not an environment
+        self.assertNotIn("env", kw)
+
+    def test_storing_that_fails_or_says_exists_raises_a_fixed_word_and_the_item_is_removed_again(self):
+        for out in (b"plaid_fidelity_access_token exists\n", b"plaid_fidelity_access_token failed\n", b""):
+            plaid, session = Plaid(), L.Session("https://x", "link-made-up")
+            out_ = L.finish(plaid, SECRETS.get, self.sink(out=out), session)
+            self.assertEqual(out_, {"status": "store_failed"})
+            self.assertEqual(plaid.calls[-1], "/item/remove")
+        with self.assertRaises(RuntimeError) as caught:
+            self.sink(code=1).put(L.TOKEN, TOKEN)
+        self.assertEqual(str(caught.exception), "store_failed")  # no value in the error text
+        stuck = Plaid()
+        left = L.finish(
+            lambda path, body: "provider_unreachable" if path == "/item/remove" else stuck(path, body),
+            SECRETS.get,
+            self.sink(code=1),
+            L.Session("u", "l"),
+        )
+        self.assertEqual(left, {"status": "store_failed_item_left"})
+
+    def test_has_reads_names_only_and_the_vault_listing_keeps_only_the_two_keys(self):
+        self.assertFalse(self.sink().has(L.TOKEN))
+        self.assertTrue(self.sink(listing="'lifeos/edge/PLAID_FIDELITY_ACCESS_TOKEN'\n").has(L.TOKEN))
+        rows = [
+            {"key": f"lifeos/edge/{n}", "value": f"v-{n}"}
+            for n in ("PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET", "OTHER")
+        ]
+        got = L.vault_values(lambda argv, **kw: Done(0, json.dumps(rows).encode()))
+        self.assertEqual(
+            got, {"PLAID_CLIENT_ID": "v-PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET": "v-PLAID_PRODUCTION_SECRET"}
+        )
+        self.assertEqual(L.vault_values(lambda argv, **kw: Done(1, b"")), {})
+
+    def test_the_command_prints_the_link_and_one_fixed_word_and_nothing_else(self):
+        import io
+
+        def runner(argv, **kw):
+            if argv[0] == "sudo":
+                rows = [
+                    {"key": f"lifeos/edge/{n}", "value": "v"} for n in ("PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET")
+                ]
+                return Done(0, json.dumps(rows).encode())
+            return Done(0, "" if "--list-names" in argv else b"plaid_fidelity_access_token 1 ok")
+
+        out = io.StringIO()
+        self.assertEqual(L.main(runner, Plaid(), out, sleep=lambda s: None), 0)
+        self.assertEqual(out.getvalue().split("\n")[1:], ["fidelity-link: linked", ""])
+        self.assertNotIn(TOKEN, out.getvalue())
+
+
 class Tool(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

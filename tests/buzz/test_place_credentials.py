@@ -156,6 +156,18 @@ class PlaceCredentials(unittest.TestCase):
         )
         self.assertNotIn(SENTINEL, done.stdout + done.stderr)
 
+    def test_exactly_the_three_fidelity_names_place_as_their_own_credentials_and_the_service_loads_them(self):
+        names = ("PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET", "PLAID_FIDELITY_ACCESS_TOKEN")
+        secrets = [{"key": f"lifeos/edge/{n}", "value": SENTINEL} for n in names] + [
+            {"key": "PLAID_OTHER", "value": SENTINEL}
+        ]
+        done, tmp, creds = self.run_script(secrets, *[s["key"] for s in secrets])
+        self.assertEqual(done.stdout.splitlines(), [f"lifeos/edge/{n} ok" for n in names] + ["PLAID_OTHER missing"])
+        self.assertEqual(sorted(p.stem for p in creds.iterdir()), sorted(n.lower() for n in names))
+        loaded = (tmp / "dropin.conf").read_text()
+        self.assertTrue(all(f"LoadCredentialEncrypted={n.lower()}:" in loaded for n in names))
+        self.assertNotIn(SENTINEL, done.stdout + done.stderr)
+
     def test_every_identity_buzz_production_wires_has_its_key_in_the_service_credential_list(self):
         """a place-credentials run rewrites the drop-in from its own list, so a Buzz Production key missing from that list is
         silently dropped from the service.

@@ -91,6 +91,9 @@ jobs:
           NTFY_TOPIC: ${{ steps.bws_sync.outputs.NTFY_TOPIC }}
           OPEN_JOBS_CONTACT: ${{ steps.bws_sync.outputs.OPEN_JOBS_CONTACT }}
           OUTLOOK_CLIENT_ID: ${{ steps.bws_sync.outputs.OUTLOOK_CLIENT_ID }}
+          PLAID_CLIENT_ID: ${{ steps.bws_sync.outputs.PLAID_CLIENT_ID }}
+          PLAID_FIDELITY_ACCESS_TOKEN: ${{ steps.bws_sync.outputs.PLAID_FIDELITY_ACCESS_TOKEN }}
+          PLAID_PRODUCTION_SECRET: ${{ steps.bws_sync.outputs.PLAID_PRODUCTION_SECRET }}
           TAILSCALE_OAUTH_CLIENT_ID: ${{ steps.bws_sync.outputs.TAILSCALE_OAUTH_CLIENT_ID }}
           TAILSCALE_OAUTH_CLIENT_SECRET: ${{ steps.bws_sync.outputs.TAILSCALE_OAUTH_CLIENT_SECRET }}
           TINYFISH_API_KEY: ${{ steps.bws_sync.outputs.TINYFISH_API_KEY }}

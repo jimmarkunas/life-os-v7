@@ -38,6 +38,7 @@ lifeos/platform/ct_stamp.py
 lifeos/platform/day_snapshot.py
 lifeos/platform/db.py
 lifeos/platform/drive_text.py
+lifeos/platform/fidelity_link.py
 lifeos/platform/fidelity_read.py
 lifeos/platform/fidelity_tool.py
 lifeos/platform/figma_revision.py

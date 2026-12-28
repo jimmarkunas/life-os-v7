@@ -5,10 +5,12 @@ asked only as an optional product so Plaid offers it for a cash account he ticks
 exchange puts the access token into the approved name PLAID_FIDELITY_ACCESS_TOKEN through a `sink` and nowhere else: this module
 never returns, prints, logs or stores it, and every answer is a fixed word.
 
-The sink is the one thing that does not exist today. The gateway reads secrets only from its own encrypted credentials (placed
-from Bitwarden by `place-credentials`) and has no Doppler read or write; Doppler is written only by the manual parity-sync
-workflow. So `sink` is None by default and every call answers `no_secret_store` BEFORE any Plaid call: no Item is created that
-has nowhere to put its token. Which sink to add is Jim's decision (see the PR body); adding none changes nothing here.
+The sink is `StoreCredentialSink` (gate 47C, Jim Dec 28 2026, 5:11 PM CT): it pipes the token on standard input to the release's
+`store-credential import plaid_fidelity_access_token`, which saves it in Bitwarden under lifeos/edge/ and prints one fixed word.
+The gateway reads secrets only from its own encrypted credentials (placed from Bitwarden by `place-credentials`) and has no Doppler
+access; the manual parity-sync copies the three names into Doppler. With no sink every call answers `no_secret_store` BEFORE any
+Plaid call, so no Item is made that has nowhere to put its token. `python -m lifeos.platform.fidelity_link` runs the step on Oracle:
+it prints the link for Jim to click and a fixed word at the end, never a token, key or id.
 
 Plaid shapes (plaid.com/docs/link/hosted-link, /docs/api/link, /docs/api/items): `/link/token/create` with a `hosted_link`
 object returns `hosted_link_url`; the public token is at `link_sessions[].results.item_add_results[].public_token` of
@@ -17,6 +19,8 @@ no institution filter on `/link/token/create`, so Fidelity is enforced here: a s
 exchanged. The Item is removed again if the sink cannot keep its token."""
 
 import json
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -42,6 +46,7 @@ CODES = frozenset(
         "not_fidelity",
         "one_item_only",
         "store_failed",
+        "store_failed_item_left",
         "timed_out",
     }
 )
@@ -163,10 +168,10 @@ def finish(post, resolve, sink, session):
     try:
         sink.put(TOKEN, access)
     except Exception:  # noqa: BLE001 - what a sink raises may carry the value
-        post(
+        removed = post(
             "/item/remove", {**ids, "access_token": access}
-        )  # an Item with nowhere to keep its token is not left behind
-        return {"status": "store_failed"}
+        )  # an Item with nowhere to keep its token is not left
+        return {"status": "store_failed" if isinstance(removed, dict) else "store_failed_item_left"}
     return {"status": "linked"}
 
 
@@ -183,3 +188,71 @@ def run(post, resolve, sink, user_key, announce, *, sleep=time.sleep, clock=time
         if result["status"] != "waiting":
             return result
     return {"status": "timed_out"}
+
+
+STORE = "/opt/lifeos-buzz-mcp/current/bin/store-credential"
+PLACE = "/opt/lifeos-buzz-mcp/current/bin/place-credentials"
+VAULT_USER, VAULT_ENV = (
+    "ubuntu",
+    "/home/ubuntu/.config/bws/openclaw.env",
+)  # the same vault owner `place-credentials` runs bws as
+CREDENTIAL = "plaid_fidelity_access_token"  # the one name `store-credential import` accepts for this token
+
+
+class StoreCredentialSink:
+    """The access token goes to `store-credential import` on its standard input only: never an argument of this process, an
+    environment variable, a file, a log line or an answer. Any failure raises a fixed word (the caller then removes the Item)."""
+
+    def __init__(self, run=subprocess.run, store=STORE, place=PLACE):
+        self._run, self._store, self._place = run, store, place
+
+    def has(self, name):
+        """True when the vault already holds `lifeos/edge/<name>`: names only are listed, never a value."""
+        done = self._run([self._place, "--list-names", name], capture_output=True, text=True, timeout=60, check=False)
+        if done.returncode != 0:
+            raise RuntimeError("store_unavailable")
+        return f"'lifeos/edge/{name}'" in done.stdout
+
+    def put(self, name, value):
+        if name != TOKEN:
+            raise RuntimeError("store_failed")
+        done = self._run(
+            [self._store, "import", CREDENTIAL], input=value.encode(), capture_output=True, timeout=60, check=False
+        )
+        out = done.stdout.decode(errors="replace") if isinstance(done.stdout, bytes) else str(done.stdout)
+        if done.returncode != 0 or out.split()[-1:] != ["ok"]:  # `exists`, `failed` or anything else: not stored
+            raise RuntimeError("store_failed")
+
+
+def vault_values(run=subprocess.run, user=VAULT_USER, envfile=VAULT_ENV):
+    """-> {name: value} for the two Plaid keys, read by the vault owner's own bws (its token is read there, never here); {} on failure.
+    Only those two values are kept; the rest of the listing is dropped at once."""
+    done = run(
+        ["sudo", "-u", user, "-H", "sh", "-c", 'set -a; . "$1"; set +a; exec bws secret list -o json', "_", envfile],
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    try:
+        rows = json.loads(done.stdout) if done.returncode == 0 else []
+        wanted = {f"lifeos/edge/{n}": n for n in ("PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET")}
+        return {
+            wanted[r["key"]]: r["value"] for r in rows if r.get("key") in wanted and isinstance(r.get("value"), str)
+        }
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return {}
+
+
+def main(runner=subprocess.run, post=https_post, out=None, sleep=time.sleep):
+    """The step on Oracle: print the link, wait for Jim to finish on Fidelity's page, print one fixed word. -> exit code."""
+    out = out or sys.stdout
+    keys = vault_values(runner)
+    result = run(
+        post, keys.get, StoreCredentialSink(runner), "jim", lambda url: print(url, file=out, flush=True), sleep=sleep
+    )
+    print("fidelity-link: " + result["status"], file=out, flush=True)
+    return 0 if result["status"] == "linked" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
