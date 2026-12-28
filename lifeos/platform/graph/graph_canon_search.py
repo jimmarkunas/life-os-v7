@@ -859,6 +859,36 @@ class CanonSearch:
         best = self._merge([i for i in near if i in good], [i for i in worded if i in good])[:1]
         return {i: rows[i] for i in best}
 
+    def _fields(self, db, question):
+        """The table row whose own title is asked about, when the question names one of its columns ("What is the status of
+        the Kite plan?"): its fields in one passage. Its page speaks of the subject everywhere, so by rank this one line
+        is easily lost behind the page's text."""
+        words = self._words(question)
+        if not words:
+            return None
+        find = "SELECT rowid FROM words WHERE words MATCH ?"
+        count = {w: len(db.execute(find, (f'"{w}"',)).fetchall()) for w in words}
+        titled = {w: {i for (i,) in db.execute(find, (f'title : "{w}"',))} for w in words}
+        every = db.execute("SELECT count(*) FROM passage").fetchone()[0]
+        weight = {w: math.log((every + 1) / (n + 0.5)) for w, n in count.items()}
+        rows = db.execute(
+            "SELECT p.id, w.title, w.text FROM words w JOIN passage p ON p.id = w.rowid JOIN node n ON n.id = p.page "
+            "WHERE words MATCH ? AND w.heading = '' AND w.text LIKE '%: % | %: %' AND n.parent LIKE 'data_source_id:%'",
+            ("title : (" + " OR ".join(f'"{w}"' for w in words) + ")",),
+        )
+        best = None
+        for ident, title, text in rows:
+            labels = {w for part in text.split(" | ") if ": " in part for w in self._words(part.split(": ")[0])}
+            asked = {w for w in words if w in labels}
+            about = [w for w in words if w not in asked]
+            whole = sum(weight[w] for w in about)
+            if not asked or whole <= 0:
+                continue
+            share = sum(weight[w] for w in about if ident in titled[w]) / whole
+            if share >= SAID and (best is None or (share, len(asked), -len(title)) > best[0]):
+                best = ((share, len(asked), -len(title)), ident)
+        return best and best[1]
+
     def _complete(self, db, question, shown, rows, near, close):
         """`shown` with what its best pages say beside it: where they stand, the decision a review waited for, and more of
         the first page. It takes the place of the last ones, never of a decision that was asked for."""
@@ -941,11 +971,18 @@ class CanonSearch:
                 pages[page] = pages.get(page, 0) + 1
                 shown.append(ident)
         facts, past = [], {}
+        row = self._fields(db, question)
+        if row is not None:
+            shown = [row, *(i for i in shown if i != row)][:BEST]
+            rows.update(self._rows(db, "id", [row]))
+            pages.setdefault(rows[row][0], 1)
         if shown:
             # A refresh may replace passage ids between these reads. Keep the rows that chose `shown`;
             # the second read can add the new passages, but cannot invalidate or relabel this answer.
             rows = {**self._rows(db, "page", list(pages)), **rows}
             shown = self._complete(db, question, shown, rows, near or [], measure)
+            if row is not None and row not in shown:  # asked for by its column: nothing takes its place
+                shown[-1] = row
             shown, past = self._in_order(shown, rows)
             db.commit()  # keep the answer's snapshot consistent, then recheck current approval
             pages = {rows[ident][0] for ident in shown}

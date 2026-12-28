@@ -313,7 +313,8 @@ def rpc(relay, msg, who=None):
             out, err = (dispatch(relay, name, args, who) if name in FROZEN else call_tool(relay, name, args)), False
         except BuzzError as e:
             out, err = ({"ok": False, "contract": CONTRACT, "error": e.code, **({"retryable": True} if e.code in RETRYABLE else {}), **e.detail} if name in FROZEN else {"error": e.code, **e.detail}), True
-        except Exception:
+        except Exception as e:
+            _audit({"error": "INTERNAL", "tool": str(name)[:40], "why": type(e).__name__})  # the kind only, never its text
             out, err = {"error": "INTERNAL"}, True
         text = json.dumps(out, separators=(",", ":")) if name == "buzz_capabilities" else json.dumps(out)
         if len(text) > MAX_RESPONSE:
