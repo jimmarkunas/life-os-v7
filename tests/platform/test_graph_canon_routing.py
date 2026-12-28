@@ -95,6 +95,9 @@ class RulePagesInAnAnswer(unittest.TestCase):
         out, started = {}, time.monotonic()
         with (
             mock.patch.object(gt, "READ_BUDGET", 2.0),
+            mock.patch.object(
+                gt, "QUESTIONS", threading.BoundedSemaphore(4)
+            ),  # all beside each other; the queue has its own test
             mock.patch.multiple(gt, ANSWER_SECONDS=1.6, FIND_SECONDS=0.5, TAIL_SECONDS=0.2, MEMORY_READ=0.1),
             mock.patch.object(gt.graph_index, "serve", slow),
         ):

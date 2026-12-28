@@ -135,6 +135,15 @@ class Pages(unittest.TestCase):
         self.assertNotIn("left out", " ".join(self.said(search, "how many people fly a kite")[0]))
         self.assertEqual((search.counts()["pages"], search.counts()["unmeasured"]), (3, 0))
 
+    def test_a_question_that_names_a_column_gets_the_row_of_that_title_first(self):
+        self.notion.nodes[ROW][0] = "Kite tail plan"
+        kept = canon._shown
+        with mock.patch.object(canon, "_shown", lambda p: f"Status: Proposed | Owner: Pat | {kept(p)}"):
+            self.notion.edit(ROW, *(block("paragraph", f"The kite tail plan, part {n}.") for n in range(30)))
+            search = self.search()
+        self.assertIn("Status: Proposed", self.said(search, "What is the status of the kite tail plan?")[0][0])
+        self.assertNotIn("Status: Proposed", self.said(search, "How many people launch?")[0][:1])
+
     def test_a_damaged_file_is_set_up_again(self):
         self.search()
         with open(self.path, "rb") as held:
@@ -610,12 +619,13 @@ class Pages(unittest.TestCase):
         page = {"title": "Kites", "modified": datetime(2026, 12, 1, tzinfo=timezone.utc), "top": list(blocks)}
         return "\n".join(f"{top}\n{text}" for top, text in canon.passages(page))
 
-    def test_a_value_under_a_private_title_of_a_table_is_left_out(self):
+    def test_a_value_under_a_private_title_of_a_table_is_hidden_and_its_row_stays(self):
         for title in ("Password", "Door code"):
             rows = (f"Shed | {title} | Color", "North | tulip\nfour | red", "South |  | blue")
             for text in (self.cut(block("table", *rows)), self.cut(block("column_list", "Sheds", *rows, "The end"))):
                 self.assertNotRegex(text, "tulip|four")
-                self.assertIn("South |  | blue", text)
+                self.assertIn("Color: red", text)  # the row itself stays
+                self.assertIn("Shed: South | Color: blue", text)
 
     def test_two_nested_tables_are_judged_apart(self):
         table = lambda ident, *rows: (
