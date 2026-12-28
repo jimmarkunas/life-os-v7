@@ -3,6 +3,7 @@
 Served only while the caller holds a live grant, the input is a plain LIFE-n, LOS8-n or REQ-n key, and the checkpoint is published, fresh and equal to what is stored (`graph_index.serve`). Anything else is a fixed refusal, never a value, and the router answers from the canonical source."""
 
 from contextlib import suppress
+import collections
 import concurrent.futures
 import contextlib
 import contextvars
@@ -327,7 +328,8 @@ READ_BUDGET = (
 # One answer of ask_sources, inside the limit above: naming the target, then the sources side by side, then the checks
 ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 4.8, 2.5, 0.6
 DRIVE_PLACES = threading.BoundedSemaphore(3)  # file reads at once, over every question in the service
-DRIVE_SECONDS = 3.0  # Drive's own limit for the search and every read together; late is left out and named once
+DRIVE_SECONDS = 4.2  # Drive's own limit for the search and every read together (the answer's `_due` ends it sooner); late is left out and named once
+DRIVE_WHY = collections.Counter()  # why a Drive step failed, for the gateway only: never shown, never a name or an id
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
 SHOWN = contextvars.ContextVar("graph_tools_shown", default=None)  # facts to mark shown once the answer is returned
 
@@ -898,6 +900,7 @@ def _asked(source, args, state, now):
                 try:
                     done, found = _within_limit(pool.submit(search, account, query, DRIVE_FOUND))
                     if not done:
+                        DRIVE_WHY["out_of_time"] += 1
                         return memory_router._LATE  # late: the router names it once, as could_not_be_read
                 except Exception:  # noqa: BLE001
                     return None
@@ -925,6 +928,7 @@ def _asked(source, args, state, now):
                         },
                     }
                 doc, part, opened, hidden, in_part, find = None, "", False, 0, False, args.get("_find")
+                late_file = False
                 rows = _newest_first(rows)
                 hits = [h for h in rows[:DRIVE_HITS] if isinstance(h, dict) and isinstance(h.get("id"), str)]
                 if len(hits) < len(rows[:DRIVE_HITS]) or not _drive_allowed(args, state, account, "drive_read"):
@@ -935,6 +939,7 @@ def _asked(source, args, state, now):
                 if not hits:
                     return _drive_none(args, account, now, fetched) if quiet else None
                 if not DRIVE_PLACES.acquire(timeout=max(0.0, limit - time.monotonic())):
+                    DRIVE_WHY["no_place"] += 1
                     return memory_router._LATE
                 places = 1 + sum(DRIVE_PLACES.acquire(blocking=False) for _ in hits[1:])
 
@@ -946,12 +951,18 @@ def _asked(source, args, state, now):
                             turns[k].wait(max(0.0, limit - time.monotonic())) or turns[k].is_set() for k in range(rank)
                         )
 
-                    mark = drive_text.PARSE_TURN.set(wait_turn)
+                    mark, mark_for = drive_text.PARSE_TURN.set(wait_turn), drive_text.READ_FOR.set((h, limit))
                     try:
                         if _stopped(args):  # the question is over: no file is opened for it
                             return None
                         return read(account, h["id"], find, args["question"])
+                    except Exception as error:
+                        DRIVE_WHY[getattr(error, "why", "network")] += (
+                            1  # the true cause, counted; users see one reason
+                        )
+                        raise
                     finally:
+                        drive_text.READ_FOR.reset(mark_for)
                         drive_text.PARSE_TURN.reset(mark)
                         turns[rank].set()
                         DRIVE_PLACES.release()
@@ -969,8 +980,12 @@ def _asked(source, args, state, now):
                 for hit, future in zip(hits, reads, strict=False):
                     file_id = hit["id"]
                     finished, got = _within_limit(future)
-                    if not finished:
-                        return memory_router._LATE  # Drive's own time is spent: left out, and named once
+                    if not finished:  # this file is late: counted, never named; a lower one that is read may still fit
+                        late_file = True
+                        DRIVE_WHY["out_of_time"] += 1
+                        if isinstance(args.get("_note"), dict):
+                            args["_note"].setdefault("unreadable", set()).add(file_id)
+                        continue
                     if not _drive_allowed(args, state, account, "drive_read"):
                         return None
                     got = got if isinstance(got, dict) else {}
@@ -1008,6 +1023,8 @@ def _asked(source, args, state, now):
                         note = args.get("_note")
                         if isinstance(note, dict):
                             note.setdefault("unreadable", set()).add(file_id)  # counted, never named: it was not opened
+                if doc is None and late_file:
+                    return memory_router._LATE  # nothing that was read fits and a file is late: left out, named once
                 if doc is None and not opened:
                     return None
                 if doc is None and quiet:

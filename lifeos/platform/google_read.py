@@ -57,7 +57,9 @@ FIND_BYTES, WORKBOOK_BYTES = 2_000_000, 8_000_000  # the most read of one text f
 # One file is parsed at a time in the whole service: downloads may overlap (the gateway allows three), parsing does not.
 PARSE = threading.Lock()
 SMALL_TEXT = 100_000  # a text file shorter than this may be searched while a better-ranked file is still on its way
-QUESTION_SECONDS = 3.0  # a read for a question ends its sockets by then, so a place it holds is given back
+QUESTION_SECONDS = (
+    4.2  # a read for a question ends its sockets by then (or by the answer's own end), so a place is given back
+)
 OWNER_SHA256 = {
     "personal": "46f409d1f24b8a492700db422d65ed2fa94cd8dfc1a2c7e80f8c8401f095a498",
     "bytalos": "cd72ab1e22b5e26f609ac8c9ed57d3ff3ec3db74c5c55a0be34cb35ea425f1d9",
@@ -70,9 +72,23 @@ WHO = {
 
 
 class GoogleError(ValueError):
-    def __init__(self, reason):
+    """`reason` is what callers and users see. `why` is the true cause, for the gateway's own counts only: out_of_time,
+    no_place, google_4xx, google_5xx, network (never a file name or id)."""
+
+    def __init__(self, reason, why=None):
         super().__init__(reason)
         self.reason = reason
+        self.why = why or reason
+
+
+def _why(error):
+    """The class of a failed Google call: its status class, a spent time limit, or the network."""
+    if isinstance(error, urllib.error.HTTPError):
+        return f"google_{error.code // 100}xx"
+    inner = getattr(error, "reason", error)
+    if isinstance(error, TimeoutError) or isinstance(inner, TimeoutError):
+        return "out_of_time"
+    return "network"
 
 
 def check_account(account):
@@ -91,9 +107,9 @@ def _http(request, opener, timeout=15):
         body = error.read() if hasattr(error, "read") else b""
         if error.code == 401 or b"invalid_grant" in body:
             raise GoogleError("consent_revoked") from None
-        raise GoogleError("not_found" if error.code == 404 else "google_unavailable") from None
-    except Exception:  # noqa:
-        raise GoogleError("google_unavailable") from None
+        raise GoogleError("not_found" if error.code == 404 else "google_unavailable", _why(error)) from None
+    except Exception as error:  # noqa:
+        raise GoogleError("google_unavailable", _why(error)) from None
 
 
 class Google:
@@ -165,17 +181,19 @@ class Google:
                     data, left = bytearray(), limit  # one buffer, never the pieces and their join side by side
                     while left > 0:  # the limit holds while the body arrives, not after it is all here
                         if due is not None and time.monotonic() >= due:
-                            raise GoogleError("google_unavailable")
+                            raise GoogleError("google_unavailable", "out_of_time")
                         piece = reply.read(min(65_536, left))
                         if not piece:
                             break
                         data += piece
                         left -= len(piece)
                     return data if binary else data.decode("utf-8", "replace")
+            except GoogleError:
+                raise
             except urllib.error.HTTPError as error:
-                raise GoogleError("not_found" if error.code == 404 else "google_unavailable") from None
-            except Exception:  # noqa: BLE001
-                raise GoogleError("google_unavailable") from None
+                raise GoogleError("not_found" if error.code == 404 else "google_unavailable", _why(error)) from None
+            except Exception as error:  # noqa: BLE001
+                raise GoogleError("google_unavailable", _why(error)) from None
         return _http(request, self.opener, self._wait(due))[0]
 
     @staticmethod
@@ -351,8 +369,26 @@ class Google:
         if not isinstance(file_id, str) or not ID.match(file_id):
             raise GoogleError("bad_id")
         quoted = urllib.parse.quote(file_id)
-        due = time.monotonic() + QUESTION_SECONDS if question else None
-        meta = self._get(
+        due, known = None, None
+        if question:
+            due = time.monotonic() + QUESTION_SECONDS
+            given = drive_text.READ_FOR.get()  # the gateway's own question: its search hit, and where its time ends
+            if given:
+                due = min(due, given[1])
+                hit = given[0]
+                if (
+                    isinstance(hit, dict)
+                    and hit.get("id") == file_id
+                    and all(isinstance(hit.get(k), str) for k in ("name", "mime_type", "modified", "web_view_link"))
+                ):
+                    known = {
+                        "id": file_id,
+                        "name": hit["name"],
+                        "mimeType": hit["mime_type"],
+                        "modifiedTime": hit["modified"],
+                        "webViewLink": hit["web_view_link"],
+                    }
+        meta = known or self._get(
             account, "drive", f"{DRIVE}/{quoted}?fields=id,name,mimeType,modifiedTime,size,webViewLink", due=due
         )
         mime, name = meta.get("mimeType", ""), drive_text.safe(meta.get("name"))
@@ -412,9 +448,9 @@ class Google:
             ]
         turn = drive_text.PARSE_TURN.get()
         if turn is not None and (book or len(held[0]) >= SMALL_TEXT) and not turn():
-            raise GoogleError("google_unavailable")  # the better-ranked files did not finish in the question's time
+            raise GoogleError("google_unavailable", "out_of_time")  # the better-ranked files did not finish in time
         if not PARSE.acquire(timeout=30 if due is None else max(0.0, due - time.monotonic())):
-            raise GoogleError("google_unavailable")  # no place to parse in the time there is: left out, never queued
+            raise GoogleError("google_unavailable", "no_place")  # no place to parse in the time there is: never queued
         try:
             if book:
                 try:

@@ -1,12 +1,13 @@
 """An ordinary question asks Drive too: by its own content words, one search and at most three reads, within the time the
 answer has, and a file that does not fit shows nothing. Every file here is made up."""
 
+import re
 import threading
 import time
 import unittest
 from unittest import mock
 
-from lifeos.platform import drive_text
+from lifeos.platform import drive_text, google_read
 from lifeos.platform.gate import mcp_access
 from lifeos.platform.graph import graph_tools as gt
 from tests.platform.test_graph_tools import loaded, state
@@ -64,7 +65,13 @@ class Drive:
         )
         return {
             "results": [
-                {"id": f"f{i:08d}", "name": n, "web_view_link": f"https://drive.example/{i}", "modified": "2026-12-20"}
+                {
+                    "id": f"f{i:08d}",
+                    "name": n,
+                    "mime_type": "text/plain",
+                    "web_view_link": f"https://drive.example/{i}",
+                    "modified": "2026-12-20",
+                }
                 for hits, n in found[:limit]
                 if hits
                 for i in [[n for n, _ in self.files].index(n)]
@@ -171,7 +178,7 @@ class EveryQuestion(unittest.TestCase):
         self.ask("What is the status of LOS8-42?", drive)
         self.assertEqual(drive.searches, [])
 
-    def test_a_slow_drive_still_answers_inside_its_three_seconds_because_the_reads_run_together(self):
+    def test_a_slow_drive_still_answers_inside_its_time_because_the_reads_run_together(self):
         drive = Drive()
         rows = [0, 12, 1]  # the file that answers comes third, after two that do not fit
 
@@ -202,7 +209,7 @@ class EveryQuestion(unittest.TestCase):
         self.assertEqual(self.shown(out), ["Drive file Garden irrigation schedule"])
         self.assertNotIn("drive", out["skipped"])
 
-    def test_drive_past_its_own_three_seconds_is_left_out_and_named_once(self):
+    def test_drive_past_its_own_time_is_left_out_and_named_once(self):
         release, drive = threading.Event(), Drive()
 
         def read(*_a):
@@ -213,7 +220,7 @@ class EveryQuestion(unittest.TestCase):
         out = self.ask("What does the irrigation schedule say about the timer?", drive, drive_read=read)
         took = time.monotonic() - began
         release.set()
-        self.assertLess(took, 3.5)
+        self.assertLess(took, 4.7)  # inside the answer's 4.8 s
         self.assertEqual(self.shown(out), [])
         self.assertEqual(out["skipped"].get("drive"), "could_not_be_read")
         self.assertEqual(len(drive.searches), 1)
@@ -269,7 +276,7 @@ class EveryQuestion(unittest.TestCase):
         finally:
             for _ in taken:
                 gt.DRIVE_PLACES.release()
-        self.assertLess(took, 3.5)
+        self.assertLess(took, 4.7)  # inside the answer's 4.8 s
         self.assertEqual((self.shown(out), out["skipped"].get("drive")), ([], "could_not_be_read"))
 
     def google(self, mime, body, pause=0.0, track=None):
@@ -414,7 +421,7 @@ class EveryQuestion(unittest.TestCase):
             took = time.monotonic() - began
         self.assertEqual(self.shown(out), ["Drive file Big"])  # the file that was best ranked answered
         self.assertEqual(seen[0], "ID0aaaa")  # and was the first to be worked on, though the others arrived first
-        self.assertLess(took, 3.5)
+        self.assertLess(took, 4.7)  # inside the answer's 4.8 s
         self.assertNotIn("drive", out["skipped"])
 
     def test_a_text_file_cut_at_the_limit_says_it_was_read_in_part(self):
@@ -549,6 +556,141 @@ class EveryQuestion(unittest.TestCase):
             got = gt._asked("drive", args, {"drive_search": search_then_stop, "drive_read": drive.read}, None)
         self.assertIsNone(got)
         self.assertEqual((len(drive.searches), drive.reads), (1, []))
+
+    def counted_google(self, mime="text/plain", body=b"The irrigation timer runs at six.\n"):
+        """A real Google over a made-up network that records every URL it is asked for."""
+        urls = []
+        google = self.google(mime, body)
+        inner = google.opener
+
+        def opener(request, timeout=None):
+            urls.append(request.full_url)
+            return inner(request, timeout=timeout)
+
+        google.opener = opener
+        return google, urls
+
+    def hit(self, file_id="ID123456", **over):
+        return {
+            "id": file_id,
+            "name": "Irrigation notes",
+            "mime_type": "text/plain",
+            "modified": "2026-12-20",
+            "web_view_link": "https://x",
+            **over,
+        }
+
+    def test_a_questions_read_skips_the_metadata_call_and_an_ordinary_read_keeps_it(self):
+        question = "What does the irrigation schedule say about the timer?"
+        google, urls = self.counted_google()
+        mark = drive_text.READ_FOR.set((self.hit(), time.monotonic() + 30))  # only the gateway's own code sets this
+        try:
+            out = google.drive_read("personal", "ID123456", None, question)
+        finally:
+            drive_text.READ_FOR.reset(mark)
+        self.assertEqual(out["name"], "Irrigation notes")
+        self.assertEqual([u for u in urls if "fields=id,name" in u], [])
+        self.assertEqual(len(urls), 1)  # the download only
+        google, urls = self.counted_google()
+        google.drive_read("personal", "ID123456")  # an ordinary read
+        self.assertEqual(len([u for u in urls if "fields=id,name" in u]), 1)
+        google, urls = self.counted_google()
+        mark = drive_text.READ_FOR.set((self.hit("ID999999"), time.monotonic() + 30))  # a hit of another file
+        try:
+            google.drive_read("personal", "ID123456", None, question)
+        finally:
+            drive_text.READ_FOR.reset(mark)
+        self.assertEqual(len([u for u in urls if "fields=id,name" in u]), 1)
+
+    def test_a_barred_name_in_the_search_hit_is_still_never_opened(self):
+        google, urls = self.counted_google()
+        mark = drive_text.READ_FOR.set((self.hit(), time.monotonic() + 30))
+        try:
+            with mock.patch.object(drive_text, "barred", lambda name: name == "Irrigation notes"):
+                with self.assertRaises(google_read.GoogleError) as seen:
+                    google.drive_read("personal", "ID123456", None, "What does the irrigation schedule say?")
+        finally:
+            drive_text.READ_FOR.reset(mark)
+        self.assertEqual(seen.exception.reason, "not_found")
+        self.assertEqual(urls, [])  # nothing was downloaded
+
+    def test_the_true_reason_of_a_failed_read_is_told_apart_and_users_see_one_reason(self):
+        import io
+        import urllib.error
+
+        def failing(error):
+            google, _ = self.counted_google()
+
+            def opener(request, timeout=None):
+                if "fields=id,name" in request.full_url:
+                    raise AssertionError("no metadata call")
+                raise error
+
+            google.opener = opener
+            return google
+
+        question = "What does the irrigation schedule say about the timer?"
+        cases = {
+            "google_5xx": urllib.error.HTTPError("u", 503, "x", {}, io.BytesIO(b"")),
+            "google_4xx": urllib.error.HTTPError("u", 403, "x", {}, io.BytesIO(b"")),
+            "network": urllib.error.URLError(OSError("down")),
+            "out_of_time": TimeoutError("slow"),
+        }
+        for why, error in cases.items():
+            drive = Drive()
+            google = failing(error)
+            before = gt.DRIVE_WHY[why]
+            out = self.ask(
+                "What does the irrigation schedule say about the timer?",
+                drive,
+                drive_read=lambda a, f, find, q, g=google, h=drive: g.drive_read(a, f, find, q),
+            )
+            self.assertEqual(out["skipped"].get("drive"), "could_not_be_read", why)
+            self.assertGreaterEqual(gt.DRIVE_WHY[why], before + 1, (why, dict(gt.DRIVE_WHY)))
+        self.assertTrue(all(re.fullmatch(r"[a-z_0-9]+", k) for k in gt.DRIVE_WHY))  # classes only: no name, no id
+        # no place to parse in the time there is
+        google, _ = self.counted_google(drive_text.XLSX, b"PK")
+        mark = drive_text.READ_FOR.set((self.hit(mime_type=drive_text.XLSX), time.monotonic() + 0.3))
+        google_read.PARSE.acquire()
+        try:
+            with self.assertRaises(google_read.GoogleError) as seen:
+                google.drive_read("personal", "ID123456", None, question)
+        finally:
+            google_read.PARSE.release()
+            drive_text.READ_FOR.reset(mark)
+        self.assertEqual((seen.exception.reason, seen.exception.why), ("google_unavailable", "no_place"))
+
+    def test_a_lower_file_that_fits_is_used_when_the_best_one_is_late_and_the_late_one_is_counted(self):
+        release, drive = threading.Event(), Drive()
+        rows = [
+            {"id": "f00000000", "name": FILES[0][0], "web_view_link": "https://x", "modified": "2026-12-22"},
+            {"id": "f00000001", "name": FILES[1][0], "web_view_link": "https://x", "modified": "2026-12-21"},
+        ]
+        rows[1]["name"] = FILES[0][0] + " copy"
+
+        def read(account, file_id, find, question):
+            if file_id == "f00000000":
+                release.wait(10)
+                return {}
+            got = drive.read(account, "f00000000", find, question)
+            return {**got, "name": rows[1]["name"], "web_view_link": "https://drive.example/copy"}
+
+        before = gt.DRIVE_WHY["out_of_time"]
+        try:
+            with mock.patch.object(gt, "DRIVE_SECONDS", 0.8):
+                out = self.ask(
+                    "What does the irrigation schedule say about the timer?",
+                    drive,
+                    drive_search=lambda *_a: {"results": rows},
+                    drive_read=read,
+                )
+        finally:
+            release.set()
+        self.assertEqual(self.shown(out), [f"Drive file {rows[1]['name']}"])
+        self.assertNotIn("drive", out["skipped"])
+        self.assertEqual(out.get("unreadable_files"), 1)  # the late one is counted, never named
+        self.assertGreaterEqual(gt.DRIVE_WHY["out_of_time"], before + 1)
+        self.assertNotIn("f00000000", str(out))
 
 
 if __name__ == "__main__":
