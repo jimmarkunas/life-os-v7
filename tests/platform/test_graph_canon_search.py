@@ -694,7 +694,9 @@ class Pages(unittest.TestCase):
         self.assertNotIn("Rule: Renew lease", text)
         self.assertNotIn("tulip", text)
         self.assertEqual(len(self.embed.pages), 3)  # only the rows that changed: two here, one on the table page
-        self.assertEqual(canon.CanonSearch(self.notion, self.path, self.embed).counts()["reread"], 0)
+        canon.CanonSearch(self.notion, self.path, self.embed)  # once only: nothing is marked again
+        with contextlib.closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM page WHERE NOT final").fetchone()[0], 0)
 
     def test_a_long_row_held_in_pieces_never_makes_the_next_row_a_header_or_loses_it(self):
         note = " ".join(["note"] * 150)
