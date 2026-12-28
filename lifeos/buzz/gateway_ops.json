@@ -7703,6 +7703,34 @@
       "revoked": false
     },
     {
+      "id": "g-graph-refresh-personal-drive_search",
+      "principal": "graph-refresh",
+      "tenant": "personal",
+      "account": "personal",
+      "tool": "drive_search",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-read-personal-drive",
+      "expires": "2027-11-28",
+      "revoked": false
+    },
+    {
+      "id": "g-graph-refresh-bytalos-calendar_events",
+      "principal": "graph-refresh-bytalos",
+      "tenant": "bytalos",
+      "account": "bytalos",
+      "tool": "calendar_events",
+      "purpose": "governed-google-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "google-rw-bytalos",
+      "expires": "2027-11-28",
+      "revoked": false
+    },
+    {
       "id": "g-graph-refresh-personal-granola_search",
       "principal": "graph-refresh",
       "tenant": "personal",
@@ -16397,6 +16425,30 @@
       "status": "synthetic"
     },
     {
+      "principal": "graph-refresh",
+      "tool": "drive_search",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-27",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "graph-refresh-bytalos",
+      "tool": "calendar_events",
+      "action": "read",
+      "provider": "google",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/google_read.py",
+      "as_of": "2026-12-27",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
       "principal": "mac-claude-code",
       "tool": "gmail_draft_create",
       "action": "write",
@@ -20491,6 +20543,11 @@
         "id": "graph-refresh",
         "kind": "agent",
         "workspace": "personal"
+      },
+      {
+        "id": "graph-refresh-bytalos",
+        "kind": "agent",
+        "workspace": "bytalos"
       },
       {
         "id": "hermes-librarian-bytalos",
