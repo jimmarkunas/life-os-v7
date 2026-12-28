@@ -14,9 +14,10 @@ from datetime import date, datetime, timedelta, timezone
 import re
 import time
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import ct_stamp, followup_threads
 from lifeos.platform.clock import CT
 from lifeos.platform.graph import graph_workspace_exclude as exclude
+from lifeos.platform.jira.jira_ticket import OWED_PROJECTS
 from lifeos.platform.notion.notion_ids import configured_id
 
 OPS = {
@@ -443,7 +444,8 @@ def _followup(state, now):
 
 
 def _jira_owed(state, now):
-    """Open tickets assigned to Jim that carry a due date: something he owes. Read now, never copied into a store."""
+    """Open tickets assigned to Jim that carry a due date: something he owes. Read now, never copied into a store.
+    Personal projects only; asked only while the switch COMMITMENTS says `on`."""
     source = "Jira: Jim's dated tickets"
     read = state.get("jira_owed")
     if read is None:
@@ -456,6 +458,7 @@ def _jira_owed(state, now):
         {"key": row["key"], "text": str(row.get("summary") or "")[:TITLE_CHARS], "due": row["due"]}
         for row in rows
         if row.get("due")
+        and row["key"].partition("-")[0] in OWED_PROJECTS
         and not exclude.left_out([row.get("summary") or ""])
         and not exclude.names_bytalos([row.get("summary") or ""])
     ]
@@ -497,9 +500,10 @@ def run(op, args, state):
         "people": _people,
         "todoist": _todoist,
         "followup": _followup,
-        "jira_owed": _jira_owed,
         "projects": _projects,
     }
+    if state.get("commitments_on"):
+        parts["jira_owed"] = _jira_owed
     timing = {}
 
     def timed(name):
@@ -515,11 +519,14 @@ def run(op, args, state):
         done = {name: pool.submit(timed, name) for name in parts}
         got = {name: future.result() for name, future in done.items()}
     vision, text = got["goals"]
+    commitments = {"todoist": got["todoist"], "followup": got["followup"]}
+    if "jira_owed" in got:
+        commitments["jira"] = got["jira_owed"]
     return {
         "goals": vision,
         "location": _location(now, text, got["pointers"]),
         "people": got["people"],
-        "commitments": {"todoist": got["todoist"], "followup": got["followup"], "jira": got["jira_owed"]},
+        "commitments": commitments,
         "projects": got["projects"],
         "seconds": timing,
         "generated_ct": _ct(now),
@@ -531,6 +538,7 @@ def wire(environ, state, sources):
     """Fill the state from the sources the gateway already holds: the Notion read client and fetcher, the people graph, the Todoist reader, the Followup read and the Jira search."""
     state.update(sources)
     state["zone"] = CT
+    state["commitments_on"] = followup_threads.switched_on(environ)
     state["ids"] = lambda name: configured_id(name, environ)
     state.setdefault("people_table", lambda since: read_people_table(since, environ))
 

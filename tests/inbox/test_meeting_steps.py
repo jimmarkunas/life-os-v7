@@ -8,6 +8,7 @@ from unittest import mock
 from lifeos.inbox import followup, meeting_steps as ms
 from lifeos.platform import followup_threads, granola_read, jim_context, socket_exchange
 from lifeos.platform.graph import graph_tools as gt
+from lifeos.platform.jira import jira_ticket
 
 DAY = date(2026, 12, 14)  # a Monday
 NOTES = """## Summary
@@ -48,6 +49,12 @@ class Parse(unittest.TestCase):
     def test_a_step_without_a_date_has_none(self):
         (step,) = ms.steps("### Action items\n- Jim: call the plumber", DAY)
         self.assertIsNone(step["due"])
+
+    def test_a_person_who_only_shares_the_first_name_is_not_jim(self):
+        (step,) = ms.steps("## Next steps\n- Jim Sample: send the form", DAY)
+        self.assertEqual((step["owner"], step["outcome"]), ("external", "Jim Sample: send the form"))
+        (step,) = ms.steps("## Next steps\n- Sam Example to send the form", DAY, owner_names=("sam", "samexample"))
+        self.assertEqual((step["owner"], step["outcome"]), ("jim", "Send the form"))
 
     def test_owner_names_come_from_the_setting(self):
         (step,) = ms.steps("## Next steps\n- Sam: file the form", DAY, owner_names=("sam",))
@@ -141,6 +148,7 @@ class JiraOwed(unittest.TestCase):
         {"key": "LIFE-2", "summary": "No date here", "due": None},
         {"key": "LIFE-3", "summary": "TGP filing", "due": "2026-12-31"},
         {"key": "LIFE-4", "summary": "Bytalos sample report", "due": "2026-12-31"},
+        {"key": "MEJ-5", "summary": "Sample of another project", "due": "2026-12-31"},
     ]
 
     def test_dated_own_tickets_are_read_now_and_client_matter_is_left_out(self):
@@ -148,6 +156,17 @@ class JiraOwed(unittest.TestCase):
         self.assertEqual(
             got["owed_by_jim"]["items"], [{"key": "LIFE-1", "text": "Renew the sample permit", "due": "2026-12-30"}]
         )
+
+    def test_only_the_personal_projects_are_asked_for(self):
+        self.assertTrue(jira_ticket.OWED_JQL.startswith("project in (LIFE, JFM) AND "))
+
+    def test_the_section_is_there_only_while_the_switch_is_on(self):
+        asked = []
+        for environ, there in (({}, False), ({"COMMITMENTS": "off"}, False), ({"COMMITMENTS": "on"}, True)):
+            state = {"people_table": lambda since: []}
+            jim_context.wire(environ, state, {"jira_owed": lambda n: asked.append(n) or self.ROWS})
+            got = jim_context.run("jim_context", {}, state)["commitments"]
+            self.assertEqual(("jira" in got, len(asked)), (there, int(there)))
 
     def test_no_reader_or_a_failing_one_says_unknown(self):
         now = datetime(2026, 12, 15, tzinfo=timezone.utc)

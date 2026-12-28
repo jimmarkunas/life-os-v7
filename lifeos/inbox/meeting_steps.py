@@ -8,12 +8,15 @@ from datetime import date, datetime, timedelta
 import re
 
 from lifeos.inbox import followup
-from lifeos.platform import granola_read, socket_exchange
+from lifeos.platform import canon_pages, granola_read, socket_exchange
 from lifeos.platform.graph import graph_workspace_exclude as exclude
 
 LOOKBACK_DAYS, MAX_MEETINGS, MAX_STEPS = 14, 20, 8
 PORT = 47341  # the helper's private endpoint on Oracle, the one the Granola job uses
-OWNER_NAMES = ("jim",)
+OWNER_NAMES = (
+    "jim",
+    canon_pages.REPO_OWNER,
+)  # the first name alone, or the full name written together; "Jim Sample" is not Jim
 _HEADING = re.compile(r"^\s*(?:#{1,6}\s*|\*\*)?\s*(next steps?|action items?|follow[\s-]?ups?)\b[^\n]*$", re.I)
 _OTHER_HEADING = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*]+\*\*\s*$)")
 _BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s+(.*\S)\s*$")
@@ -83,7 +86,7 @@ def steps(text, meeting_day, owner_names=OWNER_NAMES):
         else:
             continue  # no named owner: skipped
         what, due = _due(found["what"], meeting_day)
-        mine = found["who"].split()[0].casefold() in owner_names
+        mine = found["who"].replace(" ", "").casefold() in owner_names
         # The store keeps the words only, so another person's name stays in them, as "Waiting on Pat: review the draft" does
         outcome = followup.outcome_of(what[:1].upper() + what[1:] if mine else f"{found['who']}: {what}")
         if outcome is None:
