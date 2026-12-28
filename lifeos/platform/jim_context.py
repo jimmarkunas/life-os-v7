@@ -309,7 +309,9 @@ def person(name, state, now=None):
         elif words and not exclude.left_out({"relationship": words}):
             rows = _without_client_contacts(rows, got["contacts"], names, today, key_people["aliases"])
         else:
-            rows = [r for r in rows if not any(exclude.TGP.search(e) or exclude.names_bytalos([e]) for e in r["emails"])]
+            rows = [
+                r for r in rows if not any(exclude.TGP.search(e) or exclude.names_bytalos([e]) for e in r["emails"])
+            ]
         known = {
             other
             for other, email, other_name in got["others"]
@@ -356,9 +358,7 @@ def _without_client_contacts(rows, contacts, names, today, aliases):
         return email in emails or bool(cleaned) and _norm(cleaned[0]) in names
 
     kept = [
-        c
-        for c in contacts
-        if c[1] not in client and not (theirs(c[1], c[2]) and (not c[1] or c[3] in client_days))
+        c for c in contacts if c[1] not in client and not (theirs(c[1], c[2]) and (not c[1] or c[3] in client_days))
     ]
     return [r for r in rank_people(kept, today, aliases) if _norm(r["name"]) in names][:1]
 

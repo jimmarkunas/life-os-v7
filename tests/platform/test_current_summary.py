@@ -535,7 +535,9 @@ class OnePerson(unittest.TestCase):
         state["people_table"] = lambda _since: {"contacts": rows, "others": [], "fresh": {}}
         got = jim_context.person("Pat Sample", state)["people"]
         self.assertEqual([p["last_contact"] for p in got], ["2026-12-12"])  # never the client address's later day
-        rows.append(("calendar", "", "Pat Sample", day + timedelta(days=9), 1))  # the same meeting, listed with no address
+        rows.append(
+            ("calendar", "", "Pat Sample", day + timedelta(days=9), 1)
+        )  # the same meeting, listed with no address
         rows.append(("granola", at("pat", "sample.invalid"), "Pat Sample", day + timedelta(days=9), 1))
         got = jim_context.person("Pat Sample", state)["people"]
         self.assertEqual([p["last_contact"] for p in got], ["2026-12-12"])
