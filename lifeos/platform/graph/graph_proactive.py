@@ -8,10 +8,10 @@ open task moving it; a person met before who works at a target company with noth
 meeting is not among them: no link joins a commitment to a meeting, so no record can state it.) A link or a match that is
 only inferred is named as inferred, and the signal is marked so.
 
-Off by default behind one switch (GRAPH_PROACTIVE). It reads nothing itself: the caller gives the records and links that
-`graph_workspace_read.Reader` already allowed, and this module only works on them. It stores nothing: what Jim answered
-(`memory`) comes in and goes out as a plain dict for the existing approved mechanism to keep. It sends nothing. The result
-is text for a briefing that already exists; which briefing is the owner's choice and nothing here is wired to one.
+Off by default behind one switch (GRAPH_PROACTIVE). `detect` and `brief` work only on the records and links they are given;
+`for_caller` gets those through `graph_workspace_read.Reader`, under the caller's own live grants, and is the `signals` part
+of `jim_context`. Nothing is stored or sent here. A dismissal is one ordinary memory line that holds a code and no content;
+the code changes with the evidence, so a signal whose facts changed comes back.
 
 A signal needs a source on its records and links, or it is dropped. A signal Jim dismissed, marked known or incorrect, or
 that was shown with the same evidence, is not shown again until the evidence changes. A snoozed one waits for its date.
@@ -22,7 +22,8 @@ import hashlib
 import re
 from datetime import date, timedelta
 
-from lifeos.platform.graph import graph_workspace as gw
+from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
 
 LIFE, BUILD = ("Personal", "Bytalos", "TGP"), "Build"
 MAX_SHOWN, SOON, GOAL_WINDOW, MET = 3, 7, 60, 90
@@ -35,6 +36,11 @@ def enabled(value):
     return (value or "").strip().lower() in ("on", "1", "true", "yes")
 
 
+DISMISS = "Dismissed briefing signal "  # the memory line is this and the code, nothing else
+DISMISSED = re.compile(r"^\s*(?:\[decision\]\s*)?" + DISMISS + r"(sig-[a-p]{10})\b", re.IGNORECASE)
+HOW = f"If Jim dismisses one, store '{DISMISS}<code>' with memory_store (Personal), with no other words."
+
+
 def _day(text):
     try:
         return date.fromisoformat(str(text)[:10])
@@ -45,7 +51,6 @@ def _day(text):
 DONE = frozenset(
     {"done", "closed", "resolved", "complete", "completed", "cancelled", "canceled", "won't do", "wont do"}
 )
-TARGET = re.compile(r"^(?:notion|drive):target-companies$")  # the source labels that make a company a target
 CLIMB = 4  # links up from a task to the project or goal it belongs to
 
 
@@ -261,7 +266,7 @@ def detect(nodes, links, allowed, today):
         )
     # 3. a person met before who works at a target company, with no task or commitment about it open
     for cid, co in by_id.items():
-        if co["kind"] != "Company" or not TARGET.match(str(co.get("source"))):
+        if co["kind"] != "Company" or co.get("source") not in gwr.TARGETS:
             continue
         people = []
         for pid, edges in works.items():
@@ -408,3 +413,62 @@ def text(shown, degraded=()):
     if degraded:
         lines.append("Not checked, so quiet does not mean nothing: " + ", ".join(sorted(degraded)))
     return "\n".join(lines)
+
+
+# ------------------------------------------------------------------------------------------------ the daily picture
+
+
+def code(signal):
+    """The name of one signal with its present evidence. Letters only, so no filter reads it as a phone or card number."""
+    digest = hashlib.sha256((signal["key"] + _print(signal)).encode()).hexdigest()[:10]
+    return "sig-" + digest.translate(str.maketrans("0123456789", "ghijklmnop"))
+
+
+def wire(environ, dismissed):
+    """-> `signals(client id, today)` for jim_context, or None while the switch is off. `dismissed()` gives the codes Jim
+    dismissed."""
+    if not enabled(environ.get("GRAPH_PROACTIVE")):
+        return None
+    login = [
+        (environ.get("NEO4J_AURA_FREE_URI") or "").strip(),
+        (environ.get("NEO4J_AURA_FREE_USERNAME") or "").strip(),
+        (environ.get("NEO4J_AURA_FREE_PASSWORD") or "").strip(),
+    ]
+    try:
+        run = gw.AuraArea(gwr.Driver(*login, timeout=5)).run
+    except Exception:  # noqa: BLE001  no or a wrong login: the part says unknown and the gateway starts
+        run = None
+    return lambda client_id, today: for_caller(run, dismissed, client_id, today)
+
+
+def for_caller(run, dismissed, client_id, today, access=mcp_access.load):
+    """The `signals` part for one signed-in caller. It never breaks the pack around it: what cannot be read is named, and
+    when the dismissals cannot be read nothing is shown, because a dismissed signal must not come back."""
+    for facts in ({"credential": client_id}, {"oauth_client": client_id}):
+        reader = gwr.Reader(run, gw.NS_REAL, "http", facts, want=("Personal", "Bytalos"), access=access)
+        try:
+            reader._scope()
+        except gi.Refused as error:
+            if str(error) == "READER_UNKNOWN":
+                continue
+            break
+        except Exception:  # noqa: BLE001  an unreadable grant file is a no
+            break
+        try:
+            found = reader.cached(
+                ("signals", today.isoformat()), lambda r: detect(*r.signal_rows(), r._scope()[1], today)
+            )
+        except Exception:  # noqa: BLE001  never a message or a value
+            return {"status": "unknown", "source": "AuraDB workspace graph"}
+        try:
+            gone = dismissed() if reader.may("memory_recall") else None
+        except Exception:  # noqa: BLE001
+            gone = None
+        if gone is None:
+            return {"status": "unknown", "source": "Honcho memory (dismissed signals)"}
+        shown, _, _ = brief([s for s in found if code(s) not in gone], {}, today)
+        shown.sort(key=lambda s: _due_rank(s, today))
+        fields = ("title", "why_now", "evidence", "due", "effort", "confirmed", "next")
+        items = [{"code": code(s), **{f: s[f] for f in fields}} for s in shown]
+        return {"status": "ok", "source": "AuraDB workspace graph", "items": items, "dismiss": HOW}
+    return {"status": "not_allowed", "source": "AuraDB workspace graph"}

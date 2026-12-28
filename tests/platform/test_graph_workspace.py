@@ -307,7 +307,13 @@ class Read(unittest.TestCase):
         self.assertEqual([name for name, passed in result.items() if not passed], [])
 
     def test_every_statement_filters_by_workspace(self):
-        for text, ends in ((gwr.SEARCH, "n"), (gwr.COUNT, "n"), (gwr.STEP, "abr")):
+        for text, ends in (
+            (gwr.SEARCH, "n"),
+            (gwr.COUNT, "n"),
+            (gwr.STEP, "abr"),
+            (gwr.SIGNAL_RECORDS, "n"),
+            (gwr.SIGNAL_LINKS, "abrwc"),
+        ):
             for end in ends:
                 self.assertIn(f"{end}.ns = $ns AND {end}.ws IN $ws AND {end}.suppressed = false", text)
         self.assertFalse((gw.LOADER | gwr.STATEMENTS) & (graph_aura.READS | graph_aura.WRITES))  # the gateway has none
