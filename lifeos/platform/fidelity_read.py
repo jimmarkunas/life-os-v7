@@ -28,7 +28,7 @@ from lifeos.platform.money_summary import MISSING
 
 HOST = "https://production.plaid.com"
 READS = ("/accounts/balance/get", "/investments/holdings/get", "/investments/transactions/get")
-# Proposed Doppler reference names (LOS8-31); none is approved, so the reader cannot run until Jim approves them here.
+# The three reference names Jim approved (gate 47G, Dec 28 2026); the reader asks for no other.
 REFERENCES = ("PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET", "PLAID_FIDELITY_ACCESS_TOKEN")
 APPROVED_REFERENCES = frozenset(REFERENCES)  # exactly the three names Jim approved (gate 47G, Dec 28 2026)
 FIDELITY = "ins_12"  # Plaid's institution id for Fidelity; Jim checks it in the Plaid Dashboard before go-live

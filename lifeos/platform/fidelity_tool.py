@@ -165,6 +165,11 @@ def run(op, args, state):
             "reason": "disabled",
         }  # the kill switch: before any file or provider is touched
     path = state["path"]
+    if action == "read":
+        with LOCK:  # only the list is read under the lock; the provider calls run outside it, so a removal never waits for a read
+            rows = _load(path)
+            reader = _reader(state)
+        return _relabel(reader.read(_consents(rows), now=_now(state).isoformat()), _alias_map(reader, rows))
     with LOCK:
         rows = _load(path)
         if action == "accounts":
@@ -173,19 +178,16 @@ def run(op, args, state):
             rows = _sync(state, rows)
             _save(path, rows)
             return {"status": "ok", "accounts": _show(rows)}
-        if action == "remove":
-            alias = args.get("account")
-            hit = [r for r in rows if r["alias"] == alias] if isinstance(alias, str) else []
-            if not hit:
-                raise FidelityToolError("unknown_account")
-            hit[0]["revoked"], hit[0]["granted"] = True, False
-            _save(path, rows)  # written first: a restart can never bring it back
-            _reader(state).forget(_consents(rows))  # then told to the reader now: what it held for the account is gone
-            return {"status": "ok", "accounts": _show(rows)}
-        consents = _consents(rows)
-        reader = _reader(state)
-        answer = reader.read(consents, now=_now(state).isoformat())
-        return _relabel(answer, _alias_map(reader, rows))
+        alias = args.get("account")
+        hit = [r for r in rows if r["alias"] == alias] if isinstance(alias, str) else []
+        if not hit:
+            raise FidelityToolError("unknown_account")
+        hit[0]["revoked"], hit[0]["granted"] = True, False
+        _reader(state).forget(
+            _consents(rows)
+        )  # first: the reader drops what it holds and stops any read in flight, now
+        _save(path, rows)  # then the file; if this fails the call is an error but the account stays removed in memory
+        return {"status": "ok", "accounts": _show(rows)}
 
 
 def wire(environ, state):

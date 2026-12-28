@@ -93,6 +93,15 @@ class SignIn(unittest.TestCase):
         self.assertEqual(plaid.calls[-1], "/item/remove")
         self.assertNotIn(TOKEN, json.dumps(out))
 
+    def test_an_old_session_cannot_make_a_second_connection_once_a_token_is_kept(self):
+        plaid, sink = Plaid(), Sink()
+        session, _ = L.start(plaid, SECRETS.get, sink, "jim")
+        sink._has = True  # a connection was made meanwhile (another session, or this one finished twice)
+        self.assertEqual(L.finish(plaid, SECRETS.get, sink, session), {"status": "already_linked"})
+        self.assertNotIn("/item/public_token/exchange", plaid.calls)
+        self.assertEqual(sink.stored, {})
+        self.assertNotIn("made-up", repr(session))  # neither the link nor its token shows in a repr
+
     def test_only_the_approved_names_are_ever_asked_for(self):
         self.assertEqual(
             F.APPROVED_REFERENCES,
@@ -139,10 +148,13 @@ class StoreSink(unittest.TestCase):
             self.sink(code=1).put(L.TOKEN, TOKEN)
         self.assertEqual(str(caught.exception), "store_failed")  # no value in the error text
         stuck = Plaid()
+        failing = L.StoreCredentialSink(
+            run=lambda argv, **kw: Done(0, "" if "--list-names" in argv else b""), store="/s/s", place="/s/p"
+        )
         left = L.finish(
             lambda path, body: "provider_unreachable" if path == "/item/remove" else stuck(path, body),
             SECRETS.get,
-            self.sink(code=1),
+            failing,
             L.Session("u", "l"),
         )
         self.assertEqual(left, {"status": "store_failed_item_left"})
@@ -218,6 +230,55 @@ class Tool(unittest.TestCase):
         self.assertEqual(oct(os.stat(self.path).st_mode)[-3:], "600")
         with open(self.path) as f:
             self.assertEqual(set(json.load(f)[0]), {"id", "alias", "granted", "revoked"})  # no amount is kept
+
+    def test_a_removal_does_not_wait_for_a_read_in_flight_and_that_read_returns_nothing_of_the_account(self):
+        import threading
+
+        started, release = threading.Event(), threading.Event()
+
+        class Slow(Fake):
+            slow = False
+
+            def __call__(self, path, body):
+                if self.slow:
+                    started.set()
+                    release.wait(10)
+                return super().__call__(path, body)
+
+        fake = Slow(accounts=(A, B))
+        state = self.state(fake)
+        T.run("fidelity_read", {"action": "sync"}, state)
+        fake.slow = True
+        answers = []
+        reading = threading.Thread(target=lambda: answers.append(T.run("fidelity_read", {}, state)))
+        reading.start()
+        self.assertTrue(started.wait(10))
+        removing = threading.Thread(
+            target=lambda: T.run("fidelity_read", {"action": "remove", "account": "account_2"}, state)
+        )
+        removing.start()
+        removing.join(3)
+        self.assertFalse(removing.is_alive())  # the removal finished while the read was still waiting on the provider
+        release.set()
+        reading.join(10)
+        self.assertEqual(
+            answers[0], {"status": "unavailable", "reason": "consent_changed"}
+        )  # nothing of the read is used
+        self.assertEqual(sorted(state["reader"].held([F.AccountConsent(A, True)])), [])
+
+    def test_a_failed_write_is_an_error_but_the_account_stays_removed_in_memory(self):
+        state = self.state(Fake(accounts=(A, B)))
+        T.run("fidelity_read", {"action": "sync"}, state)
+        T.run("fidelity_read", {}, state)
+        os.chmod(self.dir.name, 0o500)
+        self.addCleanup(os.chmod, self.dir.name, 0o700)
+        if os.access(self.dir.name, os.W_OK):
+            self.skipTest("this account can write anywhere")
+        with self.assertRaises(T.FidelityToolError):
+            T.run("fidelity_read", {"action": "remove", "account": "account_2"}, state)
+        self.assertEqual(
+            list(state["reader"].held([F.AccountConsent(A, True), F.AccountConsent(B, True)])), ["account_1"]
+        )
 
     def test_a_removed_account_is_not_brought_back_by_a_later_sync(self):
         state = self.state(Fake(accounts=(A, B)))

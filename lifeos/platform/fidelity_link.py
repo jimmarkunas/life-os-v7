@@ -56,7 +56,7 @@ CODES = frozenset(
 class Session:
     """One started link. `link_token` is a short-lived credential: never in a repr, a log line or an answer."""
 
-    url: str
+    url: str = field(repr=False)  # the hosted link is a one-time sign-in address: not in a repr or a log line either
     link_token: str = field(repr=False)
 
 
@@ -159,6 +159,13 @@ def finish(post, resolve, sink, session):
     public = added[0].get("public_token")
     if not isinstance(public, str) or not public:
         return {"status": "not_finished"}
+    try:
+        if sink.has(
+            TOKEN
+        ):  # checked again right before the exchange: an old session can never make a second connection
+            return {"status": "already_linked"}
+    except Exception:  # noqa: BLE001
+        return {"status": "no_secret_store"}
     swapped = post("/item/public_token/exchange", {**ids, "public_token": public})
     if isinstance(swapped, str):
         return {"status": swapped}
