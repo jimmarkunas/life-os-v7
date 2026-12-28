@@ -806,7 +806,11 @@ def _jira_words(question):
     (out, left, run, day) neither ask nor count. Jira gets the words as written ("stale"), not as counted ("stal"): its
     own word endings would not meet the cut ones."""
     asked = drive_text.asked_words(question)
-    asked = (asked - jira_ticket.LOW - FIELD_WORDS) or asked
+    asked = (asked - jira_ticket.LOW) or asked
+    # a short question needs every word, a longer one three in five: a field word goes only when that asks no more of a ticket
+    fewer = asked - FIELD_WORDS
+    if fewer and jira_ticket.needed(len(fewer)) <= jira_ticket.needed(len(asked)):
+        asked = fewer
     written = {}
     for word in drive_text.cased(question):
         for stem in drive_text.asked_words(word):

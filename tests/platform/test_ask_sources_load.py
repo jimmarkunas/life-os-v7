@@ -44,6 +44,13 @@ class Load(unittest.TestCase):
         with mock.patch.object(tools, "_run", return_value={"status": "OK"}):
             self.assertEqual(tools.run("ask_sources", {}, {})["status"], "OK")
 
+    def test_a_field_word_goes_only_when_that_asks_no_more_of_a_ticket(self):
+        need = lambda q: tools.jira_ticket.needed(len(tools._jira_words(q)[0]))  # noqa: E731
+        self.assertEqual(
+            need("What is the due date for the kite tail in Springfield?"), 3
+        )  # three of five, not four of four
+        self.assertNotIn("finish", " ".join(tools._jira_words("Is the kite tail list finished?")[1]))
+
     def test_the_file_of_the_day_asked_comes_first(self):
         rows = [{"name": n} for n in ("Kite Weekly Sync \u2014 December 16", "Kite notes", "Kite Sync 12/9/26")]
         names = [r["name"] for r in tools._by_name(rows, "In the Kite Sync 12/9/26 document, what does a tail cost?")]
