@@ -205,6 +205,7 @@ DOMAIN_SECRETS = {  # the only secrets each domain job may see
         "GMAIL_OAUTH_REFRESH_TOKEN",
         "FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH",
         "FOLLOWUP_TODOIST_PERSONAL_TOKEN",
+        "IMESSAGE_ALERTS_HOST",
     },
     "outlook": DB | {"GCAL_CALENDAR_ID", "NTFY_TOPIC", "OUTLOOK_CLIENT_ID"},
     "bills": DB
