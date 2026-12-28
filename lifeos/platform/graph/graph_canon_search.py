@@ -34,7 +34,6 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 # page: courses, saved libraries and design files of others hang there.
 # Below those, added Dec 2026: single safe pages from beside and below the roots, never a branch that holds anything
 # doubtful: brand and design, how posts are written, Bytalos design, and two operations notes.
-# Last: the Saturn OS doctrine and its sections (Jim, Dec 28 2026). It hangs on the page above, so no root held it.
 ROOTS = (
     "ea9c199fb5ea9986",
     "4edeae72df22ed16",
@@ -73,7 +72,6 @@ ROOTS = (
     "e261bc6fb7483834",
     "8ba741346d8bdc1a",
     "3627cef02b0e4c53",
-    "cd11904c7accec47",
 )
 BRANCHES = 14  # that many of them, the first, are whole branches; the rest are single pages
 # A table of job adverts. The listing leaves out most of its older rows; they are counted and not read.
@@ -81,7 +79,7 @@ ADVERTS = ("33d643ff4fa4edb4",)
 # The head of a table of test questions with their answers: such a page would answer the test with itself.
 _TEST = re.compile(r"(?:^|\| *)questions?\b.*\| *(?:right|correct|expected) answers?\b", re.I)
 # One rule of the doctrine is for three assistants only, and an answer here goes to every one of them.
-_KEPT_BACK = re.compile(r"\bSAT-P15 the well test\b|\bis the well clean\b", re.I)
+_KEPT_BACK = re.compile(r"^\W*SAT-P15\b|\bSAT-P15 the well test\b|\bis the well clean\b", re.I)
 # Money papers of an earlier job hang below career.
 _MONEY = re.compile(r"\bpay ?(?:stub|slip|check)s?\b|\bw-?2(?:.?s)?\b|\bunemployment\b|\btax (?:return|form)s?\b", re.I)
 # A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays; what
@@ -378,6 +376,13 @@ class CanonSearch:
             for page in {page for page, text in tests if _TEST.search(text)}:
                 db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
                 db.execute("DELETE FROM passage WHERE page = ?", (page,))
+            # and so for the one rule kept back: its passages may be held since a release without this rule
+            held = db.execute(
+                "SELECT rowid, heading || char(10) || text FROM words WHERE heading || text LIKE '%well%' OR heading LIKE '%SAT-P15%'"
+            )
+            for ident in [ident for ident, text in held if _KEPT_BACK.search(text)]:
+                db.execute("DELETE FROM words WHERE rowid = ?", (ident,))
+                db.execute("DELETE FROM passage WHERE id = ?", (ident,))
             if (
                 self._about(db, "below") != "1"
             ):  # nobody wrote down yet what hangs below the pages: each is read once more

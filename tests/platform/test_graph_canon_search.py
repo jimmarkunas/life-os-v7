@@ -447,7 +447,10 @@ class Pages(unittest.TestCase):
             block("paragraph", "Ask about the kite anchors."),
         )
         self.notion.edit(RULES, *secret, *kept)
-        search = self.search()
+        with mock.patch.object(canon, "_KEPT_BACK", canon.re.compile("nothing")):  # a release before this rule held it
+            search = self.search()
+        self.assertTrue(search.ask("kite anchors", {})["facts"])
+        search._load()
         with search._open() as db:
             text = "\n".join(f"{h} {t}" for h, t in db.execute("SELECT heading, text FROM words"))
         self.assertIn("Offer two kites", text)
