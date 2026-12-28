@@ -35,6 +35,7 @@ ESTIMATE = {
     "connection": "low (estimate: one message)",
     "neglected": "low (estimate: one task to write)",
 }  # of its next step
+NAME_MATCH = "-name-match"  # how the source of a link ends when only the name ties the person to it
 TICKETS = 5000  # the JFM numbers a hashed record key is compared with
 
 
@@ -84,7 +85,7 @@ def _tickets(kind):
 def _ref(item):
     """What to look up: the ticket of a Jira record, else a plain word for what it is. A record holds no page link, and its
     own key is never shown."""
-    matched = ", matched by name" if item["source"].endswith("-name-match") else ""
+    matched = ", matched by name" if item["source"].endswith(NAME_MATCH) else ""
     if item.get("type") == "WORKS_AT":  # who says so and since when, so that a reader can judge it
         name = next(
             (n for lists in gw.G2_LIST.values() for n, labels in lists.items() if item["source"] in labels), None
@@ -330,18 +331,22 @@ def detect(nodes, links, allowed, today):
         if about:
             continue
         (day, m), person, pid, w = max(people, key=lambda x: x[0][0])
+        who, at = _name(person), f"{_name(co)}, a target company"
+        by_name = any(k["source"].endswith(NAME_MATCH) for k in (m, w))  # maybe another person of the same name
         out.append(
             _signal(
                 "connection",
                 [cid],
-                f"You met {_name(person)} on {day.isoformat()}; they work at {_name(co)}, a target company",
+                f"A contact named {who} works at {at}; you met someone of that name on {day.isoformat()}"
+                if by_name
+                else f"You met {who} on {day.isoformat()}; they work at {at}",
                 "no open task or commitment mentions it",
                 [m, w, co],
                 "low",
                 {co["ws"]},
                 today,
-                confirmed=m.get("basis") == "confirmed" and w.get("basis") == "confirmed",
-                next_step=f"Think about writing to {_name(person)}",
+                confirmed=not by_name and m.get("basis") == "confirmed" and w.get("basis") == "confirmed",
+                next_step=f"Think about writing to {who}",
                 timing=f"no deadline; last met {day.isoformat()}",
                 facts=[f"met {day.isoformat()}", co["source"], w["source"], pid, m["source"], m["dst"]],
             )
