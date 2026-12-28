@@ -73,7 +73,7 @@ def classify(item):
     if ended:
         kind = "outcome_ended"  # a finished ticket ends its outcome (a reopened one comes back as open)
     return {
-        **({"ticket_ended": True} if ended else {}),  # it ends a stored row only when every link on it is finished
+        **({"ticket_ended": True} if ended else {}),  # a row closes only when all its links are finished
         "kind": kind,
         "outcome_key": outcome,
         "owner": owner,

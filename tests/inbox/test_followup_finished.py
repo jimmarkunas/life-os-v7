@@ -145,37 +145,75 @@ class Finished(unittest.TestCase):
         counts = made.run()
         self.assertEqual((counts["closed_status"], resolutions(made)), (1, ["closed"]))
 
-    def test_f_a_row_closes_only_when_every_link_on_it_reads_as_done(self):
+    def twice(self, made):
+        """Two runs in a row on the same store, the second with nothing new to read -> the counts of both."""
+        first = made.run()
+        made.rows["jira"] = []
+        made.wiring = S.Wiring(**{**made.wiring.__dict__, "captures": lambda w, a: []})
+        return first, made.run(at=T0 + timedelta(hours=1))
+
+    def links(self, made):
+        return [t["source_refs"] for t in made.store.threads("personal", ACCOUNT)]
+
+    def test_f_a_row_stays_open_and_keeps_its_links_until_every_link_is_done(self):
+        many = [f"{BASE}/browse/JFM-{n}" for n in range(1, 6)]
         for links, answer, left, unread in (
             ([JFM, JFM2], {"JFM-1": "done", "JFM-2": "open"}, "open", 0),
             ([JFM, JFM2], {"JFM-1": "done"}, "open", 1),  # JFM-2 cannot be read: counted, the row stays
-            ([JFM, MEETING], {"JFM-1": "done"}, "open", 0),  # a meeting link is no ticket: the row stays
+            ([JFM, MEETING], {"JFM-1": "done"}, "open", 0),  # the meeting is not read again: its link still counts
             ([JFM, JFM2], {"JFM-1": "done", "JFM-2": "done"}, "closed", 0),
+            (many, dict.fromkeys(("JFM-1", "JFM-2", "JFM-3", "JFM-4", "JFM-5"), "done"), "closed", 0),
         ):
             made = rig({"jira": lambda ref, keys, answer=answer: answer})
             seed(made, links=links)
-            counts = made.run()
-            self.assertEqual((resolutions(made), counts["not_readable"]), ([left], unread), links)
-            self.assertEqual(counts["closed_status"], 1 if left == "closed" else 0)
+            first, second = self.twice(made)
+            self.assertEqual((resolutions(made), first["not_readable"]), ([left], unread), links)
+            self.assertEqual((first["closed_status"], second["closed"]), (int(left == "closed"), 0), links)
+            self.assertEqual(self.links(made), [sorted(links)])
 
-    def test_g_a_finished_ticket_ends_only_a_row_every_link_of_which_is_finished(self):
-        for links, left in (([MEETING], "open"), ([JFM, MEETING], "open"), ([JFM, JFM2], "open"), ([JFM], "closed")):
-            made = rig()
-            seed(made, links=links)  # the same words as the finished ticket
-            made.rows["jira"] = [ticket(status="ended")]
-            made.run()
-            self.assertEqual(resolutions(made), [left], links)
+    def test_g_new_evidence_with_the_same_words_keeps_the_outcome_open(self):
+        meeting = {
+            **followup.classify({"source": "jira", "title": f"Waiting on {OUTCOME}", "link": JFM, "observed_at": ""}),
+            "workspace": "personal",
+            "link": MEETING,
+            "observed_at": "2026-11-16T18:00:00+00:00",
+        }
+        ended, new = ticket(status="ended"), ticket("JFM-2")
+        for stored, tickets, steps, left in (
+            ([JFM], [new], [], "open"),  # the stored ticket is done, a new one is open
+            ([JFM], [], [meeting], "open"),
+            ([JFM], [ended], [meeting], "open"),
+            ([MEETING], [ended], [], "open"),
+            (None, [ended, new], [], "open"),  # nothing stored: the open ticket is saved
+            ([JFM], [ended], [], "closed"),
+        ):
+            made = rig({"jira": lambda ref, keys: {k: "done" if k == "JFM-1" else "open" for k in keys}})
+            made.wiring = S.Wiring(**{**made.wiring.__dict__, "captures": lambda w, a, steps=steps: steps})
+            if stored:
+                seed(made, links=stored)
+            made.rows["jira"] = tickets
+            self.twice(made)
+            self.assertEqual(resolutions(made), [left], (stored, tickets, steps))
 
     def test_h_only_a_row_whose_every_link_is_an_engineering_ticket_closes(self):
-        made = rig()
-        seed(made, links=[LIFE, MEETING], outcome="the release notes for Dana Lee")
-        counts = made.run()
-        self.assertEqual((counts["closed_engineering"], resolutions(made)), (0, ["open"]))
-        made = rig()
-        seed(made, links=[LIFE, f"{BASE}/browse/LIFE-6"], outcome="the release notes")
-        self.assertEqual((made.run()["closed_engineering"], resolutions(made)), (1, ["closed"]))
+        for links, closed, left in (([LIFE, MEETING], 0, "open"), ([LIFE, f"{BASE}/browse/LIFE-6"], 1, "closed")):
+            made = rig()
+            seed(made, links=links, outcome="the release notes")
+            first, second = self.twice(made)
+            self.assertEqual((first["closed_engineering"], second["closed"], resolutions(made)), (closed, 0, [left]))
 
-    def test_i_the_person_is_read_from_to_or_with_at_the_end_before_a_verb(self):
+    def test_j_of_six_links_the_open_one_is_kept(self):
+        for last in (f"{BASE}/browse/JFM-6", f"{BASE}/mail/z"):
+            made = rig({"jira": lambda ref, keys: {k: "open" if k == "JFM-6" else "done" for k in keys}})
+            seed(made, links=[f"{BASE}/browse/JFM-{n}" for n in range(1, 6)])
+            step = {"kind": "waiting_on", "outcome_key": OUTCOME, "owner": "external", "workspace": "personal"}
+            step |= {"title": OUTCOME, "link": last, "observed_at": "2026-11-16T18:00:00+00:00"}
+            made.wiring = S.Wiring(**{**made.wiring.__dict__, "captures": lambda w, a, step=step: [step]})
+            self.twice(made)
+            self.assertEqual(resolutions(made), ["open"])
+            self.assertIn(last, self.links(made)[0])
+
+    def test_i_the_person_is_read_after_a_person_verb_then_before_a_colon_then_at_the_end(self):
         self.assertEqual(
             [
                 followup_threads.person_in(w)
@@ -184,11 +222,12 @@ class Finished(unittest.TestCase):
                     "Share Budget with Dana Lee",
                     "Pay Rent",
                     "Update Notes",
-                    "Email Pat Sample: plan detail",
+                    "Email Pat Sample: plan",
+                    "Pat Sample: send the notes to Lee Example",
                     "Call Dana about the lease",
                 )
             ],
-            ["Pat", "Dana Lee", None, None, "Pat Sample", "Dana"],
+            ["Pat", "Dana Lee", None, None, "Pat Sample", "Pat Sample", "Dana"],
         )
 
     def test_e_a_reopened_ticket_comes_back_as_open(self):
@@ -198,8 +237,9 @@ class Finished(unittest.TestCase):
         self.assertEqual(resolutions(made), ["closed"])
         made.wiring = S.Wiring(**{**made.wiring.__dict__, "status": {"jira": lambda ref, keys: {"JFM-1": "open"}}})
         made.rows["jira"] = [ticket(updated="2026-11-17T19:00:00+00:00")]  # reopened: changed, not finished
-        made.run(at=T0 + timedelta(days=1, hours=1))
-        self.assertEqual(resolutions(made), ["open"])
+        for hours in (25, 26):
+            made.run(at=T0 + timedelta(hours=hours))
+            self.assertEqual(resolutions(made), ["open"])
 
 
 if __name__ == "__main__":
