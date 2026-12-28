@@ -174,6 +174,9 @@ def private_line(line, by=None):
 # Set by the question for the thread of one read: a callable (deadline -> bool) that returns True once every better-ranked file
 # of the same question has been worked on (or has failed), so the best file takes the one parsing place first.
 PARSE_TURN = contextvars.ContextVar("drive_parse_turn", default=None)
+# Set by the gateway's own question code only (never by a caller): the search hit of the file about to be read, and the
+# monotonic time the answer's Drive work must end by. Public drive_read has no such argument.
+READ_FOR = contextvars.ContextVar("drive_read_for", default=None)
 TOP_CHARS = 4000  # the start of a file is always checked: a file that answers by its name shows its start
 
 
