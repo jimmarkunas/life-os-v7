@@ -361,19 +361,54 @@ class Pages(unittest.TestCase):
         search = self.search()
         read = search._rows
         changed = [False]
+        snapshot = {}
+        question = "kite launch people"
+        asked = canon._known(canon.small(self.embed(question, True)))
 
         def during_question(db, where, values):
             rows = read(db, where, values)
             if where == "id" and not changed[0]:
                 changed[0] = True
-                self.notion.edit(RULES, block("table", "Kite launch 99 | new version"))
+                snapshot.update(
+                    db.execute("SELECT p.id, p.vector FROM passage p WHERE p.page = ?", (RULES,)).fetchall()
+                )
+                self.notion.edit(RULES, block("table", "Frame green | new version"))
                 search._read(RULES)
             return rows
 
+        complete = search._complete
+
+        def same_snapshot(db, text, shown, rows, near, measure):
+            for ident, row in rows.items():
+                if row[0] == RULES and ident in snapshot:
+                    expected = canon._close(asked, canon._known(snapshot[ident]))
+                    self.assertAlmostEqual(measure(ident), expected)
+            return complete(db, text, shown, rows, near, measure)
+
         search._rows = during_question
-        facts = search.ask("kite launch people", {})["facts"]
-        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 3))
+        search._complete = same_snapshot
+        facts = search.ask(question, {})["facts"]
+        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 5))
+        self.assertTrue(
+            all("Kite launch " in f["value"] for f in facts if f["title"] == "Launching")
+        )  # one SQLite snapshot pairs old text with old vectors
         self.assertTrue(any("Kite launch 0 | people" in fact["value"] for fact in facts))
+        self.assertFalse(any("Frame green | new version" in fact["value"] for fact in facts))
+
+        excluded = self.search()
+        old_rows = excluded._rows
+        removed = [False]
+
+        def remove_page_during_question(db, where, values):
+            rows = old_rows(db, where, values)
+            if where == "id" and not removed[0]:
+                removed[0] = True
+                excluded._keep(RULES, None, [], True)
+            return rows
+
+        excluded._rows = remove_page_during_question
+        facts = excluded.ask(question, {})["facts"]
+        self.assertFalse(any(f["title"] == "Launching" for f in facts))
 
         other = "9" * 32
         self.notion.nodes[OUTSIDE] = ["Other root", None]

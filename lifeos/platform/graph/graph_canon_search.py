@@ -922,6 +922,21 @@ class CanonSearch:
             rows = {**self._rows(db, "page", list(pages)), **rows}
             shown = self._complete(db, question, shown, rows, near or [], measure)
             shown, past = self._in_order(shown, rows)
+            db.commit()  # keep the answer's snapshot consistent, then recheck current approval
+            pages = {rows[ident][0] for ident in shown}
+            eligible = {
+                page
+                for (page,) in db.execute(
+                    f"SELECT id FROM page WHERE final = 1 AND id IN ({','.join('?' for _ in pages)})",
+                    list(pages),
+                )
+            }
+            shown = [ident for ident in shown if rows[ident][0] in eligible]
+            past = {
+                ident: newer
+                for ident, newer in past.items()
+                if rows[ident][0] in eligible and (newer is None or rows[newer][0] in eligible)
+            }
         for ident in shown:
             _, title, heading, text, edited = rows[ident]
             newer = past.get(ident)
