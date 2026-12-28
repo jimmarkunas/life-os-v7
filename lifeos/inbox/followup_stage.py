@@ -145,10 +145,8 @@ _NATIVE = (
 
 def _native(link):
     """-> (source, its id) of a stored row's source link, or (None, None)."""
-    for source, pattern in _NATIVE:
-        if found := pattern.search(str(link or "")):
-            return source, found.group(1)
-    return None, None
+    hits = ((source, pattern.search(str(link or ""))) for source, pattern in _NATIVE)
+    return next(((source, found.group(1)) for source, found in hits if found), (None, None))
 
 
 def _finished(wiring, workspace, account, threads, now):
@@ -287,15 +285,17 @@ def reconcile(wiring, scope, live, now):
                 proof = digest(json.dumps(sorted({i["link"] for i in groups[key]}) + ["closed"]))
                 shut = wiring.store.resolve(workspace, account, key, "closed", proof, now)
                 counts["closed"] += shut
-            for reason, threads in (
-                ("closed_status", [t for t in stored if t["outcome"] in finished]),
-                ("closed_engineering", engineering),
-            ):
-                for t in threads:
-                    proof = digest(json.dumps(sorted(t.get("source_refs") or ()) + [reason]))
-                    shut = wiring.store.resolve(workspace, account, t["outcome"], "closed", proof, now)
-                    counts["closed"] += shut
-                    counts[reason] += shut
+            ending = [("closed_status", t) for t in stored if t["outcome"] in finished]
+            ending += [("closed_engineering", t) for t in engineering]
+            for reason, thread in ending:
+                try:  # one row that cannot be closed leaves the others to close; the run is DEGRADED
+                    proof = digest(json.dumps(sorted(thread.get("source_refs") or ()) + [reason]))
+                    shut = wiring.store.resolve(workspace, account, thread["outcome"], "closed", proof, now)
+                except (FollowupRejected, FollowupStoreError):
+                    degraded = True
+                    continue
+                counts["closed"] += shut
+                counts[reason] += shut
             first = (ok_sources or [s for s in wanted if s in SOURCES])[:1]
             for source in first:
                 cursor = (deltas[(source, workspace, account)].next_checkpoint or now).isoformat() if ok_sources else ""
