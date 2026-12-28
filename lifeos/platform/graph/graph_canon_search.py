@@ -19,7 +19,7 @@ import textwrap
 import threading
 import time
 
-from lifeos.platform import drive_text, memory_honcho, source_lookup
+from lifeos.platform import memory_honcho, secret_mask, source_lookup
 from lifeos.platform.graph import graph_connected, graph_index
 from lifeos.platform.graph.graph_workspace_exclude import TGP
 from lifeos.platform.notion import notion_pages
@@ -28,7 +28,8 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 # The approved root pages: the start of a sha256 of each id, as this repository is public. In this order: product and
 # development, infrastructure, assistant configuration, goals, the Bytalos plan, the application protocol, career; then what
 # hangs beside career: resume and portfolio, the content calendar, three brand strategies, and the table of
-# career evidence. The page above them is no root: health, money, tokens and client notes hang there too, and
+# career evidence; and the doctrine every assistant follows (without the one rule named in _KEPT_BACK). The page above them
+# is no root: health, money, tokens and client notes hang there too, and
 # the pages on how Jim writes hold family stories and words of clients. Nor is the brand
 # page: courses, saved libraries and design files of others hang there.
 # Below those, added Dec 2026: single safe pages from beside and below the roots, never a branch that holds anything
@@ -47,6 +48,7 @@ ROOTS = (
     "6464953a8c12f1e4",
     "c2a13090e34a33ba",
     "f860db6bc6b164dd",
+    "cd11904c7accec47",
     "faa255759f770994",
     "238ae5409423b8dc",
     "d6432003da5ac948",
@@ -71,10 +73,13 @@ ROOTS = (
     "8ba741346d8bdc1a",
     "3627cef02b0e4c53",
 )
+BRANCHES = 14  # that many of them, the first, are whole branches; the rest are single pages
 # A table of job adverts. The listing leaves out most of its older rows; they are counted and not read.
 ADVERTS = ("33d643ff4fa4edb4",)
 # The head of a table of test questions with their answers: such a page would answer the test with itself.
 _TEST = re.compile(r"(?:^|\| *)questions?\b.*\| *(?:right|correct|expected) answers?\b", re.I)
+# One rule of the doctrine is for three assistants only, and an answer here goes to every one of them.
+_KEPT_BACK = re.compile(r"^\W*SAT-P15\b|\bSAT-P15 the well test\b|\bis the well clean\b", re.I)
 # Money papers of an earlier job hang below career.
 _MONEY = re.compile(r"\bpay ?(?:stub|slip|check)s?\b|\bw-?2(?:.?s)?\b|\bunemployment\b|\btax (?:return|form)s?\b", re.I)
 # A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays; what
@@ -203,8 +208,7 @@ def mark(ident):
 
 
 def _open(block):
-    """What a block shows: its lines without the rows that hold a value in a private column, each table judged by itself and
-    whole, with its header. A nested block has lost its type: from a short line on that is a title and says old, with more
+    """What a block shows: its lines, each table by itself and whole, each value with its column's title. A nested block has lost its type: from a short line on that is a title and says old, with more
     below it, the rest is left out."""
     lines, out = block["lines"], []
     table = {n: at for at, (first, end) in enumerate(block.get("tables") or (), 1) for n in range(first, end)}
@@ -215,43 +219,23 @@ def _open(block):
         if at is False:
             out += [x for n in run for x in lines[n].split("\n")]
             continue
-        text, _ = drive_text.table([(n, lines[n].split(" | ")) for n in run], "t")
-        out += _headed(text)
-    return out
-
-
-def _headed(text):
-    """The lines of one table as `drive_text.table` wrote them: the header row, and each row with its column headings
-    in front of its values ("Status: Done | Owner: Pat"), so a row read by itself still says what each value is."""
-    head, out = None, []
-    for line in (x for x in text.split("\n") if x):
-        tag, _, body = line.partition("] ")
-        if body == drive_text.LEFT_OUT or line == drive_text.LEFT_OUT:
-            continue
-        cells = body.split(" | ")
-        if tag.endswith(", header"):
-            head = cells
-            out.append(body)
-        elif head and len(cells) == len(head):
-            out.append(" | ".join(f"{h}: {c}" for h, c in zip(head, cells) if c and h))
-        else:
-            out.append(body)
+        out += secret_mask.table([lines[n].split(" | ") for n in run])
     return out
 
 
 def passages(page):
     """The page in pieces of at most SIZE characters with their heading, a table row by itself. A section or toggle whose
-    own title says it is old is left out with all below it, and so is every private line, before anything is cut. A page
+    own title says it is old is left out with all below it, and every secret value is hidden, before anything is cut. A page
     with a table of test questions and their answers gives nothing."""
     if any(_TEST.search(line) for block in page["top"] for line in block["lines"] if " | " in line):
         return []
     out, heading, body, old = [], "", [], None
 
     def flush():
-        lines = drive_text.safe("\n".join([heading, *body])).split("\n")
-        top = heading[:120] if lines[0] == heading else ""  # a private heading is gone, and what it names with it
+        lines = secret_mask.text("\n".join([heading, *body])).split("\n")
+        top = lines[0][:120]
         room, piece = SIZE - len(top) - 1, ""
-        for line in lines[1:] if lines[0] == heading else lines:
+        for line in lines[1:]:
             row = " | " in line
             for part in textwrap.wrap(line, room):
                 if piece and (row or len(piece) + len(part) >= room):
@@ -341,6 +325,7 @@ class CanonSearch:
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
         self._changing = threading.Lock()  # what is held here and what the file holds change together
         self._listed, self.failed, self.whole, self.gave_up = None, 0, False, False
+        self.not_shown = 0
         try:
             self._load()
         except (sqlite3.DatabaseError, ValueError, TypeError):  # damaged: it holds nothing that Notion does not have
@@ -370,6 +355,13 @@ class CanonSearch:
             for page in {page for page, text in tests if _TEST.search(text)}:
                 db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
                 db.execute("DELETE FROM passage WHERE page = ?", (page,))
+            # and so for the one rule kept back: its passages may be held since a release without this rule
+            held = db.execute(
+                "SELECT rowid, heading || char(10) || text FROM words WHERE heading || text LIKE '%well%' OR heading LIKE '%SAT-P15%'"
+            )
+            for ident in [ident for ident, text in held if _KEPT_BACK.search(text)]:
+                db.execute("DELETE FROM words WHERE rowid = ?", (ident,))
+                db.execute("DELETE FROM passage WHERE id = ?", (ident,))
             if (
                 self._about(db, "below") != "1"
             ):  # nobody wrote down yet what hangs below the pages: each is read once more
@@ -378,6 +370,10 @@ class CanonSearch:
                 again = [(i,) for (i,) in db.execute("SELECT id FROM page") if i not in adverts]
                 db.executemany("UPDATE page SET final = 0 WHERE id = ?", again)
                 self._about(db, "below", "1")
+            if self._about(db, "tables") != "1":  # rows and tables were left out before: each page is read once more
+                db.execute("UPDATE page SET final = 0")
+                self._about(db, "tables", "1")
+                self._about(db, "whole", "0")  # not complete before each page was read again
             self.whole = self._about(db, "whole") == "1"
             self._vectors = {}
             for ident, _, vector in db.execute(
@@ -439,8 +435,8 @@ class CanonSearch:
                     concurrent.futures.wait([reading], 1)
                 reading.result()
             self._measure()
-            # "complete" only when every page known, every approved root included, has been read: one that could not be
-            # read, or a root not yet listed or read, keeps the answer saying that pages are still loading
+            # "complete" only when every page known, every approved branch included, has been read: one that could not be
+            # read, or a branch not yet listed or read, keeps the answer saying that pages are still loading
             if (full or was) and self.failed == 0 and self._roots_read():
                 with self._open() as db:
                     self._about(db, "whole", "1")
@@ -451,11 +447,13 @@ class CanonSearch:
             self._listed = time.monotonic() if full else self._listed
 
     def _roots_read(self):
-        """True when every approved root is known and, for a page, read; a table is known when its rows were asked for."""
+        """True when every approved branch is known and every known root page is read; a table is known when its rows were
+        asked for. A single page that a full round of Notion did not show is not loading: it is counted, not waited for."""
         with self._open() as db:
             nodes = {mark(i): kind for i, kind in db.execute("SELECT id, kind FROM node")}
             read = {mark(i) for (i,) in db.execute("SELECT id FROM page")}
-        return all(r in nodes and (nodes[r] != "page_id" or r in read) for r in ROOTS)
+        self.not_shown = sum(r not in nodes for r in ROOTS)
+        return all(r in nodes for r in ROOTS[:BRANCHES]) and all(r in read for r in ROOTS if nodes.get(r) == "page_id")
 
     def _unfinished(self):
         """Pages are known that are not read: the answer says so until they are."""
@@ -638,6 +636,7 @@ class CanonSearch:
             in_table = self._get(db, ident, "page_id")[1].startswith("data_source_id:")
         row = _shown(self._client.call("GET", f"/pages/{ident}").get("properties") or {}) if in_table else ""
         cut = passages({**got, "top": [{"type": "paragraph", "lines": [row]}, *got["top"]]} if row else got)
+        cut = [(heading, text) for heading, text in cut if not _KEPT_BACK.search(f"{heading}\n{text}")]
         below = self._below(got["text"].replace("-", ""))  # first: a page whose children are not known is read again
         # Notion gives the minute of an edit, so what was read within two minutes of it is read again
         final = now - got["modified"].timestamp() > 120
@@ -686,7 +685,7 @@ class CanonSearch:
                 edited = got["modified"].strftime("%Y-%m-%dT%H:%M:%S.000Z")
                 db.execute("INSERT INTO page VALUES (?, ?, ?)", (ident, edited, int(final)))
                 db.execute("UPDATE node SET edited = ? WHERE id = ?", (edited, ident))
-                title = drive_text.safe(got["title"])
+                title = secret_mask.line(got["title"])
                 for heading, text in dict.fromkeys(cut):
                     vector = vectors.get((heading, text))
                     at = db.execute("INSERT INTO passage (page, vector) VALUES (?, ?)", (ident, vector)).lastrowid
@@ -740,6 +739,7 @@ class CanonSearch:
                 "passages": one("passage"),
                 "unmeasured": one("passage WHERE vector IS NULL"),
                 "failed": self.failed,
+                "roots_not_shown": self.not_shown,
                 "left_out": json.loads(self._about(db, "left_out") or "{}"),
             }
 
@@ -859,6 +859,36 @@ class CanonSearch:
         best = self._merge([i for i in near if i in good], [i for i in worded if i in good])[:1]
         return {i: rows[i] for i in best}
 
+    def _fields(self, db, question):
+        """The table row whose own title is asked about, when the question names one of its columns ("What is the status of
+        the Kite plan?"): its fields in one passage. Its page speaks of the subject everywhere, so by rank this one line
+        is easily lost behind the page's text."""
+        words = self._words(question)
+        if not words:
+            return None
+        find = "SELECT rowid FROM words WHERE words MATCH ?"
+        count = {w: len(db.execute(find, (f'"{w}"',)).fetchall()) for w in words}
+        titled = {w: {i for (i,) in db.execute(find, (f'title : "{w}"',))} for w in words}
+        every = db.execute("SELECT count(*) FROM passage").fetchone()[0]
+        weight = {w: math.log((every + 1) / (n + 0.5)) for w, n in count.items()}
+        rows = db.execute(
+            "SELECT p.id, w.title, w.text FROM words w JOIN passage p ON p.id = w.rowid JOIN node n ON n.id = p.page "
+            "WHERE words MATCH ? AND w.heading = '' AND w.text LIKE '%: % | %: %' AND n.parent LIKE 'data_source_id:%'",
+            ("title : (" + " OR ".join(f'"{w}"' for w in words) + ")",),
+        )
+        best = None
+        for ident, title, text in rows:
+            labels = {w for part in text.split(" | ") if ": " in part for w in self._words(part.split(": ")[0])}
+            asked = {w for w in words if w in labels}
+            about = [w for w in words if w not in asked]
+            whole = sum(weight[w] for w in about)
+            if not asked or whole <= 0:
+                continue
+            share = sum(weight[w] for w in about if ident in titled[w]) / whole
+            if share >= SAID and (best is None or (share, len(asked), -len(title)) > best[0]):
+                best = ((share, len(asked), -len(title)), ident)
+        return best and best[1]
+
     def _complete(self, db, question, shown, rows, near, close):
         """`shown` with what its best pages say beside it: where they stand, the decision a review waited for, and more of
         the first page. It takes the place of the last ones, never of a decision that was asked for."""
@@ -941,11 +971,18 @@ class CanonSearch:
                 pages[page] = pages.get(page, 0) + 1
                 shown.append(ident)
         facts, past = [], {}
+        row = self._fields(db, question)
+        if row is not None:
+            shown = [row, *(i for i in shown if i != row)][:BEST]
+            rows.update(self._rows(db, "id", [row]))
+            pages.setdefault(rows[row][0], 1)
         if shown:
             # A refresh may replace passage ids between these reads. Keep the rows that chose `shown`;
             # the second read can add the new passages, but cannot invalidate or relabel this answer.
             rows = {**self._rows(db, "page", list(pages)), **rows}
             shown = self._complete(db, question, shown, rows, near or [], measure)
+            if row is not None and row not in shown:  # asked for by its column: nothing takes its place
+                shown[-1] = row
             shown, past = self._in_order(shown, rows)
             db.commit()  # keep the answer's snapshot consistent, then recheck current approval
             pages = {rows[ident][0] for ident in shown}

@@ -135,6 +135,15 @@ class Pages(unittest.TestCase):
         self.assertNotIn("left out", " ".join(self.said(search, "how many people fly a kite")[0]))
         self.assertEqual((search.counts()["pages"], search.counts()["unmeasured"]), (3, 0))
 
+    def test_a_question_that_names_a_column_gets_the_row_of_that_title_first(self):
+        self.notion.nodes[ROW][0] = "Kite tail plan"
+        kept = canon._shown
+        with mock.patch.object(canon, "_shown", lambda p: f"Status: Proposed | Owner: Pat | {kept(p)}"):
+            self.notion.edit(ROW, *(block("paragraph", f"The kite tail plan, part {n}.") for n in range(30)))
+            search = self.search()
+        self.assertIn("Status: Proposed", self.said(search, "What is the status of the kite tail plan?")[0][0])
+        self.assertNotIn("Status: Proposed", self.said(search, "How many people launch?")[0][:1])
+
     def test_a_damaged_file_is_set_up_again(self):
         self.search()
         with open(self.path, "rb") as held:
@@ -430,6 +439,32 @@ class Pages(unittest.TestCase):
                     search._elsewhere(db, "Kite launch people decision", "Launching", near, lambda _i: 0.9), {}
                 )
 
+    def test_a_single_page_that_notion_never_shows_is_counted_and_a_missing_branch_still_counts_as_loading(self):
+        for branches, whole in ((1, True), (2, False)):
+            with (
+                mock.patch.object(canon, "ROOTS", (canon.mark(ROOT), canon.mark("7" * 32))),
+                mock.patch.object(canon, "BRANCHES", branches),
+            ):
+                search = self.search()
+                search.refresh()
+                self.assertEqual((search.whole, search.counts()["roots_not_shown"]), (whole, 1))
+
+    def test_the_rule_that_only_three_assistants_may_use_is_not_kept(self):
+        kept = block("heading_3", "SAT-P16 Kites"), block("paragraph", "Offer two kites.")
+        secret = (
+            block("heading_3", "SAT-P15 The Well Test (internal)"),
+            block("paragraph", "Ask about the kite anchors."),
+        )
+        self.notion.edit(RULES, *secret, *kept)
+        with mock.patch.object(canon, "_KEPT_BACK", canon.re.compile("nothing")):  # a release before this rule held it
+            search = self.search()
+        self.assertTrue(search.ask("kite anchors", {})["facts"])
+        search._load()
+        with search._open() as db:
+            text = "\n".join(f"{h} {t}" for h, t in db.execute("SELECT heading, text FROM words"))
+        self.assertIn("Offer two kites", text)
+        self.assertNotIn("kite anchors", text)
+
     def test_a_replaced_passage_is_marked_and_comes_after_what_replaces_it(self):
         old = "Dec 1, 2026 | A kite launch needs three people"
         new = 'Dec 2, 2026 | A kite needs two. This replaces "needs three people"'
@@ -584,12 +619,13 @@ class Pages(unittest.TestCase):
         page = {"title": "Kites", "modified": datetime(2026, 12, 1, tzinfo=timezone.utc), "top": list(blocks)}
         return "\n".join(f"{top}\n{text}" for top, text in canon.passages(page))
 
-    def test_a_value_under_a_private_title_of_a_table_is_left_out(self):
+    def test_a_value_under_a_private_title_of_a_table_is_hidden_and_its_row_stays(self):
         for title in ("Password", "Door code"):
             rows = (f"Shed | {title} | Color", "North | tulip\nfour | red", "South |  | blue")
             for text in (self.cut(block("table", *rows)), self.cut(block("column_list", "Sheds", *rows, "The end"))):
                 self.assertNotRegex(text, "tulip|four")
-                self.assertIn("South |  | blue", text)
+                self.assertIn("Color: red", text)  # the row itself stays
+                self.assertIn("Shed: South | Color: blue", text)
 
     def test_two_nested_tables_are_judged_apart(self):
         table = lambda ident, *rows: (

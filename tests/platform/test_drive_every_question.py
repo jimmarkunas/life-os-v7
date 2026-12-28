@@ -220,7 +220,7 @@ class EveryQuestion(unittest.TestCase):
         out = self.ask("What does the irrigation schedule say about the timer?", drive, drive_read=read)
         took = time.monotonic() - began
         release.set()
-        self.assertLess(took, 4.7)  # inside the answer's 4.8 s
+        self.assertLess(took, 7.9)  # inside the answer's 8 s
         self.assertEqual(self.shown(out), [])
         self.assertEqual(out["skipped"].get("drive"), "could_not_be_read")
         self.assertEqual(len(drive.searches), 1)
@@ -276,7 +276,7 @@ class EveryQuestion(unittest.TestCase):
         finally:
             for _ in taken:
                 gt.DRIVE_PLACES.release()
-        self.assertLess(took, 4.7)  # inside the answer's 4.8 s
+        self.assertLess(took, 7.9)  # inside the answer's 8 s
         self.assertEqual((self.shown(out), out["skipped"].get("drive")), ([], "could_not_be_read"))
 
     def google(self, mime, body, pause=0.0, track=None):
