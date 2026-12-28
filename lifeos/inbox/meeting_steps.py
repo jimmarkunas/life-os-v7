@@ -25,8 +25,18 @@ _OWNED = (
     re.compile(rf"^\*{{0,2}}(?P<who>{_NAME})\*{{0,2}}\s*(?::|\u2013|\u2014|-)\s*(?P<what>.+)$"),
     re.compile(rf"^\*{{0,2}}(?P<who>{_NAME})\*{{0,2}}\s+(?:to|will|should|needs to|agreed to)\s+(?P<what>.+)$"),
 )
+# The owner in brackets at the end, as Granola writes it: "- **Send the report** (Pat)", "(Jim, Alex)", "(Jim and Alex)".
+# Each name needs a small letter, so a code or a label in brackets ("(ABC-150)", "(Q1)", "(TBD)", "(optional)") is no owner.
+_PERSON = r"[A-Z][a-z][A-Za-z'\-]*(?: [A-Z][a-z][A-Za-z'\-]*){0,2}"
+_TRAILING = re.compile(rf"^(?P<what>.+?)\s*\((?P<who>{_PERSON}(?:\s*(?:,|&|\band\b)\s*{_PERSON})*)\)\s*[.;]?\s*$")
+_SPLIT = re.compile(r"\s*(?:,|&|\band\b)\s*")
 _NOT_OWNER = frozenset(
-    "Somebody Someone Everyone Team We Next Action Follow Note Notes Task Todo Update Decision Question Open Risk Summary".split()
+    (
+        "Somebody Someone Everyone Team We Next Action Follow Note Notes Task Todo Update Decision Question Open Risk Summary "
+        "Feedback Timeline Deadline Budget Status Goal Goals Owner Owners Context Agenda Outcome Outcomes Result Results Call "
+        "Meeting Topic Plan Scope Cost Price Pricing Turnaround Optional Draft Done Pending Urgent Important Ongoing Tentative "
+        "Maybe Later Tbd Tbc Both All Others Rest Group"
+    ).split()
 )
 _ISO = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 _MONTHS = {m: n for n, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
@@ -66,32 +76,54 @@ def _clean(text):
     return text
 
 
+def _owner(body):
+    """-> (who, what) for a bullet that names its owner at the start ("Pat: ...", "Pat to ...") or in brackets at the
+    end ("... (Pat)"), else None. The brackets, when they name a person, win: they are the owner Granola wrote down.
+    Several bracketed names stay together ("Jim and Alex")."""
+    found = _TRAILING.match(body)
+    if found:
+        names = [n for n in _SPLIT.split(found["who"]) if n]
+        if names and not any(set(n.split()) & _NOT_OWNER for n in names):
+            return " and ".join(names), found["what"]
+    for pattern in _OWNED:
+        found = pattern.match(body)
+        if found and not set(found["who"].split()) & _NOT_OWNER:
+            return found["who"], found["what"]
+    return None
+
+
 def steps(text, meeting_day, owner_names=OWNER_NAMES):
-    """-> [{owner: "jim"|"external", who, outcome, due}] for the owned bullets under a Next steps heading."""
-    out, inside = [], False
+    """-> [{owner: "jim"|"external", who, outcome, due}] for the owned bullets under a Next steps heading. An indented line
+    under a step is its detail: never a step of its own, and its date counts only when the step states none."""
+    out, inside, last = [], False, None
     for line in str(text or "").splitlines():
         if _HEADING.match(line):
-            inside = True
+            inside, last = True, None
             continue
         if inside and _OTHER_HEADING.match(line):
-            inside = False
-        bullet = _BULLET.match(line) if inside else None
-        if not bullet:
+            inside, last = False, None
+        if not inside or not line.strip():
             continue
-        body = bullet.group(1).strip()
-        for pattern in _OWNED:
-            found = pattern.match(body)
-            if found and not set(found["who"].split()) & _NOT_OWNER:
-                break
-        else:
+        if line[:1].isspace():
+            if last is not None and last["due"] is None:
+                last["due"] = _due(line, meeting_day)[1]
+            continue
+        last = None
+        bullet = _BULLET.match(line)
+        owned = _owner(bullet.group(1).strip()) if bullet else None
+        if owned is None:
             continue  # no named owner: skipped
-        what, due = _due(found["what"], meeting_day)
-        mine = found["who"].replace(" ", "").casefold() in owner_names
+        who, what = owned
+        what, due = _due(what, meeting_day)
+        what = _clean(what)
+        names = [n.replace(" ", "").casefold() for n in who.split(" and ")]
+        mine = any(n in owner_names for n in names)
         # The store keeps the words only, so another person's name stays in them, as "Waiting on Pat: review the draft" does
-        outcome = followup.outcome_of(what[:1].upper() + what[1:] if mine else f"{found['who']}: {what}")
+        outcome = followup.outcome_of(what[:1].upper() + what[1:] if mine else f"{who}: {what}")
         if outcome is None:
             continue
-        out.append({"owner": "jim" if mine else "external", "who": found["who"], "outcome": outcome, "due": due})
+        last = {"owner": "jim" if mine else "external", "who": who, "outcome": outcome, "due": due}
+        out.append(last)
     return out[:MAX_STEPS]
 
 
@@ -158,22 +190,22 @@ def reader(environ, now, owner_names=OWNER_NAMES):
         try:
             # a client or work-side meeting (by title or attendee), or one whose attendees cannot be read, is left out
             # before any of its notes are read: the rule the summaries' meetings use (granola_read.client_meeting)
-            listed = sorted(
-                (
-                    m
-                    for m in granola_read.call(state, "list").get("meetings") or []
-                    if isinstance(m, dict)
-                    and isinstance(m.get("id"), str)
-                    and str(m.get("start") or "")[:10] >= first
-                    and not granola_read.client_meeting(m)
-                ),
-                key=lambda m: str(m.get("start") or ""),
-                reverse=True,
-            )[:MAX_MEETINGS]
+            recent = [
+                m
+                for m in granola_read.call(state, "list").get("meetings") or []
+                if isinstance(m, dict) and isinstance(m.get("id"), str) and str(m.get("start") or "")[:10] >= first
+            ]
+            kept = [m for m in recent if not granola_read.client_meeting(m)]
+            listed = sorted(kept, key=lambda m: str(m.get("start") or ""), reverse=True)[:MAX_MEETINGS]
             rows = []
             for meeting in listed:
                 read = granola_read.read({"id": meeting["id"], "part": "summary"}, state)
                 rows += evidence(meeting, read["text"], workspace, owner_names)
+            # counts only, so a run that finds nothing says so in numbers instead of looking like success
+            print(
+                f"followup: meeting steps listed {len(recent)}, left out {len(recent) - len(kept)},"
+                f" read {len(listed)}, steps {len(rows)}"
+            )
             return rows
         except (granola_read.GranolaError, KeyError, TypeError, AttributeError, OSError):
             print("followup: meeting steps not read (source_unavailable)")
