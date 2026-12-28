@@ -50,9 +50,12 @@ def _excluded(row):
 
 
 def _no_contact_name(row):
-    """A person or company name that is an email address, a phone number or a street address is left out."""
+    """A person or company name that is an email address, a phone number or a street address is left out, and so is a
+    company that is a support group."""
     if row.get("kind") in ("Person", "Company") and any(gwx.contact_data(row.get(f)) for f in ("name", "alias")):
         raise gi.Refused("NAME_IS_CONTACT_DATA")
+    if row.get("kind") == "Company" and any(gwx.support_group(row.get(f)) for f in ("name", "alias")):
+        raise gi.Refused("SUPPORT_GROUP_LEFT_OUT")
 
 
 def _allowed(source, workspace):

@@ -233,6 +233,16 @@ _STREET = re.compile(
 _PHONE = re.compile(r"^\s*\+?[\d\s().\-/]{7,}\s*$")
 
 
+# A support group kept as a company (a contact's "works at"): the membership is health, so the name makes no record. Only a
+# company's name is screened, so a title that speaks of health is still kept (Jim, Dec 26 2026).
+_SUPPORT_GROUP = re.compile(_WORD.format(r"anon|anonymous|support group|(?:12|twelve)[ -]step"), re.IGNORECASE)
+
+
+def support_group(text):
+    """True when a company's name is that of a support or recovery group."""
+    return isinstance(text, str) and bool(_SUPPORT_GROUP.search(text))
+
+
 def contact_data(text):
     """True when a name is an email address, a phone number or a street address."""
     if not isinstance(text, str):
