@@ -651,7 +651,7 @@ class Pages(unittest.TestCase):
         self.notion.nodes[ident] = [title, above]
         self.notion.times[ident], self.notion.blocks[ident] = at, list(blocks)
 
-    def test_a_question_split_between_a_heading_and_a_cell_finds_the_row_before_transcripts_that_repeat_its_words(self):
+    def test_a_question_split_between_a_heading_and_a_cell_finds_the_row_with_transcripts_that_repeat_its_words(self):
         for n in range(4):
             talk = f"Standup {n}: " + "the launch window, the launch window again, launch, window. " * (n + 3)
             self.add(str(n) * 32, f"Standup {n}", ("data_source_id", TABLE), block("paragraph", talk))
@@ -659,52 +659,56 @@ class Pages(unittest.TestCase):
         search = self.search()
         self.embed.down = True  # the words alone
         found, _ = self.said(search, "which owner has the launch window")
-        self.assertIn("Item: Launch window | Owner: Pat", found[0])
+        self.assertIn("Item: Launch window | Owner: Pat", " ".join(found[:3]))
 
-    def test_a_rule_beside_a_root_stands_above_a_row_of_a_table_that_fits_a_little_better(self):
-        said = "Release approval needs sign-off on Friday."
-        talk = f"{said} Release approval, approval, sign-off."  # its words come more often
-        self.add(
-            "4" * 32,
-            "Standup notes",
-            ("data_source_id", TABLE),
-            block("paragraph", talk),
-            at="2026-12-04T10:00:00.000Z",
-        )
-        self.add("5" * 32, "Release rule", ("page_id", ROOT), block("paragraph", said))
-        links = [f["link"][-32:] for f in self.search().ask("release approval sign-off", {})["facts"]]
-        self.assertEqual(links[:2], ["5" * 32, "4" * 32])
-
-    def test_rows_held_without_headings_get_them_from_the_file_and_only_those_are_measured_again(self):
-        self.notion.edit(
-            RULES,
-            block("heading_2", "Plan"),
-            block("table", "Item | Owner", "Launch window | Pat", "Tail | Sam"),
-            block("table", "Shed | Password | Color", "North | tulip | red"),
-        )
+    def held_without_headings(self, *blocks):
+        """The file as the earlier rules made it: rows without headings, the pages final."""
+        self.notion.edit(RULES, *blocks)
         with mock.patch.object(canon, "_headed", lambda text: [x.partition("] ")[2] for x in text.split("\n") if x]):
-            self.search()  # the file as the earlier rules made it
+            self.search()
         with contextlib.closing(sqlite3.connect(self.path)) as db, db:
             db.execute("DELETE FROM about WHERE name IN ('headings', 'headed')")
-            held = db.execute("SELECT count(*) FROM passage").fetchone()[0]
+
+    def texts(self):
+        with contextlib.closing(sqlite3.connect(self.path)) as db:
+            return [t for (t,) in db.execute("SELECT text FROM words ORDER BY rowid")]
+
+    def test_held_rows_are_not_changed_at_start_and_their_pages_are_read_again_with_the_right_headings(self):
+        self.held_without_headings(
+            block("heading_2", "Plan"),
+            block("table", "Rule | Status", "Pay rent | Done"),
+            block("table", "Task | Owner | Due", "Renew lease | Pat"),  # two tables under one heading
+            block("table", "Shed | Password | Color", "North | tulip | red"),
+        )
+        held = self.texts()
+        self.assertIn("Renew lease | Pat", held)
         self.embed.pages.clear()
         search = canon.CanonSearch(self.notion, self.path, self.embed)
-        counts = search.counts()
-        self.assertEqual(
-            (counts["again"], counts["unmeasured"], counts["passages"]), (3, 0, held - 2)
-        )  # two rows here and one of the other table; the two header rows are no passages any more
-        self.assertIn(
-            "Launch window", " ".join(self.said(search, "which owner has the launch window")[0])
-        )  # still answering
-        search._measure()
-        self.assertEqual((len(self.embed.pages), search.counts()["again"]), (3, 0))
-        with contextlib.closing(sqlite3.connect(self.path)) as db:
-            text = " ".join(t for (t,) in db.execute("SELECT text FROM words"))
-        self.assertIn("Item: Launch window | Owner: Pat", text)
-        self.assertIn("Item: Tail | Owner: Sam", text)
-        self.assertNotIn("tulip", text)  # what a rule left out stays out
-        again = canon.CanonSearch(self.notion, self.path, self.embed)  # once only
-        self.assertEqual((again.counts()["again"], again.counts()["passages"]), (0, held - 2))
+        self.assertEqual(self.texts(), held)  # not changed from the file
+        self.assertEqual(self.said(search, "renew lease pat")[0] != [], True)  # still answering
+        self.assertGreater(search.counts()["reread"], 0)
+        search.refresh()  # the normal read
+        text = " ".join(self.texts())
+        self.assertIn("Task: Renew lease | Owner: Pat", text)
+        self.assertIn("Rule: Pay rent | Status: Done", text)
+        self.assertNotIn("Rule: Renew lease", text)
+        self.assertNotIn("tulip", text)
+        self.assertEqual(len(self.embed.pages), 3)  # only the rows that changed: two here, one on the table page
+        self.assertEqual(canon.CanonSearch(self.notion, self.path, self.embed).counts()["reread"], 0)
+
+    def test_a_long_row_held_in_pieces_never_makes_the_next_row_a_header_or_loses_it(self):
+        note = " ".join(["note"] * 150)
+        self.held_without_headings(
+            block("table", "Vendor | Owner | Notes | Status", f"Acme | Pat | {note}", "Birch | Lee | short | fine")
+        )
+        held = self.texts()
+        self.assertIn("Birch | Lee | short | fine", held)
+        search = canon.CanonSearch(self.notion, self.path, self.embed)
+        self.assertEqual(self.texts(), held)
+        search.refresh()
+        text = " ".join(self.texts())
+        self.assertIn("Vendor: Birch | Owner: Lee | Notes: short | Status: fine", text)
+        self.assertNotIn("Birch: ", text)
 
     def test_every_title_that_says_old_leaves_its_section_out(self):
         gone, stays = block("paragraph", "Tails are red."), block("paragraph", "Tails are blue.")

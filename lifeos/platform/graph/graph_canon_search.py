@@ -78,7 +78,6 @@ def _old(title):
 _NOT_TEXT = ("code", "child_page", "child_database")
 SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
 HEADING = 60  # a column heading is a few words; a longer cell in the first row is no heading
-FAR = 4  # how many places at most a page loses that stands far from the approved roots or is a row of a table
 SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
 POLL_SECONDS, LIST_SECONDS = 300, 3600  # what changed lately; every page, which also shows what moved or is gone
 RULES = "4"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
@@ -201,23 +200,20 @@ def _headed(text):
     """The lines of one table as `drive_text.table` wrote them: the header row, and each row with its column headings
     in front of its values ("Status: Done | Owner: Pat"), so a row read by itself still says what each value is. A row
     that stops early (its last cells are empty) or goes on past the header still gets its headings, and a value that has
-    no heading is kept as it is. The header row is not a passage of its own once a row follows it: it would answer for
-    every question that names a column, and say nothing."""
-    head, out, at = None, [], None
+    no heading is kept as it is."""
+    head, out = None, []
     for line in (x for x in text.split("\n") if x):
         tag, _, body = line.partition("] ")
         if body == drive_text.LEFT_OUT or line == drive_text.LEFT_OUT:
             continue
         cells = body.split(" | ")
         if tag.endswith(", header"):
-            head, at = cells, len(out)
+            head = cells
             out.append(body)
         elif head:
             out.append(_label(head, cells))
         else:
             out.append(body)
-    if at is not None and len(out) > at + 1:
-        del out[at]
     return out
 
 
@@ -291,7 +287,6 @@ CREATE TABLE IF NOT EXISTS node (id TEXT PRIMARY KEY, kind TEXT, parent TEXT, ou
 CREATE TABLE IF NOT EXISTS page (id TEXT PRIMARY KEY, edited TEXT, final INTEGER);
 CREATE TABLE IF NOT EXISTS passage (id INTEGER PRIMARY KEY, page TEXT, vector BLOB);
 CREATE INDEX IF NOT EXISTS passage_page ON passage (page);
-CREATE TABLE IF NOT EXISTS again (id INTEGER PRIMARY KEY);
 CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (title, heading, text, tokenize = 'porter unicode61');
 """
 _PATHS = {"page_id": "pages", "data_source_id": "data_sources", "database_id": "databases", "block_id": "blocks"}
@@ -344,7 +339,6 @@ class CanonSearch:
         self._embed = embed or graph_connected.Embedder(timeout=2)  # for a question, which cannot wait
         self._embed_page = embed or graph_connected.Embedder(timeout=30)
         self._vectors = {}  # passage id -> short vector, sum and norm; whole vectors stay in SQLite
-        self._far = {}  # page -> how far it stands from the roots; what the nodes say, so any change of them clears it
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
         self._changing = threading.Lock()  # what is held here and what the file holds change together
         self._listed, self.failed, self.whole, self.gave_up = None, 0, False, False
@@ -361,45 +355,16 @@ class CanonSearch:
 
     @staticmethod
     def _headings(db):
-        """Put the column headings in front of the rows of every held table, from what the file holds: the first row of a
-        run of rows is the header of the table, the rows after it get "heading: value". Only what is changed is written, the
-        old measure of it stays until it is measured again, and what a rule leaves out stays out: a row is changed only if
-        the new text passes the same checks. -> how many rows changed"""
-        held = db.execute(
-            "SELECT p.page, p.id, w.heading, w.text FROM passage p JOIN words w ON w.rowid = p.id ORDER BY p.page, p.id"
-        )
-        todo, headers = [], []
-        for _, rows in itertools.groupby(held, lambda r: r[0]):
-            head = at = None
-            for _, ident, top, text in rows:
-                if "\n" in text or " | " not in text:
-                    head = None
-                    continue
-                cells = text.split(" | ")
-                if head is None or top != at:
-                    head, at, first = cells, top, ident
-                elif len(cells) <= len(head) and not any(c.startswith(f"{h}: ") for c in cells for h in head if h):
-                    new = _cut(_label(head, cells), SIZE - len(top) - 1)
-                    # a row that is cut keeps its first piece in place; the rest are new passages beside it
-                    if len(new[0]) > len(text) and not any(
-                        TGP.search(f"{top} {x}") or drive_text.safe(x) != x for x in new
-                    ):
-                        todo.append((ident, top, new))
-                        headers.append(first)
-        for ident, top, new in todo:
-            page = db.execute("SELECT page FROM passage WHERE id = ?", (ident,)).fetchone()[0]
-            title = db.execute("SELECT title FROM words WHERE rowid = ?", (ident,)).fetchone()[0]
-            db.execute("UPDATE words SET text = ? WHERE rowid = ?", (new[0], ident))
-            db.execute("INSERT OR IGNORE INTO again VALUES (?)", (ident,))
-            for text in new[1:]:
-                at = db.execute("INSERT INTO passage (page) VALUES (?)", (page,)).lastrowid
-                db.execute(
-                    "INSERT INTO words (rowid, title, heading, text) VALUES (?, ?, ?, ?)", (at, title, top, text)
-                )
-        for ident in set(headers):  # the header row answers for every question that names a column
-            db.execute("DELETE FROM words WHERE rowid = ?", (ident,))
-            db.execute("DELETE FROM passage WHERE id = ?", (ident,))
-        return len(todo)
+        """Rows held without their column headings are not changed from the file: it does not hold where one table ends and
+        the next begins, nor which pieces are one row. Each page that holds such a row is marked not final, so the normal read
+        in the background reads it again, with its tables, and only the passages that changed are measured. A page whose
+        rows all have headings is left alone. -> how many pages"""
+        found = db.execute(
+            "SELECT DISTINCT p.page FROM passage p JOIN words w ON w.rowid = p.id WHERE w.text LIKE '% | %' "
+            "AND w.text NOT LIKE '%' || char(10) || '%' AND w.text NOT LIKE '%: %'"
+        ).fetchall()
+        db.executemany("UPDATE page SET final = 0 WHERE id = ?", found)
+        return len(found)
 
     def _load(self):
         os.close(os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600))
@@ -421,7 +386,7 @@ class CanonSearch:
                 db.execute("DELETE FROM passage WHERE page = ?", (page,))
             if (
                 self._about(db, "headings") != "1"
-            ):  # rows held without their column headings get them from the table's first row
+            ):  # rows held without their column headings: their pages are read again
                 self._about(db, "headed", str(self._headings(db)))
                 self._about(db, "headings", "1")
             if (
@@ -548,7 +513,6 @@ class CanonSearch:
             return held
         node = self._asked(ident, kind)
         if node:
-            self._far.clear()
             db.execute("INSERT INTO node VALUES (?, ?, ?, ?, ?)", (ident, *node))
             db.commit()  # Notion may be asked again before this work ends: the file is not kept locked for that long
         return node
@@ -626,8 +590,8 @@ class CanonSearch:
                 self.failed += 1
         return adverts
 
-    def _put(self, db, nodes):
-        self._far.clear()
+    @staticmethod
+    def _put(db, nodes):
         db.executemany("INSERT OR REPLACE INTO node VALUES (?, ?, ?, ?, ?)", [(i, *n) for i, n in nodes.items()])
 
     def _read_changed(self, listed):
@@ -733,7 +697,6 @@ class CanonSearch:
             ).fetchall()
             vectors = {(heading, text): vector for _, heading, text, vector in old}
             db.executemany("DELETE FROM words WHERE rowid = ?", [(row[0],) for row in old])
-            db.executemany("DELETE FROM again WHERE id = ?", [(row[0],) for row in old])
             db.execute("DELETE FROM passage WHERE page = ?", (ident,))
             db.execute("DELETE FROM page WHERE id = ?", (ident,))
             for old_id, _, _, vector in old:
@@ -760,12 +723,7 @@ class CanonSearch:
                 db.execute("UPDATE passage SET vector = NULL")
                 self._about(db, "model", version)
                 self._vectors = {}
-            left = [
-                i
-                for (i,) in db.execute(
-                    "SELECT id FROM passage WHERE vector IS NULL OR id IN (SELECT id FROM again) ORDER BY id"
-                )
-            ]
+            left = [i for (i,) in db.execute("SELECT id FROM passage WHERE vector IS NULL ORDER BY id")]
         silent = 0
         for ident in left:
             while self._asking:  # a question comes first
@@ -792,7 +750,6 @@ class CanonSearch:
                 keep = f"UPDATE passage SET vector = ? WHERE id = ? AND page = ? AND EXISTS ({same})"
                 if db.execute(keep, (vector, ident, *row)).rowcount:
                     self._vectors[ident] = _known(vector[:SHORT])
-                    db.execute("DELETE FROM again WHERE id = ?", (ident,))
 
     def counts(self):
         with self._open() as db:
@@ -801,9 +758,7 @@ class CanonSearch:
                 "pages": one("page"),
                 "passages": one("passage"),
                 "unmeasured": one("passage WHERE vector IS NULL"),
-                "again": one(
-                    "again"
-                ),  # held rows whose text changed and that are measured again, still answering meanwhile
+                "reread": int(self._about(db, "headed") or 0),  # pages read again for rows held without headings
                 "failed": self.failed,
                 "left_out": json.loads(self._about(db, "left_out") or "{}"),
             }
@@ -874,31 +829,13 @@ class CanonSearch:
             self._asking -= 1
 
     @staticmethod
-    def _merge(*ranked, far=None):
-        """The rankings together, the best first: what stands at the top of one counts, also when the other misses it. A
-        passage whose page stands far from the roots counts as if it stood `far[id]` places lower."""
+    def _merge(*ranked):
+        """The rankings together, the best first: what stands at the top of one counts, also when the other misses it."""
         score = {}
         for one in ranked:
             for place, ident in enumerate(one):
-                score[ident] = score.get(ident, 0.0) + 1 / (TOP + place + (far or {}).get(ident, 0))
+                score[ident] = score.get(ident, 0.0) + 1 / (TOP + place)
         return sorted(score, key=lambda i: (-score[i], i))
-
-    def _standing(self, db, page):
-        """How far a page stands from the approved roots, by the page tree the file holds: one for each page between it and
-        its root and two for a row of a table, at most FAR. A rule, a plan or a status lies near a root; a transcript,
-        an advert or a ledger line is a row of a table, or far below. Nothing but the tree says it, and a question asks
-        Notion nothing."""
-        if page not in self._far:
-            far, ident = 0, page
-            for _ in range(40):
-                node = db.execute("SELECT parent FROM node WHERE id = ?", (ident,)).fetchone()
-                kind, _, above = node[0].partition(":") if node else ("", "", "")
-                if kind not in _PATHS or mark(above) in ROOTS:
-                    break
-                far += {"page_id": 1, "data_source_id": 2}.get(kind, 0)
-                ident = above
-            self._far[page] = min(far, FAR)
-        return self._far[page]
 
     def _rows(self, db, where, values):
         """{passage id: (page, title, heading, text, edited)}"""
@@ -1016,12 +953,7 @@ class CanonSearch:
                 full[ident] = _known(row[0])
             return _close(asked, full[ident])
 
-        candidates = list({*(near or []), *worded})
-        where = dict(
-            db.execute(f"SELECT id, page FROM passage WHERE id IN ({','.join('?' * len(candidates))})", candidates)
-        )
-        far = {i: self._standing(db, page) for i, page in where.items()}
-        ranked = self._merge(near or [], worded, far=far)
+        ranked = self._merge(near or [], worded)
         rows, shown, pages = self._rows(db, "id", ranked), [], {}
         for ident in ranked:
             page = rows[ident][0] if ident in rows else None
