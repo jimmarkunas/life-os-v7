@@ -712,10 +712,10 @@ def _drive_fits(name, part, question, retried=False, ident=None):
     if retried:
         asked = drive_text.fit_words(question, drive_text.asked_words(question))
         text = f"{name}\n{part}"
-        held = drive_text._held(drive_text.retry_question(text).casefold(), asked)
+        held = drive_text._held(drive_text.spelled(text).casefold(), asked)
         held.update(
             token.casefold()
-            for token in drive_text._tokens(drive_text.retry_question(text))
+            for token in drive_text._tokens(drive_text.spelled(text))
             if any(char.isdigit() for char in token)
         )
         fits = drive_text.holds_named(text, question) and asked <= held
@@ -735,7 +735,7 @@ def _drive_fits(name, part, question, retried=False, ident=None):
         other = required - drive_text.asked_words(ident)
         times = set(re.findall(r"\d{1,2}:\d{2}(?: ?[ap]m\b)?|\b\d{1,2} ?[ap]m\b", question, flags=re.I))
         id_text = f"{name}\n{part}"
-        held_text = drive_text.retry_question(id_text) if retried else id_text
+        held_text = drive_text.spelled(id_text) if retried else id_text
         held = drive_text._held(held_text.casefold(), other | times)
         held.update(
             token.casefold() for token in drive_text._tokens(held_text) if any(char.isdigit() for char in token)
@@ -802,6 +802,10 @@ def _jira_text(args, state, now):
         if part and graph_workspace_exclude.shown_left_out(row["summary"], part):  # still a doubt: nothing is shown
             part = ""
         said = drive_text._held(f"{row['summary']} {part}".casefold(), asked)
+        if retried:  # a number is held when the text writes it, also a short one
+            said |= {
+                t.casefold() for t in drive_text._tokens(drive_text.spelled(f"{row['summary']} {part}")) if t.isdigit()
+            }
         if retried and not (asked <= said and drive_text.holds_named(f"{row['summary']}\n{part}", question)):
             part = ""  # a record that lacks a word of the question may say the opposite
         if part and (rare <= said if len(asked) <= SHORT else len(said) >= need and said & rare):
@@ -995,7 +999,13 @@ def _asked(source, args, state, now):
                 if not isinstance(rows, list):
                     return None
                 retried = bool(args.get("_drive_retry"))
-                if not rows and quiet and not args.get("_find") and limit - time.monotonic() >= DRIVE_RETRY_ROOM:
+                if (
+                    not rows
+                    and quiet
+                    and not args.get("_find")
+                    and not retried
+                    and limit - time.monotonic() >= DRIVE_RETRY_ROOM
+                ):
                     fewer = _drive_fewer(args["question"], query)
                     if fewer:  # Drive wants every word: it is asked once more for fewer of them, inside the same limit
                         # late or failed: None
@@ -1023,16 +1033,25 @@ def _asked(source, args, state, now):
                     }
                 doc, part, opened, hidden, in_part, find = None, "", False, 0, False, args.get("_find")
                 late_file = False
-                rows = _newest_first(rows)
-                hits = [h for h in rows[:DRIVE_HITS] if isinstance(h, dict) and isinstance(h.get("id"), str)]
-                if len(hits) < len(rows[:DRIVE_HITS]) or not _drive_allowed(args, state, account, "drive_read"):
+                rows = [
+                    r
+                    for r in _newest_first(rows)
+                    if not (isinstance(r, dict) and r.get("id") in args.get("_drive_seen", ()))
+                ]
+                room = DRIVE_HITS - len(
+                    args.get("_drive_seen", ())
+                )  # three files for the whole question, both searches together
+                if room <= 0 or not rows:
+                    return _drive_none(args, account, now, fetched)
+                hits = [h for h in rows[:room] if isinstance(h, dict) and isinstance(h.get("id"), str)]
+                if len(hits) < len(rows[:room]) or not _drive_allowed(args, state, account, "drive_read"):
                     return None
                 if quiet:  # an ordinary question opens a file whose name has to do with it; one found by content only comes last
                     hits = _by_name(
                         [h for h in rows if isinstance(h, dict) and isinstance(h.get("id"), str)],
                         args["question"],
                         args.get("_find"),
-                    )
+                    )[:room]
                 # the reads run together, not one after the other; they are weighed in relevance order, the first that fits wins
                 # the whole service has DRIVE_PLACES file reads at a time, over every question: a question gets a place in
                 # its own time or leaves Drive out; a read that outlives its question keeps its place until it ends
@@ -1174,6 +1193,9 @@ def _asked(source, args, state, now):
                                     **args,
                                     "_drive_query_override": fewer,
                                     "_drive_retry": True,
+                                    "_drive_seen": {
+                                        hit["id"] for hit in hits[: len(reads)]
+                                    },  # not opened again, and counted
                                     "_due": limit + DRIVE_SPARE,
                                 },
                                 state,
