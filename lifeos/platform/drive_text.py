@@ -129,6 +129,8 @@ _UNSEEN = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"))
 
 def _plain(line):
     """A line for the patterns only: every kind of space, dash and full-width sign as the ordinary one."""
+    if line.isascii():  # none of those signs is ASCII: the line is already as plain as it gets, and is not copied
+        return line
     return unicodedata.normalize("NFKC", line.translate(_DASHES)).translate(_DASHES).translate(_UNSEEN)
 
 
@@ -217,6 +219,13 @@ def _judge(rows, tab, limit):
         return []
 
 
+def _spaced(cell):
+    """A cell on one line with single spaces; the same object when it already is."""
+    cell = str(cell)
+    clean = " ".join(cell.split())
+    return cell if clean == cell else clean
+
+
 def _titled(rows, tab, by):
     def in_time(items):
         for item in items:
@@ -226,7 +235,9 @@ def _titled(rows, tab, by):
 
     out, private, secret, header, seen = [], set(), set(), False, 0
     tab = "[left out]" if private_line(tab[:200]) else re.sub(r"[\[\]\s]+", " ", tab).strip()
-    rows = [(number, [" ".join(str(c).split()) for c in cells]) for number, cells in in_time(rows)]
+    source = rows
+    rows = [(number, [_spaced(c) for c in cells]) for number, cells in in_time(rows)]
+    source.clear()  # the cells as read are not kept beside the cleaned ones
     plains = [[_plain(c) if c and len(c) <= 200 else c for c in cells] for _, cells in in_time(rows)]
     # One rule, on any row: a short cell that says password, passcode, PIN or login code makes its whole column private
     named = [{n for n, c in enumerate(plain) if _PASSWORD.search(c) and c.count(" ") < 6} for plain in in_time(plains)]
@@ -283,12 +294,22 @@ def _titled(rows, tab, by):
     return out
 
 
+def _holds(cells, wanted):
+    if not wanted:
+        return False
+    line = " ".join(cells).casefold()
+    return any(w in line for w in wanted)
+
+
 def _checked(tables, limit, wanted):
     """-> (text, lines left out) of judged tables: every cell is looked at for a private value, the first rows of a table
     and the rows that hold a `wanted` word or id first, until the limit is reached. A row not looked at is not shown."""
     rows = [(at < 5, row) for table_rows in tables for at, row in enumerate(table_rows)]
-    said = [" ".join(cells).casefold() if wanted else "" for _, (_, cells, _) in rows]
-    order = sorted(range(len(rows)), key=lambda n: not (rows[n][0] or any(w in said[n] for w in wanted)))
+    tables.clear()
+    # a row holds a wanted word or not: found one row at a time, so no second copy of the whole text is kept
+    first = [n for n, (top, (_, cells, _)) in enumerate(rows) if top or _holds(cells, wanted)]
+    held = set(first)
+    order = first + [n for n in range(len(rows)) if n not in held]
     lines, count = {}, 0
     try:
         for n in order[: limit.rows]:
@@ -335,6 +356,22 @@ class _Parts:
         if b"<!DOCTYPE" in data or b"<!ENTITY" in data or b"\0" in data:  # no entity that grows when it is read
             raise ValueError("bad_file")
         return data
+
+
+def _each(data, name):
+    """The elements called `name` of an XML part, one at a time: each is dropped from the tree after it was used, so the
+    part is never held whole beside what was taken out of it."""
+    stack = []
+    for event, node in ElementTree.iterparse(io.BytesIO(data), events=("start", "end")):
+        if event == "start":
+            stack.append(node)
+            continue
+        stack.pop()
+        if _tag(node) == name:
+            yield node
+            node.clear()
+            if stack:
+                del stack[-1][-1]
 
 
 def _tag(node):
@@ -408,7 +445,8 @@ def workbook(data, limit=None, wanted=()):
     """An .xlsx file -> (text, lines left out, tabs that were not read). Raises ValueError or zipfile.BadZipFile when it is
     not a workbook that can be read within the limits."""
     limit = limit or Limit()
-    parts = _Parts(data)
+    parts = _Parts(data.pop() if isinstance(data, list) else data)  # a list holds the only reference: the bytes can go
+    del data
     names = set(parts.zip.namelist())
     book = ElementTree.fromstring(parts.read("xl/workbook.xml"))
     links = {
@@ -419,21 +457,16 @@ def workbook(data, limit=None, wanted=()):
     }
     shared = []
     if "xl/sharedStrings.xml" in names:
-        for _, si in ElementTree.iterparse(io.BytesIO(parts.read("xl/sharedStrings.xml"))):
-            if _tag(si) == "si":  # one string at a time: the whole tree is never held beside the list
-                shared.append(_said(si))
-                si.clear()
+        shared = [_said(si) for si in _each(parts.read("xl/sharedStrings.xml"), "si")]
     styles = _styles(parts) if "xl/styles.xml" in names else []
     since_1904 = any(_tag(n) == "workbookPr" and n.get("date1904") in ("1", "true") for n in book)
     base = datetime(1904, 1, 1) if since_1904 else datetime(1899, 12, 30)
     tables, unread, cells_left = [], [], CELLS_MAX
     for sheet in (n for n in book.iter() if _tag(n) == "sheet"):
-        tab, rows = sheet.get("name") or "", []
+        tab, rows, page = sheet.get("name") or "", [], b""
         try:
             page = parts.read(links[_attribute(sheet, "id")])
-            for _, node in ElementTree.iterparse(io.BytesIO(page)):
-                if _tag(node) != "row":
-                    continue
+            for node in _each(page, "row"):
                 cells = {}
                 for at, cell in enumerate(c for c in node if _tag(c) == "c"):
                     column = _column(cell.get("r")) if cell.get("r") else at
@@ -445,14 +478,15 @@ def workbook(data, limit=None, wanted=()):
                 rows.append(
                     (node.get("r") or len(rows) + 1, [cells.get(n, "") for n in range(max(cells, default=-1) + 1)])
                 )
-                node.clear()
                 if time.monotonic() >= limit.parse_by:
                     limit.unread += max(0, len(re.findall(rb"<(?:\w+:)?row[\s>/]", page)) - len(rows))
                     break
         except (ValueError, KeyError, IndexError, ElementTree.ParseError):  # the other tabs are still read
             unread.append("[left out]" if private_line(tab) else tab)
             continue
+        del page
         tables.append(_judge(rows, tab, limit))
+    del parts  # the file's bytes are let go as soon as every tab is read
     if unread and not any(tables):
         raise ValueError("too_large")
     return (*_checked(tables, limit, wanted), unread)

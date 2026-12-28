@@ -917,7 +917,7 @@ def _asked(source, args, state, now):
                             "fetched_at": fetched or ct_stamp.stamp(now),
                         },
                     }
-                doc, part, opened, hidden, find = None, "", False, 0, args.get("_find")
+                doc, part, opened, hidden, in_part, find = None, "", False, 0, False, args.get("_find")
                 rows = _newest_first(rows)
                 hits = [h for h in rows[:DRIVE_HITS] if isinstance(h, dict) and isinstance(h.get("id"), str)]
                 if len(hits) < len(rows[:DRIVE_HITS]) or not _drive_allowed(args, state, account, "drive_read"):
@@ -954,8 +954,15 @@ def _asked(source, args, state, now):
                     name = drive_text.safe(str(got.get("name") or hit.get("name") or file_id)).strip()
                     if not name or drive_text.LEFT_OUT in name:  # a name gets the cleaning the text gets
                         name = "a file"
+                    cut = (
+                        got.get("text_note") == "read_in_part"
+                    )  # the file went on past the limit: read in part, not unread
                     if isinstance(got.get("text"), str):
                         opened, text = True, drive_text.safe(got["text"])
+                        if cut:
+                            in_part = True
+                            if isinstance(args.get("_note"), dict):
+                                args["_note"].setdefault("partly", set()).add(file_id)
                         hidden += got.get("private_lines_left_out") or 0
                         part = drive_text.passage(text, args["question"], find, FACT_MAX)
                         if not part and not find and drive_text.answers(name, args["question"]):
@@ -984,6 +991,8 @@ def _asked(source, args, state, now):
                     return _drive_none(args, account, now, fetched)
                 if doc is None:
                     doc, said = {"fetched_at": fetched}, "The files that were found do not state this"
+                    if in_part:  # a file cut at a limit was only read in part: that is said, not "does not state this"
+                        said = "The files that were found do not state this in the part that was read"
                     facts = [{"subject": f"Drive search {account}", "value": f"{said}{_hidden(hidden)}."}]
                 else:
                     link, modified = doc.get("web_view_link"), doc.get("modified")
@@ -994,6 +1003,7 @@ def _asked(source, args, state, now):
                     ):
                         return None
                     late = f"; {doc['rows_not_read']} row(s) were not read" if doc.get("rows_not_read") else ""
+                    late += "; read in part" if doc.get("text_note") == "read_in_part" else ""
                     said = f"{link} (last changed {modified}{_hidden(hidden)}{late})\n{part}"
                     facts = [{"subject": f"Drive file {name}", "value": said}]
                 return {
@@ -2245,6 +2255,8 @@ def _ask_sources(args, state):
         if "drive" not in out["used"]:  # the hit that may hold the answer is one that was not opened
             out["skipped"]["drive"] = "could_not_be_read"
             out["status"] = "DEGRADED" if out["status"] == "OK" else out["status"]
+    if note.get("partly") and authorized("drive", "after"):  # a count only: files cut at a limit and read in part
+        out["read_in_part_files"] = len(note["partly"])
     if vague and not out["facts"]:
         return vague
     skill = {"skill": _skill("context-discovery")} if natural else {}

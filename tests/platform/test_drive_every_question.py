@@ -272,16 +272,18 @@ class EveryQuestion(unittest.TestCase):
         self.assertLess(took, 3.5)
         self.assertEqual((self.shown(out), out["skipped"].get("drive")), ([], "could_not_be_read"))
 
-    def test_a_big_file_is_read_only_up_to_the_byte_limit_as_it_arrives(self):
-        served = [0]
+    def google(self, mime, body, pause=0.0, track=None):
+        """A real google_read.Google over a made-up network: `body` is the file's bytes; `track` counts bytes served."""
+        import io
+        import json
 
-        class Body:
-            def __init__(self, data):
-                self.data = data
+        from lifeos.platform import google_read
 
+        class Body(io.BytesIO):
             def read(self, n=-1):
-                piece, self.data = (self.data, b"") if n < 0 else (self.data[:n], self.data[n:])
-                served[0] += len(piece)
+                piece = super().read(n)
+                if track is not None:
+                    track[0] += len(piece)
                 return piece
 
             def __enter__(self):
@@ -292,17 +294,105 @@ class EveryQuestion(unittest.TestCase):
 
         def opener(request, timeout=None):
             if "fields=id,name" in request.full_url:
-                meta = {"id": "ID123456", "name": "Big", "mimeType": "text/plain", "webViewLink": "https://x"}
-                return Body(__import__("json").dumps(meta).encode())
-            return Body(b"A line of made-up text.\n" * 150_000)
-
-        from lifeos.platform import google_read
+                meta = {
+                    "id": "ID123456",
+                    "name": "Big",
+                    "mimeType": mime,
+                    "webViewLink": "https://x",
+                    "modifiedTime": "2026-12-20",
+                }
+                return Body(json.dumps(meta).encode())
+            time.sleep(pause)
+            return Body(body)
 
         google = google_read.Google(lambda *_a: None, opener)
         google.tokens[("personal", "drive")] = "t"
-        served[0] = 0
-        google.drive_read("personal", "ID123456", None, "What does the big file say?")
-        self.assertLessEqual(served[0], google_read.FIND_BYTES + 400)
+        return google
+
+    def test_the_byte_limits_are_the_old_ones_and_a_fact_inside_them_is_found(self):
+        from lifeos.platform import google_read
+
+        self.assertEqual((google_read.FIND_BYTES, google_read.WORKBOOK_BYTES), (2_000_000, 8_000_000))
+        served = [0]
+        line = (b"A made-up line of text about nothing in particular " * 3)[:119] + b"\n"
+        body = (
+            line * 12_500 + b"The made-up irrigation timer runs at six every morning.\n" + line * 50_000
+        )  # the fact: 1.5 MB in
+        out = self.google("text/plain", body, track=served).drive_read(
+            "personal", "ID123456", None, "When does the irrigation timer run?"
+        )
+        self.assertIn("six every morning", out["text"])
+        self.assertLessEqual(served[0], google_read.FIND_BYTES + 400)  # 7 MB more were never fetched
+
+    def test_a_text_file_cut_at_the_limit_says_it_was_read_in_part(self):
+        body = b"A line of made-up text.\n" * 120_000
+        out = self.google("text/plain", body).drive_read("personal", "ID123456", None, "What does the big file say?")
+        self.assertEqual(out["text_note"], "read_in_part")
+
+    def test_a_file_read_in_part_is_never_called_unreadable_or_said_not_to_state_it(self):
+        base = {
+            "name": "Garden irrigation schedule",
+            "web_view_link": "https://drive.example/1",
+            "modified": "2026-12-20",
+        }
+        cut = {**base, "text": "The garden gets mulch before winter.", "text_note": "read_in_part"}
+        drive = Drive()
+        out = self.ask("What does the irrigation schedule say about the timer?", drive, drive_read=lambda *_a: cut)
+        self.assertNotIn("unreadable_files", out)
+        self.assertEqual(out.get("read_in_part_files"), 1)
+        self.assertNotIn("drive", out["skipped"])
+        self.assertNotIn("do not state this", str(out["facts"]))
+        fits = {**base, "text": "The irrigation timer runs at six every morning.", "text_note": "read_in_part"}
+        out = self.ask("What does the irrigation schedule say about the timer?", Drive(), drive_read=lambda *_a: fits)
+        self.assertEqual(self.shown(out), ["Drive file Garden irrigation schedule"])
+        self.assertIn("read in part", str(out["facts"]))
+        self.assertNotIn("unreadable_files", out)
+
+    def test_one_workbook_is_parsed_at_a_time_in_the_whole_service_but_downloads_overlap(self):
+        from lifeos.platform import drive_text, google_read
+
+        lock, live, parsing, downloading = threading.Lock(), [0], [0], [0]
+        peak = {"parse": 0, "download": 0}
+        google = self.google(drive_text.XLSX, b"PK-made-up", pause=0.3)
+        inner = google.opener
+
+        def counting_opener(request, timeout=None):
+            if "alt=media" in request.full_url:
+                with lock:
+                    downloading[0] += 1
+                    peak["download"] = max(peak["download"], downloading[0])
+                try:
+                    return inner(request, timeout=timeout)
+                finally:
+                    with lock:
+                        downloading[0] -= 1
+            return inner(request, timeout=timeout)
+
+        google.opener = counting_opener
+        held = []
+
+        def workbook(box, limit=None, wanted=()):
+            held.append(isinstance(box, list) and len(box) == 1)  # the bytes come in a box that the parse empties
+            with lock:
+                parsing[0] += 1
+                peak["parse"] = max(peak["parse"], parsing[0])
+            time.sleep(0.2)
+            with lock:
+                parsing[0] -= 1
+            box.clear()
+            return "[T, row 1] made-up", 0, []
+
+        with mock.patch.object(drive_text, "workbook", workbook):
+            ts = [
+                threading.Thread(target=google.drive_read, args=("personal", "ID123456", None, "What is made-up?"))
+                for _ in range(3)
+            ]
+            [t.start() for t in ts]
+            [t.join() for t in ts]
+        self.assertEqual((peak["parse"], held), (1, [True, True, True]))
+        self.assertGreaterEqual(peak["download"], 2)
+        self.assertTrue(google_read.PARSE.acquire(blocking=False))  # nothing is left holding the place
+        google_read.PARSE.release()
 
 
 if __name__ == "__main__":
