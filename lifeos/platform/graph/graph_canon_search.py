@@ -71,6 +71,7 @@ ROOTS = (
     "8ba741346d8bdc1a",
     "3627cef02b0e4c53",
 )
+BRANCHES = 13  # that many of them, the first, are whole branches; the rest are single pages
 # A table of job adverts. The listing leaves out most of its older rows; they are counted and not read.
 ADVERTS = ("33d643ff4fa4edb4",)
 # The head of a table of test questions with their answers: such a page would answer the test with itself.
@@ -341,6 +342,7 @@ class CanonSearch:
         self._asking, self._busy, self._stop = 0, threading.Lock(), threading.Event()
         self._changing = threading.Lock()  # what is held here and what the file holds change together
         self._listed, self.failed, self.whole, self.gave_up = None, 0, False, False
+        self.not_shown = 0
         try:
             self._load()
         except (sqlite3.DatabaseError, ValueError, TypeError):  # damaged: it holds nothing that Notion does not have
@@ -439,8 +441,8 @@ class CanonSearch:
                     concurrent.futures.wait([reading], 1)
                 reading.result()
             self._measure()
-            # "complete" only when every page known, every approved root included, has been read: one that could not be
-            # read, or a root not yet listed or read, keeps the answer saying that pages are still loading
+            # "complete" only when every page known, every approved branch included, has been read: one that could not be
+            # read, or a branch not yet listed or read, keeps the answer saying that pages are still loading
             if (full or was) and self.failed == 0 and self._roots_read():
                 with self._open() as db:
                     self._about(db, "whole", "1")
@@ -451,11 +453,13 @@ class CanonSearch:
             self._listed = time.monotonic() if full else self._listed
 
     def _roots_read(self):
-        """True when every approved root is known and, for a page, read; a table is known when its rows were asked for."""
+        """True when every approved branch is known and every known root page is read; a table is known when its rows were
+        asked for. A single page that a full round of Notion did not show is not loading: it is counted, not waited for."""
         with self._open() as db:
             nodes = {mark(i): kind for i, kind in db.execute("SELECT id, kind FROM node")}
             read = {mark(i) for (i,) in db.execute("SELECT id FROM page")}
-        return all(r in nodes and (nodes[r] != "page_id" or r in read) for r in ROOTS)
+        self.not_shown = sum(r not in nodes for r in ROOTS)
+        return all(r in nodes for r in ROOTS[:BRANCHES]) and all(r in read for r in ROOTS if nodes.get(r) == "page_id")
 
     def _unfinished(self):
         """Pages are known that are not read: the answer says so until they are."""
@@ -740,6 +744,7 @@ class CanonSearch:
                 "passages": one("passage"),
                 "unmeasured": one("passage WHERE vector IS NULL"),
                 "failed": self.failed,
+                "roots_not_shown": self.not_shown,
                 "left_out": json.loads(self._about(db, "left_out") or "{}"),
             }
 

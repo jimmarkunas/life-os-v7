@@ -430,6 +430,16 @@ class Pages(unittest.TestCase):
                     search._elsewhere(db, "Kite launch people decision", "Launching", near, lambda _i: 0.9), {}
                 )
 
+    def test_a_single_page_that_notion_never_shows_is_counted_and_a_missing_branch_still_counts_as_loading(self):
+        for branches, whole in ((1, True), (2, False)):
+            with (
+                mock.patch.object(canon, "ROOTS", (canon.mark(ROOT), canon.mark("7" * 32))),
+                mock.patch.object(canon, "BRANCHES", branches),
+            ):
+                search = self.search()
+                search.refresh()
+                self.assertEqual((search.whole, search.counts()["roots_not_shown"]), (whole, 1))
+
     def test_a_replaced_passage_is_marked_and_comes_after_what_replaces_it(self):
         old = "Dec 1, 2026 | A kite launch needs three people"
         new = 'Dec 2, 2026 | A kite needs two. This replaces "needs three people"'
