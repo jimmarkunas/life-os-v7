@@ -123,7 +123,7 @@ class DriveQuestions(unittest.TestCase):
 
         def drive_read(account, file_id, find, question):
             if not file_id.startswith("sheet"):
-                allowed[0] = False  # the right ends during the second read, and never comes back: the reads run together
+                allowed[0] = False  # the right ends here and never comes back: the reads run together
             return {"name": "Made-up sheet", "text": None}
 
         with mock.patch.object(gt, "_drive_allowed", lambda *_a: allowed[0]):

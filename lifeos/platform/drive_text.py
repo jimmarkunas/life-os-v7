@@ -177,7 +177,7 @@ PARSE_TURN = contextvars.ContextVar("drive_parse_turn", default=None)
 TOP_CHARS = 4000  # the start of a file is always checked: a file that answers by its name shows its start
 
 
-def without_private(text, limit=None, wanted=None, labels=False):
+def without_private(text, limit=None, wanted=None, under_headings=False):
     """-> (text, how many lines were left out). After a line that only names a secret, every short line goes too, up to the
     next sentence: a table in a document comes as one cell per line, so the value can be many lines below its title.
 
