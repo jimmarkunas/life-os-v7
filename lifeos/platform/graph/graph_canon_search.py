@@ -28,7 +28,8 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 # The approved root pages: the start of a sha256 of each id, as this repository is public. In this order: product and
 # development, infrastructure, assistant configuration, goals, the Bytalos plan, the application protocol, career; then what
 # hangs beside career: resume and portfolio, the content calendar, three brand strategies, and the table of
-# career evidence. The page above them is no root: health, money, tokens and client notes hang there too, and
+# career evidence; and the doctrine every assistant follows (without the one rule named in _KEPT_BACK). The page above them
+# is no root: health, money, tokens and client notes hang there too, and
 # the pages on how Jim writes hold family stories and words of clients. Nor is the brand
 # page: courses, saved libraries and design files of others hang there.
 # Below those, added Dec 2026: single safe pages from beside and below the roots, never a branch that holds anything
@@ -47,6 +48,7 @@ ROOTS = (
     "6464953a8c12f1e4",
     "c2a13090e34a33ba",
     "f860db6bc6b164dd",
+    "cd11904c7accec47",
     "faa255759f770994",
     "238ae5409423b8dc",
     "d6432003da5ac948",
@@ -71,11 +73,13 @@ ROOTS = (
     "8ba741346d8bdc1a",
     "3627cef02b0e4c53",
 )
-BRANCHES = 13  # that many of them, the first, are whole branches; the rest are single pages
+BRANCHES = 14  # that many of them, the first, are whole branches; the rest are single pages
 # A table of job adverts. The listing leaves out most of its older rows; they are counted and not read.
 ADVERTS = ("33d643ff4fa4edb4",)
 # The head of a table of test questions with their answers: such a page would answer the test with itself.
 _TEST = re.compile(r"(?:^|\| *)questions?\b.*\| *(?:right|correct|expected) answers?\b", re.I)
+# One rule of the doctrine is for three assistants only, and an answer here goes to every one of them.
+_KEPT_BACK = re.compile(r"\bSAT-P15 the well test\b|\bis the well clean\b", re.I)
 # Money papers of an earlier job hang below career.
 _MONEY = re.compile(r"\bpay ?(?:stub|slip|check)s?\b|\bw-?2(?:.?s)?\b|\bunemployment\b|\btax (?:return|form)s?\b", re.I)
 # A title only. "Old" and "previous" count where a title or its last part begins, so "How old may a copy be" stays; what
@@ -642,6 +646,7 @@ class CanonSearch:
             in_table = self._get(db, ident, "page_id")[1].startswith("data_source_id:")
         row = _shown(self._client.call("GET", f"/pages/{ident}").get("properties") or {}) if in_table else ""
         cut = passages({**got, "top": [{"type": "paragraph", "lines": [row]}, *got["top"]]} if row else got)
+        cut = [(heading, text) for heading, text in cut if not _KEPT_BACK.search(f"{heading}\n{text}")]
         below = self._below(got["text"].replace("-", ""))  # first: a page whose children are not known is read again
         # Notion gives the minute of an edit, so what was read within two minutes of it is read again
         final = now - got["modified"].timestamp() > 120

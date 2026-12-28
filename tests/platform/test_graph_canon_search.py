@@ -440,6 +440,19 @@ class Pages(unittest.TestCase):
                 search.refresh()
                 self.assertEqual((search.whole, search.counts()["roots_not_shown"]), (whole, 1))
 
+    def test_the_rule_that_only_three_assistants_may_use_is_not_kept(self):
+        kept = block("heading_3", "SAT-P16 Kites"), block("paragraph", "Offer two kites.")
+        secret = (
+            block("heading_3", "SAT-P15 The Well Test (internal)"),
+            block("paragraph", "Ask about the kite anchors."),
+        )
+        self.notion.edit(RULES, *secret, *kept)
+        search = self.search()
+        with search._open() as db:
+            text = "\n".join(f"{h} {t}" for h, t in db.execute("SELECT heading, text FROM words"))
+        self.assertIn("Offer two kites", text)
+        self.assertNotIn("kite anchors", text)
+
     def test_a_replaced_passage_is_marked_and_comes_after_what_replaces_it(self):
         old = "Dec 1, 2026 | A kite launch needs three people"
         new = 'Dec 2, 2026 | A kite needs two. This replaces "needs three people"'
