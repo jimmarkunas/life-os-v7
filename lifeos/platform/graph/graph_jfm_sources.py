@@ -51,7 +51,7 @@ def _node(kind, field, ident, name, status, **more):
 
 def _workspace_reason(issue):
     checked = workspace_exclude.jira_without_link_addresses(issue)
-    return "WORKSPACE_UNCLEAR" if workspace_exclude.names_bytalos(checked) else workspace_exclude.left_out(checked)
+    return "WORKSPACE_UNCLEAR" if workspace_exclude.names_bytalos(checked) else workspace_exclude.own_left_out(checked)
 
 
 def jfm_records(jira, today, excluded, quarter_pages=None, workspace_g2=False):

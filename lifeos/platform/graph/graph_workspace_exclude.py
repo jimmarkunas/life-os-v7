@@ -43,9 +43,10 @@ _MAIL_FIELDS = frozenset(
     )
 )
 _SUBJECT = re.compile(
-    r"^\s*(?:\[[^\]:]{1,40}\]\s*)*[\[(<]?\s*(?:subject|reply|forward(?:ed)?|(?:re|fwd?|aw|wg|sv|vs|rv|tr|antw|ref)(?:\s*[\[(]\d+[\])])?)\s*:",
+    r"^\s*(?!(?-i:re:[A-Z][a-z]))(?:\[[^\]:]{1,40}\]\s*)*[\[(<]?\s*(?:subject|reply|forward(?:ed)?|(?:re|fwd?|aw|wg|sv|vs|rv|tr|antw|ref)(?:\s*[\[(]\d+[\])])?)\s*:",
     re.IGNORECASE,
 )  # also with a list tag in front, a reply number, or another language's prefix
+# A name written as "re:Name" (small letters, no space, a capital) is a name: mail programs write "Re: " with a space.
 
 # Secrets: a word that names one, a key block, a token-like string, a card number, an account or routing number, an
 # IBAN or a national id number. The words are broad on purpose; a row that only might hold one is left out.
@@ -55,24 +56,24 @@ SECRET_VALUE = (
     r"\b(?!pass\s*[:=]\s*\d{1,3}\s*(?:(?:/|of|out of)\s*\d{1,3}(?![^\s,.;|)])|[,;|]?\s*fail(?:ed|s|ures?)?\b))"
     r"(?!(?<=tests )pass\s*:\s*\d{1,3}(?![^\s,.;|)]))"
     r"(?:pwd|pw|pass|pin|passcode)\s*(?:is|[:=#])\s*\S|\bpin\D{0,24}\d{4,8}\b"  # a short label with its value
-    r"|\b(?!secretar(?:y|ies|iat)\b)\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
+    r"|\b(?!secretar(?:y|ies|iat)\b)"
+    r"(?!(?<=\bid-)token\s*:\s*(?:write|read|none)(?![\w-]))"  # a workflow permission, not a token
+    r"\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
     r"|\b(?:(?:sk|pk|rk)[-_][A-Za-z0-9]|gh[opsu]_|github_pat_|xox[abprs]-|glpat-)[A-Za-z0-9_-]{8,}|(?-i:\b(?:AKIA|ASIA|AIza)[A-Za-z0-9_-]{12,})"
     r"|\b(?:acct|a/c|account|acc|routing|aba|rtn|sort code)\b\D{0,14}\d(?:[ -]?\d){5,}"  # an account number after its label
     r"|(?-i:\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?\b)"  # an international account number in groups
     r"|-----BEGIN [A-Z ]*PRIVATE KEY|(?-i:\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b)|\b\d{3}-\d{2}-\d{4}\b"
 )
-SECRET = re.compile(
-    _WORD.format(
-        r"passwords?|passwd|passcodes?|pass ?phrase|api[ _-]?keys?|secret[ _-]?keys?|access[ _-]?tokens?|auth(?:orization)? "
-        r"tokens?|bearer|private[ _-]?keys?|ssh[ _-]?keys?|seed phrase|recovery (?:code|key)s?|2fa codes?|one-time (?:code|"
-        r"password)|pin code|credentials?|account (?:number|no\.?|#)|routing (?:number|no\.?)|iban|swift|ssn|social security"
-    )
-    + "|"
-    + SECRET_VALUE
-    # A token-like string: 40 or more characters with a digit and a character that is not hexadecimal. A hash or an id is hex.
-    + r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[g-zG-Z_+/=-])[A-Za-z0-9_\-+/=]{40,}(?![A-Za-z0-9])",
-    re.IGNORECASE,
+_NAMING = (  # words that name a secret
+    r"passwords?|passwd|passcodes?|pass ?phrase|api[ _-]?keys?|secret[ _-]?keys?|access[ _-]?tokens?|auth(?:orization)? "
+    r"tokens?|bearer|private[ _-]?keys?|ssh[ _-]?keys?|seed phrase|recovery (?:code|key)s?|2fa codes?|one-time (?:code|"
+    r"password)|pin code|credentials?|account (?:number|no\.?|#)|routing (?:number|no\.?)|iban|swift|ssn|social security"
 )
+# A token-like string: 40 or more characters with a digit and a character that is not hexadecimal. A hash or an id is hex.
+_TOKEN = (
+    r"(?<![A-Za-z0-9])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[g-zG-Z_+/=-])[A-Za-z0-9_\-+/=]{40,}(?![A-Za-z0-9])"
+)
+SECRET = re.compile("|".join((_WORD.format(_NAMING), SECRET_VALUE, _TOKEN)), re.IGNORECASE)
 _CARD = re.compile(r"(?<![\d.-])(?:(?:\d{4}[ .-]){3}\d{1,7}|\d{4}[ .-]\d{6}[ .-]\d{4,5}|\d{13,19})(?![\d-])")
 
 
@@ -145,6 +146,43 @@ def left_out(row):
                 return code
         elif any(rule.search(text) for text in found):
             return code
+    return None
+
+
+# Jim's own career rows and Jira tickets talk about secrets and proprietary tools as work ("change passwords", "do not copy
+# proprietary code"). There "secret", "proprietary" and "confidential" alone mark no client record, and a word that names a
+# secret counts only with a value after it. Nothing but the screen of a whole row uses this; names are still screened by
+# `left_out` before they are kept.
+_OWN_CLIENT = re.compile(
+    "|".join(
+        (
+            _WORD.format(
+                r"nda|ndas|non-disclosure|under nda|privileged|internal only|do not share|do not forward|"
+                r"not for distribution|restricted|trade secret|client records?|client data|strictly confidential|"
+                r"confidential (?:clients?|customers?|engagements?|projects?)|(?:client|customer) confidential"
+            ),
+            r"[\[(]\s*confidential\s*[\])]|^\s*confidential\s*(?::|-|$)",
+        )
+    ),
+    re.IGNORECASE,
+)
+_OWN_SECRET = re.compile(
+    "|".join((r"(?<![A-Za-z0-9])(?:" + _NAMING + r")\s*(?:(?:is|was)(?![A-Za-z])|[:=#])\s*\S", SECRET_VALUE, _TOKEN)),
+    re.IGNORECASE,
+)
+
+
+def own_left_out(row):
+    """`left_out` for a whole row of Jim's own sources."""
+    found = list(texts(row))
+    if any(TGP.search(text) for text in found):
+        return "TGP_LEFT_OUT"
+    if _email_text(row):
+        return "EMAIL_TEXT_LEFT_OUT"
+    if any(_OWN_SECRET.search(text) or _card(text) for text in found):
+        return "SECRET_LEFT_OUT"
+    if any(_OWN_CLIENT.search(text) for text in found):
+        return "CLIENT_RECORD_LEFT_OUT"
     return None
 
 

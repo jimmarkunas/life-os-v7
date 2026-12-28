@@ -110,6 +110,55 @@ class CareerReader(unittest.TestCase):
         made, links, rejected = career.records([draft, no_resume], TODAY)
         self.assertEqual((made, links, rejected), ([], [], []))
 
+    def test_ordinary_words_stay_in_and_real_records_stay_out(self):
+        stays = (
+            "Made-up proprietary systems",
+            "Change passwords at the made-up bank",
+            "No made-up token or secret is committed",
+            "Do not copy proprietary code or confidential information",
+            "permissions id-token: write",
+            "re:Madeup training",
+        )
+        out = (
+            ("TGP made-up hub", "TGP_LEFT_OUT"),
+            ("Re: made-up offer", "EMAIL_TEXT_LEFT_OUT"),
+            ("RE:Madeup offer", None),
+            ("re: Madeup offer", None),
+            ("The password is made-up1", "SECRET_LEFT_OUT"),
+            ("API key: made-up1", "SECRET_LEFT_OUT"),
+            ("token: made-up1", "SECRET_LEFT_OUT"),
+            ("Signed under NDA", "CLIENT_RECORD_LEFT_OUT"),
+            ("Made-up client data", "CLIENT_RECORD_LEFT_OUT"),
+            ("Made-up work (confidential)", "CLIENT_RECORD_LEFT_OUT"),
+            ("Confidential: made-up engagement", "CLIENT_RECORD_LEFT_OUT"),
+        )
+        for value in stays:
+            with self.subTest(value=value):
+                _, _, rejected = career.records(
+                    [career_row(**{"Scale (team size, budget, users)": rich(value)})], TODAY
+                )
+                self.assertEqual(rejected, [])
+                row = task("JFM-201", "JFM-101")
+                row["fields"]["description"] = value
+                rows, _, rejected = projects.records(Jira([epic("JFM-101", "Made-up epic")], [row]), TODAY)
+                self.assertEqual(rejected, [])
+                self.assertTrue(any(r["kind"] == "Task" for r in rows))
+        for value, code in out:
+            with self.subTest(value=value):
+                _, _, rejected = career.records(
+                    [career_row(**{"Scale (team size, budget, users)": rich(value)})], TODAY
+                )
+                self.assertEqual([r["reason"] for r in rejected], [code or "EMAIL_TEXT_LEFT_OUT"])
+
+    def test_a_reviewed_row_with_no_job_title_keeps_its_job_and_skill(self):
+        made, links, _ = career.records([career_row(**{"Role and level": rich("")})], TODAY)
+        role = next(r for r in made if r["kind"] == "Role")
+        self.assertNotIn("name", role)
+        self.assertEqual(
+            {e["type"] for e in links if e["src"] == gw.record_id(role)}, {"AT", "SUPPORTS", "IN_INDUSTRY", "USES"}
+        )
+        gw.validate_node(role)
+
     def test_raw_exclusions_run_before_any_career_title_is_kept(self):
         cases = (
             ("TGP raw text", "TGP_LEFT_OUT"),

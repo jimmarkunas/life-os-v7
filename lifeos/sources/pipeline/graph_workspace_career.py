@@ -93,7 +93,7 @@ def records(raw_rows, today):
         from lifeos.sources.pipeline.graph_workspace_readers import _words
 
         checked = _words(page)
-        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(checked) else exclude.left_out(checked)
+        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(checked) else exclude.own_left_out(checked)
         if reason:
             rejected.append({"source": SOURCE, "kind": "Experience", "reason": reason})
             continue
@@ -122,31 +122,25 @@ def records(raw_rows, today):
             "source_version": today,
             "name": employer,
         }
-        role = (
-            {
-                "kind": "Role",
-                "ws": "Personal",
-                "key": id_key("role", row_id),
-                "source": SOURCE,
-                "source_version": today,
-                "name": role_title,
-            }
-            if role_title
-            else None
+        role = {  # a row with no job title is still a job: it keeps its place, its skills and its industry, unnamed
+            "kind": "Role",
+            "ws": "Personal",
+            "key": id_key("role", row_id),
+            "source": SOURCE,
+            "source_version": today,
+            **({"name": role_title} if role_title else {}),
+        }
+        edges[gw.link_id(_link("AT", gw.record_id(role), gw.record_id(company), today))] = _link(
+            "AT", gw.record_id(role), gw.record_id(company), today
         )
-        if role:
-            edges[gw.link_id(_link("AT", gw.record_id(role), gw.record_id(company), today))] = _link(
-                "AT", gw.record_id(role), gw.record_id(company), today
-            )
-            edges[gw.link_id(_link("SUPPORTS", gw.record_id(role), goal_id, today))] = _link(
-                "SUPPORTS", gw.record_id(role), goal_id, today
-            )
+        edges[gw.link_id(_link("SUPPORTS", gw.record_id(role), goal_id, today))] = _link(
+            "SUPPORTS", gw.record_id(role), goal_id, today
+        )
 
         for node in (goal, company, role):
-            if node:
-                nodes[gw.record_id(node)] = node
-        saw_job = saw_job or bool(role)
-        if industry and role:
+            nodes[gw.record_id(node)] = node
+        saw_job = True
+        if industry:
             for value in _parts(industry):
                 node = {
                     "kind": "Industry",
@@ -160,7 +154,7 @@ def records(raw_rows, today):
                 edge = _link("IN_INDUSTRY", gw.record_id(role), gw.record_id(node), today)
                 edges[gw.link_id(edge)] = edge
         skill_nodes = []
-        if systems and role:
+        if systems:
             for value in _parts(systems):
                 node = {
                     "kind": "Skill",
