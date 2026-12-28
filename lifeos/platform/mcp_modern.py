@@ -10,6 +10,7 @@ server/discover, tools/list, tools/call, ping, events/list, events/subscribe, ev
 import base64
 
 from lifeos.platform.buzz import buzz_watch
+from lifeos.platform.graph import graph_view
 
 MODERN = "2026-07-28"
 META = "io.modelcontextprotocol/protocolVersion"
@@ -94,6 +95,7 @@ def intake(
             "tools": {},
             **({"events": {}} if events and events.offers(who) else {}),
             **buzz_watch.capabilities(who),
+            **graph_view.capabilities(who),
         }
         return 200, {
             "jsonrpc": "2.0",

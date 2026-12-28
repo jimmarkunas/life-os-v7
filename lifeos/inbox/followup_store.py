@@ -92,6 +92,8 @@ def normalize(workspace, account, item):
     )
     fingerprint = item.get("evidence_fp")
     _need(isinstance(fingerprint, str) and len(fingerprint) == 64, "evidence_fp_invalid")
+    seen = item.get("seen_at", "")
+    _need(seen == "" or (isinstance(seen, str) and len(seen) == 20 and seen.endswith("Z")), "seen_not_utc")
     return {
         "thread_id": thread_id(workspace, account, key),
         "workspace": workspace,
@@ -105,6 +107,7 @@ def normalize(workspace, account, item):
         "confidence": item["confidence"],
         "source_refs": json.dumps(sorted(set(refs)), separators=(",", ":")),
         "evidence_fp": fingerprint,
+        **({"seen_at": seen} if seen else {}),  # not a column: it sets first_seen (see `_upsert`)
     }
 
 
@@ -186,8 +189,11 @@ class FollowupStore:
             f"SELECT {', '.join(THREAD_COLUMNS)} FROM v7_followup_threads WHERE thread_id=%s", (row["thread_id"],)
         )
         found = cursor.fetchone()
+        # first_seen is the day the thread was seen (the meeting day, or the item's own date) when the evidence carries one
+        # earlier than this run, else this run's time; a stored row with a later first_seen is moved back to that day
+        seen = min(stamped, row.get("seen_at") or stamped)
         if not found:
-            full = {**row, "resolution": "open", "version": 1, "first_seen": stamped, "last_accepted": stamped}
+            full = {**row, "resolution": "open", "version": 1, "first_seen": seen, "last_accepted": stamped}
             cursor.execute(
                 f"INSERT INTO v7_followup_threads ({', '.join(THREAD_COLUMNS)}) VALUES ({', '.join(['%s'] * len(THREAD_COLUMNS))})",
                 [full[c] for c in THREAD_COLUMNS],
@@ -195,6 +201,12 @@ class FollowupStore:
             out["written"] += 1
             return full
         current = dict(zip(THREAD_COLUMNS, found, strict=True))
+        if seen < current["first_seen"]:
+            cursor.execute(
+                "UPDATE v7_followup_threads SET first_seen=%s WHERE thread_id=%s AND first_seen=%s",
+                (seen, row["thread_id"], current["first_seen"]),
+            )
+            current["first_seen"] = seen
         reopen = False
         if current["resolution"] != "open":
             cursor.execute(

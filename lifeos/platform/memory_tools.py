@@ -12,6 +12,7 @@ import os
 from lifeos.platform import day_snapshot, memory_honcho
 from lifeos.platform.buzz import buzz_watch
 from lifeos.platform.gate import mcp_access
+from lifeos.platform.graph import graph_view
 
 TYPES = {"str": "string", "int": "integer"}
 READ_ONLY = ("memory_recall", "memory_ask")
@@ -76,6 +77,7 @@ DIRECT = {
         "Who Jim is now, read live from canon: current goals and quarter, location plan, key people with relationships, Todoist commitments, Followup threads and Jira projects; each item sourced and CT-stamped. Read-only; call it before answering about Jim's goals, plans, people or priorities.",
         {},
     ),
+    **graph_view.OPS,
 }
 
 
@@ -124,6 +126,7 @@ def direct_entries():
             "description": description,
             "inputSchema": _schema(params),
             "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": True},
+            **({"_meta": graph_view.META} if name == graph_view.NAME else {}),
         }
         for name, (description, params) in DIRECT.items()
     }
@@ -344,8 +347,9 @@ def unwrap(reply, msg):
     shown = {}
     if isinstance(payload, dict) and payload.get("ok") is True and "data" in payload:
         data = payload["data"] if isinstance(payload["data"], dict) else {"data": payload["data"]}
-        text = json.dumps({"ok": True, **data})
-        shown = {"structuredContent": {"ok": True, **data}} if msg["_memory_tool"] == buzz_watch.NAME else {}
+        see = msg["_memory_tool"] == graph_view.NAME
+        text = graph_view.text(data) if see else json.dumps({"ok": True, **data})
+        shown = {"structuredContent": {"ok": True, **data}} if see or msg["_memory_tool"] == buzz_watch.NAME else {}
     elif isinstance(payload, dict):
         text = json.dumps(
             {"ok": False, **{k: v for k, v in payload.items() if k not in ("contract", "operation", "ok")}}
