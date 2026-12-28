@@ -152,6 +152,36 @@ class PeopleTable(unittest.TestCase):
         for old in ("Oldname", "Memory", "gmail:", "memory:"):
             self.assertNotIn(old, str((nodes, edges)))
 
+    def test_an_old_export_is_read_for_the_named_source_and_keeps_its_own_date(self):
+        table, later = MemoryTable(), NOW + timedelta(days=60)
+        held = [row("linkedin", "Sam Sample")]
+        table.replace("linkedin", held, reason="stale", state="partial", now=NOW)
+
+        def read():
+            nodes, edges, report = J.table_people_records(
+                "2027-02-13", {}, table, later, only=("linkedin",), old_ok=("linkedin",)
+            )
+            return {r["source"]: r["state"] for r in report}["linkedin"], nodes, edges
+
+        state, nodes, edges = read()
+        self.assertEqual(state, "ok")
+        self.assertIn("Sam Sample", str(nodes))
+        self.assertEqual({e["ref"] for e in edges}, {"drive:people2-2026-12-01"})
+        self.assertEqual({e["evidence_at"] for e in edges}, {"2026-12-01"})
+        table.replace("contacts", [{**row("contacts", "Sam Sample"), "day": "2027-01-05"}], now=later)
+        edges = J.table_people_records(
+            "2027-02-13", {}, table, later, only=("contacts", "linkedin"), old_ok=("linkedin",)
+        )[1]
+        self.assertEqual(
+            [(e["ref"].split(":")[0], e["evidence_at"]) for e in edges if e["type"] == "WORKS_AT"],
+            [("contacts", "2027-01-05")],
+        )
+        for bad, why in (("error", "store_error"), ("partial", "import_unfinished")):
+            table.record("linkedin", bad, why, now=later)
+            self.assertNotIn("Sam Sample", str(read()[1]), bad)
+        table.replace("linkedin", [], now=later)
+        self.assertEqual(read()[1], [])
+
     def test_an_exception_in_a_reader_is_a_fixed_error_and_never_raises_out_of_the_job(self):
         table = MemoryTable()
 
