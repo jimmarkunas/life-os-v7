@@ -314,6 +314,14 @@ class EveryQuestion(unittest.TestCase):
 
         self.assertEqual((google_read.FIND_BYTES, google_read.WORKBOOK_BYTES), (2_000_000, 8_000_000))
         served = [0]
+        # the test holds its own generous limits: it is about bytes and the fact, not about the machine's speed
+        patches = (
+            mock.patch.object(google_read, "QUESTION_SECONDS", 120.0),
+            mock.patch.object(drive_text, "SECONDS_MAX", 120.0),
+        )
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
         line = (b"A made-up line of text about nothing in particular " * 3)[:119] + b"\n"
         body = (
             line * 12_500 + b"The made-up irrigation timer runs at six every morning.\n" + line * 50_000
@@ -323,6 +331,23 @@ class EveryQuestion(unittest.TestCase):
         )
         self.assertIn("six every morning", out["text"])
         self.assertLessEqual(served[0], google_read.FIND_BYTES + 400)  # 7 MB more were never fetched
+
+    def test_only_the_lines_that_hold_an_asked_word_go_through_the_expensive_check(self):
+        line = (b"A made-up line of text about nothing in particular " * 3)[:119] + b"\n"
+        body = line * 12_500 + b"The made-up irrigation timer runs at six every morning.\n" + line * 12_500
+        calls = [0]
+        real = drive_text.private_line
+
+        def counting(text, by=None):
+            calls[0] += 1
+            return real(text, by)
+
+        with mock.patch.object(drive_text, "private_line", counting):
+            out = self.google("text/plain", body).drive_read(
+                "personal", "ID123456", None, "When does the irrigation timer run?"
+            )
+        self.assertIn("six every morning", out["text"])
+        self.assertLessEqual(calls[0], 100)  # of 25,000 lines: the start of the file and the line that holds the words
 
     def test_a_text_file_cut_at_the_limit_says_it_was_read_in_part(self):
         body = b"A line of made-up text.\n" * 120_000

@@ -170,17 +170,34 @@ def private_line(line, by=None):
     )
 
 
-def without_private(text, limit=None):
+TOP_CHARS = 4000  # the start of a file is always checked: a file that answers by its name shows its start
+
+
+def without_private(text, limit=None, wanted=None):
     """-> (text, how many lines were left out). After a line that only names a secret, every short line goes too, up to the
-    next sentence: a table in a document comes as one cell per line, so the value can be many lines below its title."""
-    out, count, below, block = [], 0, False, False
+    next sentence: a table in a document comes as one cell per line, so the value can be many lines below its title.
+
+    With `wanted` (the casefolded words and ids a question is about) only the lines that can be shown go through the
+    expensive check for a private value: a line that holds one of them, the start of the file, and every line that names
+    a secret or starts a key (the labels and headings that decide what stands below them). Any other line comes back
+    empty, so it can never be shown. Without `wanted` every line is checked."""
+    out, count, below, block, seen = [], 0, False, False, 0
     lines = text.split("\n")
     for line in lines:
         bare = _plain(line).strip()
         block = block or bool(_KEY_BLOCK.search(line))
         label = bool(bare) and len(bare) <= 60 and "-----" not in bare and bool(_LABEL.match(bare.replace("_", " ")))
+        seen += len(line) + 1
+        check = (
+            wanted is None
+            or seen <= TOP_CHARS
+            or block
+            or label
+            or bool(_WORD_LIST.search(bare))
+            or (bool(bare) and _wants(bare, wanted))
+        )
         try:
-            holds = bool(bare) and private_line(line, limit and limit.check_by)
+            holds = bool(bare) and check and not block and private_line(line, limit and limit.check_by)
         except _TimeUp:
             limit.unread += len(lines) - len(out)
             break
@@ -190,8 +207,14 @@ def without_private(text, limit=None):
         below = below or label or (hide and bool(_WORD_LIST.search(bare)))
         block = block and "-----END" not in line
         count += hide
-        out.append(LEFT_OUT if hide else line)
+        out.append(LEFT_OUT if hide else line if check else "")
     return "\n".join(out), count
+
+
+def _wants(line, wanted):
+    """True when a line may hold one of the words a question is about (a word's stem is always the start of the word)."""
+    low = line.casefold()
+    return any(w in low for w in wanted)
 
 
 def safe(value):
@@ -226,6 +249,12 @@ def _spaced(cell):
     return cell if clean == cell else clean
 
 
+def _may_name_a_secret(cell):
+    """False when a cell cannot match _PASSWORD (every way it matches holds "pass", "pwd", "pin" or "log" in some case)."""
+    low = cell.lower()
+    return "pass" in low or "pwd" in low or "pin" in low or "log" in low
+
+
 def _titled(rows, tab, by):
     def in_time(items):
         for item in items:
@@ -240,7 +269,10 @@ def _titled(rows, tab, by):
     source.clear()  # the cells as read are not kept beside the cleaned ones
     plains = [[_plain(c) if c and len(c) <= 200 else c for c in cells] for _, cells in in_time(rows)]
     # One rule, on any row: a short cell that says password, passcode, PIN or login code makes its whole column private
-    named = [{n for n, c in enumerate(plain) if _PASSWORD.search(c) and c.count(" ") < 6} for plain in in_time(plains)]
+    named = [
+        {n for n, c in enumerate(plain) if _may_name_a_secret(c) and _PASSWORD.search(c) and c.count(" ") < 6}
+        for plain in in_time(plains)
+    ]
     private.update(*named)
 
     def early(at, plain):
@@ -309,7 +341,9 @@ def _checked(tables, limit, wanted):
     # a row holds a wanted word or not: found one row at a time, so no second copy of the whole text is kept
     first = [n for n, (top, (_, cells, _)) in enumerate(rows) if top or _holds(cells, wanted)]
     held = set(first)
-    order = first + [n for n in range(len(rows)) if n not in held]
+    # with words to look for only the first rows and the rows that hold one of them are checked, and so can be shown; the
+    # others are not rows that were left unread, they are rows that cannot answer. Without words every row is checked.
+    order = first if wanted else first + [n for n in range(len(rows)) if n not in held]
     lines, count = {}, 0
     try:
         for n in order[: limit.rows]:
@@ -323,7 +357,7 @@ def _checked(tables, limit, wanted):
             lines[n] = start + (LEFT_OUT if hide else " | ".join(cells))
     except _TimeUp:
         pass
-    limit.unread += len(rows) - len(lines)
+    limit.unread += len(order) - len(lines)
     limit.rows -= len(lines)
     return "\n".join(lines[n] for n in sorted(lines)), count
 

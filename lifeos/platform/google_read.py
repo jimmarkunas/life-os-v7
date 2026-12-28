@@ -432,7 +432,7 @@ class Google:
                 rows = drive_text.csv_rows(text, "," if mime == "text/csv" else "\t")
                 del text
                 return (*drive_text.table(rows, "file", limit, first), [], note, limit)
-            return (*drive_text.without_private(text, limit), [], note, limit)
+            return (*drive_text.without_private(text, limit, set(first) or None), [], note, limit)
         finally:
             PARSE.release()
 
