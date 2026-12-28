@@ -60,6 +60,7 @@ class Parent:
     title: str
     active: bool = True
     stage: str = field(default="", compare=False)
+    edited: str = field(default="", compare=False)  # the page's own last edit, YYYY-MM-DD, when the read gives it
 
 
 @dataclass(frozen=True)

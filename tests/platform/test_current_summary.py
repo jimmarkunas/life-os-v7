@@ -75,13 +75,16 @@ class CurrentSummary(unittest.TestCase):
             [(r["source"], r["date"]) for r in said["notes"]],
             [("honcho: memory m1", "2026-12-24"), ("honcho: memory m7", "2024-05-01")],
         )
-        self.assertIn("no longer current: works at: Acme Labs", [r["fact"] for r in said["changed"]])
+        self.assertEqual(
+            [(r["fact"], r["before"], r["now"], r["date"]) for r in said["changed"]],
+            [("works at: Acme Labs -> Beta Works", "Acme Labs", "Beta Works", "2026-12-20")],
+        )
         self.assertNotRegex(str(out), "therapy|250,000|hospital|Gamma")
 
     def test_a_company_does_not_list_someone_who_moved_as_working_there(self):
         said = self.ask("Current understanding of Acme Labs")["summary"]
         self.assertEqual([r["fact"] for r in said["now"]], ["works here: Lee Sample"])
-        self.assertEqual([r["fact"] for r in said["changed"]], ["no longer here: Pat Sample: now at Beta Works"])
+        self.assertEqual([r["fact"] for r in said["changed"]], ["Pat Sample: works here -> now at Beta Works"])
 
     def test_leaving_a_company_ends_the_job_there(self):
         nodes = {
@@ -144,6 +147,103 @@ class CurrentSummary(unittest.TestCase):
         self.assertEqual(last(600, evidence_time="15:00"), ["Weekly sync"])  # later today: not held yet
         self.assertEqual(last(960, evidence_time="15:00"), ["Next week"])  # held at 3 PM, now 4 PM Chicago
 
+    def test_the_newest_meetings_with_a_title_are_shown_up_to_three(self):
+        """Dec 28: the newest held meeting had no title, so a person with many meetings showed none."""
+        nodes = {"Person:p": {"kind": "Person", "name": "Pat Sample"}}
+        edges = {}
+        for n, (day, title) in enumerate(
+            [
+                ("2026-12-20", None),
+                ("2026-12-18", "Weekly sync"),
+                ("2026-12-11", "Weekly sync"),
+                ("2026-12-09", "Roadmap review"),
+                ("2026-12-02", "Intro call"),
+                ("2026-11-20", "Kickoff"),
+            ]
+        ):
+            nodes[f"Meeting:{n:016x}"] = {"name": title} if title else {}
+            edges[("ATTENDED", "Person:p", f"Meeting:{n:016x}")] = {"evidence_at": day}
+        said = synthesis.summary(synthesis.graph_facts("Person:p", nodes, edges, "2026-12-25"), "Person", "2026-12-25")
+        self.assertEqual(
+            [(r["fact"], r["date"]) for r in said["now"]],
+            [
+                ("last meeting: Weekly sync", "2026-12-18"),
+                ("earlier meeting: Roadmap review", "2026-12-09"),
+                ("earlier meeting: Intro call", "2026-12-02"),
+            ],
+        )
+        self.assertEqual(said["changed"], [])  # meetings are history, not changes
+
+    def test_what_changed_holds_real_changes_only(self):
+        facts = [
+            {"subject": "status", "value": "Blocked", "ref": "r1", "revised": "2026-12-01", "link": True},
+            {"subject": "status", "value": "In Progress", "ref": "r2", "revised": "2026-12-20", "link": True},
+            {
+                "subject": "owner",
+                "value": "Lee",
+                "ref": "r3",
+                "revised": "2026-12-22",
+                "link": True,
+            },  # nothing before it
+            {"subject": "phase", "value": "two", "ref": "r4", "revised": "2026-12-02", "link": True},
+            {"subject": "phase", "value": "two", "ref": "r5", "revised": "2026-12-21", "link": True},  # the same again
+        ]
+        said = synthesis.summary(facts, "Project", "2026-12-25")
+        self.assertEqual(
+            said["changed"],
+            [
+                {
+                    "fact": "status: Blocked -> In Progress",
+                    "before": "Blocked",
+                    "now": "In Progress",
+                    "source": "r2",
+                    "date": "2026-12-20",
+                }
+            ],
+        )
+        self.assertEqual([r["fact"] for r in said["now"]], ["owner: Lee", "phase: two", "status: In Progress"])
+
+    def test_a_person_shows_the_relationship_jim_context_gives(self):
+        pack = {
+            "people": {
+                "status": "ok",
+                "fetched_ct": "Dec 25 2026, 12:00 PM CT",
+                "people": [
+                    {"name": "Lee Sample", "relationship": "friend", "relationship_source": "people graph"},
+                    {"name": "Pat Sample", "relationship": "former colleague", "relationship_source": "people graph"},
+                ],
+            }
+        }
+        said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda: pack)["summary"]
+        self.assertIn(
+            ("relationship: former colleague", "people: people graph"), [(r["fact"], r["source"]) for r in said["now"]]
+        )
+        self.assertEqual(said["unknown"], [])
+        unknown = {"people": {"status": "ok", "people": [{"name": "Pat Sample", "relationship": "unknown"}]}}
+        said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda: unknown)["summary"]
+        self.assertEqual(said["unknown"], ["relationship"])
+        denied = self.ask("What should I know before talking to Pat Sample?", client="nobody", jim_context=lambda: pack)
+        self.assertNotIn("former colleague", repr(denied))
+
+    def test_a_project_is_found_by_its_everyday_name_and_two_equal_ones_are_a_choice(self):
+        row = lambda key, title: {"key": key, "summary": title, "status": "In Progress", "status_changed": "2026-12-20"}
+        pack = lambda *rows: {
+            "projects": {"status": "ok", "fetched_ct": "Dec 25 2026, 12:00 PM CT", "projects": list(rows)}
+        }
+        one = pack(row("JFM-1", "Home move to the coast - phase 2 (Wave 3)"), row("JFM-2", "Garden shed rebuild"))
+        out = self.ask("What changed on the home move?", jim_context=lambda: one)
+        self.assertEqual(out["summary"]["now"][0]["source"], "jira: JFM-1")
+        two = pack(row("JFM-1", "Home move"), row("JFM-3", "Home office move"))
+        out = self.ask("Catch me up on the move", jim_context=lambda: two)
+        self.assertEqual(out["summary"]["now"][0]["source"], "jira: JFM-1")  # half of "home move", a third of the other
+        out = self.ask(
+            "Current summary of the home move",
+            jim_context=lambda: pack(row("JFM-4", "Home move"), row("JFM-5", "Move home")),
+        )
+        self.assertEqual(
+            (out["status"], out["candidates"]), ("AMBIGUOUS", [{"project": "home move"}, {"project": "move home"}])
+        )
+
     def test_words_about_hospital_stays_pay_and_losing_a_job_leave_a_note_out_in_every_form(self):
         said = lambda text: synthesis.summary(
             [{"subject": "noted m1", "value": text, "ref": "memory m1", "revised": "2026-12-01", "note": True}],
@@ -174,16 +274,19 @@ class CurrentSummary(unittest.TestCase):
                         "key": "JFM-9",
                         "summary": "Second brain (Wave 2)",
                         "status": "In Progress",
-                        "updated": "2026-12-24",
+                        "updated": "2026-12-28",
+                        "status_changed": "2026-12-23T10:00:00.000-0600",
                     }
                 ],
             }
         }
         question = "What changed on the second brain?"
         out = self.ask(question, jim_context=lambda: pack)
+        # the day the status changed, not the day the ticket was last touched; no earlier status known: no change line
         self.assertEqual(
-            out["summary"]["changed"], [{"fact": "status: In Progress", "source": "jira: JFM-9", "date": "2026-12-24"}]
+            out["summary"]["now"], [{"fact": "status: In Progress", "source": "jira: JFM-9", "date": "2026-12-23"}]
         )
+        self.assertEqual(out["summary"]["changed"], [])
         self.assertNotIn("summary", self.ask(question, client="nobody", jim_context=lambda: pack))
         denied = self.ask("Summarize Pat Sample", client="nobody")
         self.assertNotIn("summary", denied)  # a caller without the people right sees nothing of the person
