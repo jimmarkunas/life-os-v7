@@ -73,6 +73,10 @@ class Answer:
     received_at: str
 
 
+class StaleList(Exception):
+    """A consent list older than the one this reader already applied."""
+
+
 class ReadFailed(Exception):
     """A fixed word only; never provider text. Whatever text it is given, it carries only a word from CODES or a
     `reference_missing:<NAME>` for a NAME in REFERENCES, so a transport cannot smuggle a value out through it."""
@@ -173,6 +177,7 @@ class FidelityReader:
         self._reading = None  # (consent list, accounts) of the read under way, set under the read lock only
         self._item = None  # the one Item this reader may ever read, pinned at its first answer
         self._held = {}  # account_id -> {"alias", "transactions": {id: row}}; memory only
+        self._version = 0  # the newest list version applied; an older list is refused with StaleList, never applied
 
     # consent -----------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -196,9 +201,14 @@ class FidelityReader:
                 allowed.append(ident)
         return (allowed if valid else None), named, revoked
 
-    def _apply_locked(self, consents):
+    def _apply_locked(self, consents, version=None):
         """The one consent state takes in a list: a revocation, or any id an invalid list names, is revoked for good.
-        What is held for every account this list does not consent to now is dropped at once. -> allowed ids, or None."""
+        What is held for every account this list does not consent to now is dropped at once. -> allowed ids, or None.
+        A list with a version older than the one already applied changes nothing and raises StaleList: the caller reloads."""
+        if version is not None:
+            if version < self._version:
+                raise StaleList("stale_list")
+            self._version = version
         allowed, named, revoked = self._evaluate(consents)
         previously_consented = self._consented
         reading = set(self._reading[1]) if self._reading is not None else set()
@@ -213,15 +223,20 @@ class FidelityReader:
             del self._held[account]
         return None if allowed is None else consented
 
-    def _apply(self, consents):
+    def _apply(self, consents, version=None):
         with self._state:
-            return self._apply_locked(consents)
+            return self._apply_locked(consents, version)
 
-    def forget(self, consents):
+    def aliases(self):
+        """A copy, taken under the state lock, of the alias this reader holds for each account id."""
+        with self._state:
+            return {account: entry["alias"] for account, entry in self._held.items()}
+
+    def forget(self, consents, version=None):
         """Drop at once what is held for every account that is revoked, unlisted or named by an invalid list. -> how many were dropped."""
         with self._state:
             before = len(self._held)
-            self._apply_locked(consents)
+            self._apply_locked(consents, version)
             return before - len(self._held)
 
     def held(self, consents):
@@ -292,11 +307,11 @@ class FidelityReader:
             raise ReadFailed("second_item_refused")
         return answer.body, received
 
-    def read(self, consents, *, now, started=None):
+    def read(self, consents, *, now, started=None, version=None):
         """-> {"status": "ok" | "partial", ...} for the consented accounts, or {"status": "unavailable", "reason": word}.
         `now` and `started` are UTC ISO times; `started` is when this read began (default `now`).
         The list is taken into the one consent state before waiting for the read lock, so a revocation stops a read in flight."""
-        allowed = self._apply(consents)
+        allowed = self._apply(consents) if version is None else self._apply(consents, version)
         if not self._enabled:
             return _refused("disabled")
         if allowed is None:

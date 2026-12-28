@@ -287,6 +287,47 @@ class Tool(unittest.TestCase):
         shown = T.run("fidelity_read", {"action": "sync"}, state)
         self.assertEqual([a["state"] for a in shown["accounts"]], ["removed", "agreed"])
 
+    def test_a_list_older_than_the_one_applied_is_reloaded_and_never_withdraws_an_account(self):
+        fake = Fake(accounts=(A, B))
+        state = self.state(fake)
+        T.run("fidelity_read", {"action": "sync"}, state)
+        reader, real, raced = T._reader(state), T._reader(state).read, []
+
+        def racing(consents, **kw):
+            if not raced:  # a sync and a second read land between this read's load and its apply
+                raced.append(1)
+                state["list_version"] = kw["version"] + 1
+                real(consents, now=NOW, version=state["list_version"])
+            return real(consents, **kw)
+
+        reader.read = racing
+        out = T.run("fidelity_read", {}, state)
+        self.assertEqual((out["status"], out["accounts"]), ("ok", 2))
+        with self.assertRaises(F.StaleList):
+            real([F.AccountConsent(A, True)], now=NOW, version=0)
+        self.assertEqual(
+            sorted(reader.held([F.AccountConsent(A, True), F.AccountConsent(B, True)])), ["account_1", "account_2"]
+        )
+
+    def test_the_alias_map_is_a_copy_taken_under_the_readers_lock(self):
+        import threading
+
+        state = self.state(Fake(accounts=(A, B)))
+        T.run("fidelity_read", {"action": "sync"}, state)
+        T.run("fidelity_read", {}, state)
+        reader = state["reader"]
+        got = reader.aliases()
+        got.clear()
+        self.assertEqual(len(reader.aliases()), 2)  # the copy is not the live dict
+        done = []
+        with reader._state:
+            worker = threading.Thread(target=lambda: done.append(reader.aliases()))
+            worker.start()
+            worker.join(0.2)
+            self.assertEqual(done, [])  # it waits for the lock
+        worker.join(2)
+        self.assertEqual(len(done[0]), 2)
+
     def test_another_bank_or_a_bad_request_is_refused_in_fixed_words(self):
         with self.assertRaises(T.FidelityToolError) as caught:
             T.run("fidelity_read", {"action": "sync"}, self.state(Fake(institution="ins_other")))

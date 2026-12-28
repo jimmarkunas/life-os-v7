@@ -111,9 +111,9 @@ def _show(rows):
 
 def _alias_map(reader, rows):
     """The reader numbers accounts its own way; answers carry the stored alias so `remove` means what Jim reads."""
-    held = getattr(reader, "_held", {})
+    held = reader.aliases()  # a copy taken under the reader's own lock
     stored = {r["id"]: r["alias"] for r in rows}
-    return {entry["alias"]: stored[account] for account, entry in held.items() if account in stored}
+    return {alias: stored[account] for account, alias in held.items() if account in stored}
 
 
 def _relabel(answer, names):
@@ -166,10 +166,16 @@ def run(op, args, state):
         }  # the kill switch: before any file or provider is touched
     path = state["path"]
     if action == "read":
-        with LOCK:  # only the list is read under the lock; the provider calls run outside it, so a removal never waits for a read
-            rows = _load(path)
-            reader = _reader(state)
-        return _relabel(reader.read(_consents(rows), now=_now(state).isoformat()), _alias_map(reader, rows))
+        for _ in range(3):
+            with LOCK:  # only the list is read under the lock; the provider calls run outside it, so a removal never waits for a read
+                rows, version = _load(path), state.get("list_version", 0)
+                reader = _reader(state)
+            try:
+                answer = reader.read(_consents(rows), now=_now(state).isoformat(), version=version)
+            except fr.StaleList:
+                continue  # a newer list was applied meanwhile: reload it, never withdraw an account with the older one
+            return _relabel(answer, _alias_map(reader, rows))
+        return {"status": "unavailable", "reason": "consent_changed"}
     with LOCK:
         rows = _load(path)
         if action == "accounts":
@@ -177,14 +183,16 @@ def run(op, args, state):
         if action == "sync":
             rows = _sync(state, rows)
             _save(path, rows)
+            state["list_version"] = state.get("list_version", 0) + 1
             return {"status": "ok", "accounts": _show(rows)}
         alias = args.get("account")
         hit = [r for r in rows if r["alias"] == alias] if isinstance(alias, str) else []
         if not hit:
             raise FidelityToolError("unknown_account")
         hit[0]["revoked"], hit[0]["granted"] = True, False
+        state["list_version"] = state.get("list_version", 0) + 1
         _reader(state).forget(
-            _consents(rows)
+            _consents(rows), state["list_version"]
         )  # first: the reader drops what it holds and stops any read in flight, now
         _save(path, rows)  # then the file; if this fails the call is an error but the account stays removed in memory
         return {"status": "ok", "accounts": _show(rows)}
