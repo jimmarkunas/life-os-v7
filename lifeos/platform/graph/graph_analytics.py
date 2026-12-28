@@ -205,6 +205,14 @@ def _cross_source_findings(records, edges, workspace, today):
             workplaces[edge["src"]].append((edge, proof))
         elif edge["type"] == "ATTENDED" and pair == ("Person", "Meeting"):
             attended[edge["src"]].append((edge, proof))
+    target_source_labels = {"notion:target-companies", "drive:target-companies"}
+    for company_id, company_node in by_id.items():
+        source = company_node.get("source", "").casefold()
+        version = company_node.get("source_version", "")
+        if company_node.get("kind") == "Company" and source in target_source_labels and _DATE.fullmatch(version):
+            target_companies[company_id].append(
+                (None, {"source": company_node["source"], "source_version": version, "date": version})
+            )
     for person, work_rows in workplaces.items():
         meetings = attended.get(person, ())
         meeting_ids = {edge["dst"] for edge, _ in meetings}
@@ -217,7 +225,7 @@ def _cross_source_findings(records, edges, workspace, today):
                 if target_rows_for_industry:
                     industry_rows.extend((edge, proof) for edge, proof, _role in target_rows_for_industry)
                     industry_rows.append((company_edge, company_proof))
-            targets = target_rows or industry_rows
+            targets = [*target_rows, *industry_rows]
             if not targets:
                 continue
             evidence = [work_proof, *(proof for _, proof in meetings), *(proof for _, proof in targets)]
@@ -275,6 +283,8 @@ def _cross_source_findings(records, edges, workspace, today):
         for work_edge, work_proof in work_rows:
             company = work_edge["dst"]
             for target_edge, target_proof in target_companies.get(company, ()):
+                if target_edge is None:
+                    continue
                 for goal, supports_edge, supports_proof in supported_goals.get(target_edge["src"], ()):
                     item = _finding(
                         workspace,

@@ -168,15 +168,29 @@ def _link_row(old, ids, workspace, source, source_version):
 
 
 def _whole(records, links):
-    """Check every row; dedupe ids and fill a missing name from the next safe copy. -> rows, links, rejected, merged."""
+    """Check every row; dedupe ids and retain target-company provenance. -> rows, links, rejected, merged."""
     by_id, by_link, rejected = {}, {}, []
+    target_sources = {"notion:target-companies", "drive:target-companies"}
     for row in records:
         ident = gw.record_id(row)
         current = by_id.get(ident)
         if current is None:
             by_id[ident] = row
-        elif not current.get("name") and row.get("name"):
-            by_id[ident] = {**current, "name": row["name"]}
+        else:
+            merged_row = current
+            if not current.get("name") and row.get("name"):
+                merged_row = {**merged_row, "name": row["name"]}
+            if (
+                row.get("kind") == "Company"
+                and row.get("source", "").casefold() in target_sources
+                and current.get("source", "").casefold() not in target_sources
+            ):
+                merged_row = {
+                    **merged_row,
+                    "source": row["source"],
+                    "source_version": row["source_version"],
+                }
+            by_id[ident] = merged_row
     for row in links:
         by_link.setdefault(gw.link_id(row), row)
     proven = {e["src"] for e in by_link.values() if e["type"] == "SUPPORTED_BY" and not e.get("suppressed")}
