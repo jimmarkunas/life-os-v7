@@ -93,7 +93,7 @@ def records(raw_rows, today):
         from lifeos.sources.pipeline.graph_workspace_readers import _words
 
         checked = _words(page)
-        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(checked) else exclude.own_left_out(checked)
+        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(checked) else exclude.career_left_out(checked)
         if reason:
             rejected.append({"source": SOURCE, "kind": "Experience", "reason": reason})
             continue

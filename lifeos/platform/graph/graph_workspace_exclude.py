@@ -43,10 +43,9 @@ _MAIL_FIELDS = frozenset(
     )
 )
 _SUBJECT = re.compile(
-    r"^\s*(?!(?-i:re:[A-Z][a-z]))(?:\[[^\]:]{1,40}\]\s*)*[\[(<]?\s*(?:subject|reply|forward(?:ed)?|(?:re|fwd?|aw|wg|sv|vs|rv|tr|antw|ref)(?:\s*[\[(]\d+[\])])?)\s*:",
+    r"^\s*(?:\[[^\]:]{1,40}\]\s*)*[\[(<]?\s*(?:subject|reply|forward(?:ed)?|(?:re|fwd?|aw|wg|sv|vs|rv|tr|antw|ref)(?:\s*[\[(]\d+[\])])?)\s*:",
     re.IGNORECASE,
 )  # also with a list tag in front, a reply number, or another language's prefix
-# A name written as "re:Name" (small letters, no space, a capital) is a name: mail programs write "Re: " with a space.
 
 # Secrets: a word that names one, a key block, a token-like string, a card number, an account or routing number, an
 # IBAN or a national id number. The words are broad on purpose; a row that only might hold one is left out.
@@ -56,9 +55,7 @@ SECRET_VALUE = (
     r"\b(?!pass\s*[:=]\s*\d{1,3}\s*(?:(?:/|of|out of)\s*\d{1,3}(?![^\s,.;|)])|[,;|]?\s*fail(?:ed|s|ures?)?\b))"
     r"(?!(?<=tests )pass\s*:\s*\d{1,3}(?![^\s,.;|)]))"
     r"(?:pwd|pw|pass|pin|passcode)\s*(?:is|[:=#])\s*\S|\bpin\D{0,24}\d{4,8}\b"  # a short label with its value
-    r"|\b(?!secretar(?:y|ies|iat)\b)"
-    r"(?!(?<=\bid-)token\s*:\s*(?:write|read|none)(?![\w-]))"  # a workflow permission, not a token
-    r"\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
+    r"|\b(?!secretar(?:y|ies|iat)\b)\w*(?:key|token|secret|pwd|password)\w*\s*[:=]\s*\S"
     r"|\b(?:(?:sk|pk|rk)[-_][A-Za-z0-9]|gh[opsu]_|github_pat_|xox[abprs]-|glpat-)[A-Za-z0-9_-]{8,}|(?-i:\b(?:AKIA|ASIA|AIza)[A-Za-z0-9_-]{12,})"
     r"|\b(?:acct|a/c|account|acc|routing|aba|rtn|sort code)\b\D{0,14}\d(?:[ -]?\d){5,}"  # an account number after its label
     r"|(?-i:\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?\b)"  # an international account number in groups
@@ -93,13 +90,13 @@ def _card(text):
     return False
 
 
-def _email_text(row):
+def _email_text(row, mail=_SUBJECT.match):
     def walk(value):
         if isinstance(value, dict):
             return any(str(k).lower() in _MAIL_FIELDS or walk(v) for k, v in value.items())
         if isinstance(value, (list, tuple, set, frozenset)):
             return any(walk(v) for v in value)
-        return isinstance(value, str) and bool(_SUBJECT.match(value))
+        return isinstance(value, str) and bool(mail(value))
 
     return walk(row)
 
@@ -149,41 +146,54 @@ def left_out(row):
     return None
 
 
-# Jim's own career rows and Jira tickets talk about secrets and proprietary tools as work ("change passwords", "do not copy
-# proprietary code"). There "secret", "proprietary" and "confidential" alone mark no client record, and a word that names a
-# secret counts only with a value after it. Nothing but the screen of a whole row uses this; names are still screened by
-# `left_out` before they are kept.
-_OWN_CLIENT = re.compile(
-    "|".join(
-        (
-            _WORD.format(
-                r"nda|ndas|non-disclosure|under nda|privileged|internal only|do not share|do not forward|"
-                r"not for distribution|restricted|trade secret|client records?|client data|strictly confidential|"
-                r"confidential (?:clients?|customers?|engagements?|projects?)|(?:client|customer) confidential"
-            ),
-            r"[\[(]\s*confidential\s*[\])]|^\s*confidential\s*(?::|-|$)",
-        )
-    ),
-    re.IGNORECASE,
+# Jim's own career rows and Jira tickets use some of these words about the work itself, so the screen of a whole own row
+# differs from `left_out`; every other source keeps the rules above. A career row is split into several stored values, so
+# it keeps the whole secret rule and loosens only "proprietary" and "confidential". A ticket stores its title and no
+# description: there a word that names a secret counts only with a value after it, and the full title meets `left_out`.
+_CAREER_CLIENT = (
+    r"nda|ndas|non-disclosure|under nda|privileged|internal only|do not share|do not forward|not for distribution|"
+    r"restricted|trade secret|client records?|client data|strictly confidential|"
+    r"confidential (?:clients?|customers?|engagements?|projects?)|(?:client|customer) confidential"
 )
-_OWN_SECRET = re.compile(
+_MARKED = r"|[\[(]\s*confidential\s*[\])]|^\s*confidential\s*(?::|-|$)"  # a document marked as such
+_OWN_CAREER_CLIENT = re.compile(_WORD.format(_CAREER_CLIENT + "|secret") + _MARKED, re.IGNORECASE)
+_OWN_TICKET_CLIENT = re.compile(_WORD.format(_CAREER_CLIENT) + _MARKED, re.IGNORECASE)
+_TICKET_SECRET = re.compile(
     "|".join((r"(?<![A-Za-z0-9])(?:" + _NAMING + r")\s*(?:(?:is|was)(?![A-Za-z])|[:=#])\s*\S", SECRET_VALUE, _TOKEN)),
     re.IGNORECASE,
 )
+_PERMISSION = re.compile(r"(?<![A-Za-z0-9])id-token\s*:\s*(?:write|read|none)(?![\w-])", re.IGNORECASE)  # a workflow's
+_RE_NAME = re.compile(r"^\s*re:(?=[A-Z][a-z])")  # "re:Name" with no space: mail programs write "Re: "
 
 
-def own_left_out(row):
-    """`left_out` for a whole row of Jim's own sources."""
+def _own_mail(value):
+    """A subject line in an own row: as `_SUBJECT`, but a name after "re:" is one unless a mail prefix follows."""
+    name = _RE_NAME.match(value)
+    return _SUBJECT.match(value[name.end() :] if name else value)
+
+
+def _own_left_out(row, secret, client):
     found = list(texts(row))
     if any(TGP.search(text) for text in found):
         return "TGP_LEFT_OUT"
-    if _email_text(row):
+    if _email_text(row, _own_mail):
         return "EMAIL_TEXT_LEFT_OUT"
-    if any(_OWN_SECRET.search(text) or _card(text) for text in found):
+    if any(secret.search(_PERMISSION.sub(" ", text)) or _card(text) for text in found):
         return "SECRET_LEFT_OUT"
-    if any(_OWN_CLIENT.search(text) for text in found):
+    if any(client.search(text) for text in found):
         return "CLIENT_RECORD_LEFT_OUT"
     return None
+
+
+def career_left_out(row):
+    """`left_out` for a whole row of Jim's career evidence."""
+    return _own_left_out(row, SECRET, _OWN_CAREER_CLIENT)
+
+
+def ticket_left_out(issue):
+    """`left_out` for a whole Jira issue of Jim's, then the unchanged `left_out` for its full, uncut title."""
+    title = " ".join(str((issue.get("fields") or {}).get("summary") or "").split())
+    return _own_left_out(issue, _TICKET_SECRET, _OWN_TICKET_CLIENT) or left_out({"title": title})
 
 
 def jira_without_link_addresses(value):

@@ -36,7 +36,7 @@ def _issue_id(kind, key):
 
 def _reason(issue):
     checked = exclude.jira_without_link_addresses(issue)
-    return "WORKSPACE_UNCLEAR" if exclude.names_bytalos(checked) else exclude.own_left_out(checked)
+    return "WORKSPACE_UNCLEAR" if exclude.names_bytalos(checked) else exclude.ticket_left_out(checked)
 
 
 def records(jira, today):
