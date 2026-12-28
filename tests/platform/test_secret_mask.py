@@ -15,7 +15,6 @@ class Mask(unittest.TestCase):
             "Token stored in: Doppler | Owner: Pat | Status: Live",
             "Password: in Bitwarden",
             "The password is kept in Doppler",
-            "The password is kept in Doppler. Pat has it",
             "Login: Google | Purpose: Messages",
             "Key: LOS8-30 | Pass: 12 of 14 | PIN: none",
             "Tokens: 48213 used on 2026-12-28",
@@ -30,6 +29,7 @@ class Mask(unittest.TestCase):
         for said, gone in (
             ("Pat | The shed password is tulip-4471-x and more", "tulip-4471-x"),
             ("Pat | Password (work): tulip", "tulip"),
+            ("Pat | The password is kept in Doppler. tulip", "tulip"),
             ("Pat | Password: !!??##", "!!??##"),
             ("Pat | Password: tulip. kite;stone", "kite"),
             ("Pat: the recovery phrase is tulip kite river stone", "river stone"),

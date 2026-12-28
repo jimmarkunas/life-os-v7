@@ -57,9 +57,7 @@ def _chosen(value):
     """Is what stands behind a password's name to be hidden? Yes, whatever its form: a password may look like a word, a
     day, a ticket or an address, so nothing is guessed. It stays only when every word is a known one for a state or a
     place ("in Bitwarden", "rotated"), or it is a count ("12 of 14")."""
-    known = lambda words: all(_KNOWN.match(w) for w in words)  # noqa: E731
-    first = re.split(r"(?<=[.!?;]) ", value.strip())[0].split()  # "kept in Doppler. Pat has it"
-    return not (_COUNT.fullmatch(value.strip()) or known(value.split()) or len(first) > 2 and known(first))
+    return not (_COUNT.fullmatch(value.strip()) or all(_KNOWN.match(w) for w in value.split()))
 
 
 def _given(value):
