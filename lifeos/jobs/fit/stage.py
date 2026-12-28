@@ -78,25 +78,32 @@ def tally(counts, scored):
             counts["sim_82_up" if sim >= 0.82 else "sim_77_82" if sim >= 0.77 else "sim_72_77"] += 1
 
 
+def decide_row(row, score, exclusion, today, register=None):
+    """(Decision, lane, eligible, work_mode) the lane rules give this job row at this score."""
+    _, title, company, text, _, *rest = row
+    lane, location, salary, posted, first_seen, route, source, proof = (list(rest) + [None] * 8)[:8]
+    listing = lanes.from_listing(proof)
+    thin = lanes.thin_review_source(source) and quality.jd_problem(text) == "thin"
+    if register is not None:
+        route = lanes.join_routes(route, **{sponsors.ROUTE: register.state(company)})
+    facts = lanes.facts_for(score, title, location, text, salary, posted, first_seen or today, route=route, first_party=lanes.first_party_source(source),
+                            kept=lanes.on_keep_list(company, title) or lanes.title_watch_source(source) or thin or listing,
+                            title_only=lanes.title_watch_source(source), listing=listing, thin=thin, thin_admit=lanes.thin_review_source(source))
+    exclusion = None if lanes.keep_overrides_exclusion(company, title) else exclusion
+    return *lanes.decide_all(lane, facts, today, exclusion), facts.work_mode
+
+
 def score_rows(rows, profile, today, semantic=None, register=None, fit=None):
     """[(job_id, fingerprint, Result, Decision, lane, work_mode, eligible)] for job rows; `fit` {job_id: cloud score}
     overrides.
     """
     out = []
-    for job_id, title, company, text, fingerprint, *rest in rows:
-        lane, location, salary, posted, first_seen, route, source, proof = (list(rest) + [None] * 8)[:8]
-        listing = lanes.from_listing(proof)
+    for row in rows:
+        job_id, title, company, text, fingerprint = row[:5]
         result = evaluate(title, company, text, profile, today, semantic)
-        thin = lanes.thin_review_source(source) and quality.jd_problem(text) == "thin"
-        if register is not None:
-            route = lanes.join_routes(route, **{sponsors.ROUTE: register.state(company)})
         score = (fit or {}).get(job_id, result.score)
-        facts = lanes.facts_for(score, title, location, text, salary, posted, first_seen or today, route=route, first_party=lanes.first_party_source(source),
-                                kept=lanes.on_keep_list(company, title) or lanes.title_watch_source(source) or thin or listing,
-                                title_only=lanes.title_watch_source(source), listing=listing, thin=thin, thin_admit=lanes.thin_review_source(source))
-        exclusion = None if lanes.keep_overrides_exclusion(company, title) else result.exclusion
-        decision, lane_name, eligible = lanes.decide_all(lane, facts, today, exclusion)
-        out.append((job_id, fingerprint, result, decision, lane_name, facts.work_mode, eligible))
+        decision, lane_name, eligible, work_mode = decide_row(row, score, result.exclusion, today, register)
+        out.append((job_id, fingerprint, result, decision, lane_name, work_mode, eligible))
     return out
 
 
