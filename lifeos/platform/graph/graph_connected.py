@@ -161,6 +161,9 @@ class Driver(gwr.Driver):
 
 # The question vectors of one call, when the caller sets a dict: the rule pages and the memory check embed it once
 QUERIES = contextvars.ContextVar("graph_queries", default=None)
+# The one local model answers in turn. A question's own vector decides whether anything fits it, so it goes before the texts
+# that are only put in order by theirs: with several questions at once it otherwise waited behind all of them.
+_TURN, _QUESTIONS = threading.Condition(), [0]
 
 
 class Embedder:
@@ -193,7 +196,18 @@ class Embedder:
         if held is not None and text in held:
             return held[text]
         task = "search_query" if query else "search_document"  # the two prefixes the model was trained with
-        reply = self._call("/v1/embeddings", {"model": MODEL, "input": f"{task}: {text}"})
+        with _TURN:
+            if query:
+                _QUESTIONS[0] += 1
+            else:
+                _TURN.wait_for(lambda: not _QUESTIONS[0], self._timeout)
+        try:
+            reply = self._call("/v1/embeddings", {"model": MODEL, "input": f"{task}: {text}"})
+        finally:
+            if query:
+                with _TURN:
+                    _QUESTIONS[0] -= 1
+                    _TURN.notify_all()
         try:
             vector = [float(x) for x in reply["data"][0]["embedding"]]
         except (KeyError, IndexError, TypeError, ValueError):
