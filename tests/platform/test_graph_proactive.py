@@ -188,6 +188,14 @@ class Proactive(unittest.TestCase):
         signals = gp.detect(nodes, links, ["Personal"], TODAY)
         self.assertFalse(any(signal["kind"] == "risk" for signal in signals))
 
+    def test_a_task_of_unknown_status_stops_the_claim_that_nothing_is_open(self):
+        for status, said in ((gw.UNKNOWN, 0), (None, 0), ("To Do", 0), ("Done", 1)):
+            goal = node("Goal", "status-goal", source="jira:jfm", name="Made-up status goal", quarter="goals-2026-q4")
+            extra = {} if status is None else {"status": status}
+            task = node("Task", "status-task", source="jira:jfm", name="Made-up task", **extra)
+            signals = gp.detect([goal, task], [link("PART_OF", task, goal)], ["Personal"], TODAY)
+            self.assertEqual(sum(s["kind"] == "neglected" for s in signals), said, status)
+
     def test_a_goal_with_a_date_and_no_open_task_moving_it(self):
         got = {s["title"]: s for s in found().values() if s["kind"] == "neglected"}
         self.assertEqual(set(got), {"No open task moves Made-up goal one"})

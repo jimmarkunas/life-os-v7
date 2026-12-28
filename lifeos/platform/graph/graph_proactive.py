@@ -118,6 +118,11 @@ def _opens(n):
     return normalized != gw.UNKNOWN.casefold() and normalized not in DONE
 
 
+def _may_open(n):
+    """Not known to be done: "no open task" is only said when every task's status says so."""
+    return n["kind"] == "Task" and str(n.get("status") or "").strip().casefold() not in DONE
+
+
 def detect(nodes, links, allowed, today):
     """Every candidate, before ranking. `nodes` and `links` are the stored records and links of the workspace graph, as the
     loader reads them back. The workspace limit is applied first, to records and links alike; a hidden one is never used."""
@@ -165,8 +170,9 @@ def detect(nodes, links, allowed, today):
         return found
 
     open_tasks = {i: n for i, n in by_id.items() if _opens(n)}
-    moved = {}  # project or goal id -> an open task that is part of it
-    for tid in open_tasks:
+    may_open = {i: n for i, n in by_id.items() if _may_open(n)}
+    moved = {}  # project or goal id -> a task that is part of it and is open, or whose status is not known
+    for tid in may_open:
         for rid, _path in holds(tid):
             moved.setdefault(rid, tid)
     # 1. a commitment by Jim or to Jim, overdue or due within a week
@@ -275,9 +281,7 @@ def detect(nodes, links, allowed, today):
         staff = {pid for _, _, pid, _ in people} | {
             k["src"] for edges in works.values() for k in edges if k["dst"] == cid
         }
-        about = any(
-            word.search(str(t.get("name") or "").casefold()) for t in open_tasks.values() if t["ws"] == co["ws"]
-        )
+        about = any(word.search(str(t.get("name") or "").casefold()) for t in may_open.values() if t["ws"] == co["ws"])
         about = about or any(  # an open commitment owed to or by someone who works there
             c["kind"] == "Commitment"
             and c.get("status") == "open"
