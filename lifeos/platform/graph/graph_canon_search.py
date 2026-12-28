@@ -77,6 +77,7 @@ def _old(title):
 
 _NOT_TEXT = ("code", "child_page", "child_database")
 SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
+HEADING = 60  # a column heading is a few words; a longer cell in the first row is no heading
 SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
 POLL_SECONDS, LIST_SECONDS = 300, 3600  # what changed lately; every page, which also shows what moved or is gone
 RULES = "4"  # raise it when what is left out changes: every page is read again, what is cut alike keeps its measure
@@ -197,7 +198,9 @@ def _open(block):
 
 def _headed(text):
     """The lines of one table as `drive_text.table` wrote them: the header row, and each row with its column headings
-    in front of its values ("Status: Done | Owner: Pat"), so a row read by itself still says what each value is."""
+    in front of its values ("Status: Done | Owner: Pat"), so a row read by itself still says what each value is. A row
+    that stops early (its last cells are empty) or goes on past the header still gets its headings, and a value that has
+    no heading is kept as it is."""
     head, out = None, []
     for line in (x for x in text.split("\n") if x):
         tag, _, body = line.partition("] ")
@@ -207,11 +210,34 @@ def _headed(text):
         if tag.endswith(", header"):
             head = cells
             out.append(body)
-        elif head and len(cells) == len(head):
-            out.append(" | ".join(f"{h}: {c}" for h, c in zip(head, cells) if c and h))
+        elif head:
+            out.append(_label(head, cells))
         else:
             out.append(body)
     return out
+
+
+def _label(head, cells):
+    """The cells of a row as "heading: value", the empty ones left out; a heading of a whole sentence is none."""
+    both = itertools.zip_longest(head, cells, fillvalue="")
+    return " | ".join(f"{h}: {c}" if h and len(h) <= HEADING else c for h, c in both if c)
+
+
+def _cut(line, room):
+    """A table row in pieces of at most `room` characters, cut between its cells; a cell longer than that is wrapped. Each
+    later piece begins with the first cell, which names the row, when that is short."""
+    if len(line) <= room:
+        return [line.strip()]
+    cells = [part for cell in line.split(" | ") for part in textwrap.wrap(cell, room) or [cell]]
+    name = cells[0] if len(cells[0]) * 4 <= room else ""
+    out, now = [], ""
+    for cell in cells:
+        if now and len(now) + 3 + len(cell) > room:
+            out.append(now)
+            now = f"{name} | {cell}" if name and len(name) + 3 + len(cell) <= room else cell
+        else:
+            now = f"{now} | {cell}" if now else cell
+    return [*out, now]
 
 
 def passages(page):
@@ -228,7 +254,7 @@ def passages(page):
         room, piece = SIZE - len(top) - 1, ""
         for line in lines[1:] if lines[0] == heading else lines:
             row = " | " in line
-            for part in textwrap.wrap(line, room):
+            for part in _cut(line, room) if row else textwrap.wrap(line, room):
                 if piece and (row or len(piece) + len(part) >= room):
                     out.append((top, piece))
                     piece = ""
@@ -327,6 +353,19 @@ class CanonSearch:
             with contextlib.suppress(FileNotFoundError):
                 os.remove(self._path + end)
 
+    @staticmethod
+    def _headings(db):
+        """Rows held without their column headings are not changed from the file: it does not hold where one table ends and
+        the next begins, nor which pieces are one row. Each page that holds such a row is marked not final, so the normal read
+        in the background reads it again, with its tables, and only the passages that changed are measured. A page whose
+        rows all have headings is left alone. -> how many pages"""
+        found = db.execute(
+            "SELECT DISTINCT p.page FROM passage p JOIN words w ON w.rowid = p.id WHERE w.text LIKE '% | %' "
+            "AND w.text NOT LIKE '%' || char(10) || '%' AND w.text NOT LIKE '%: %'"
+        ).fetchall()
+        db.executemany("UPDATE page SET final = 0 WHERE id = ?", found)
+        return len(found)
+
     def _load(self):
         os.close(os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600))
         with self._open() as db:
@@ -345,6 +384,11 @@ class CanonSearch:
             for page in {page for page, text in tests if _TEST.search(text)}:
                 db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
                 db.execute("DELETE FROM passage WHERE page = ?", (page,))
+            if (
+                self._about(db, "headings") != "1"
+            ):  # rows held without their column headings: their pages are read again
+                self._about(db, "headed", str(self._headings(db)))
+                self._about(db, "headings", "1")
             if (
                 self._about(db, "below") != "1"
             ):  # nobody wrote down yet what hangs below the pages: each is read once more
@@ -714,6 +758,7 @@ class CanonSearch:
                 "pages": one("page"),
                 "passages": one("passage"),
                 "unmeasured": one("passage WHERE vector IS NULL"),
+                "reread": int(self._about(db, "headed") or 0),  # pages read again for rows held without headings
                 "failed": self.failed,
                 "left_out": json.loads(self._about(db, "left_out") or "{}"),
             }

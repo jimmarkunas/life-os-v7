@@ -623,6 +623,95 @@ class Pages(unittest.TestCase):
                 self.assertIn("Kite: Call history | Color: blue", text)
                 self.assertNotIn("tulip", text, title)
 
+    def test_a_row_carries_its_column_headings_also_when_it_stops_early_or_a_heading_is_missing(self):
+        text = self.cut(
+            block("heading_2", "Plan"),
+            block("table", "Item | Owner | Notes", "Launch window | Pat |", "Tail | Sam | blue"),
+            block("table", "Item |  | Notes", "Net | red | long"),
+        )
+        for row in (
+            "Item: Launch window | Owner: Pat",
+            "Item: Tail | Owner: Sam | Notes: blue",
+            "Item: Net | red | Notes: long",
+        ):
+            self.assertIn(row, text)
+
+    def test_a_long_row_is_cut_between_its_cells_and_each_piece_names_the_row(self):
+        cells = [f"Cell{n}: " + "x" * 80 for n in range(30)]
+        head = [f"Cell{n}" for n in range(30)]
+        text = self.cut(block("table", " | ".join(head), " | ".join(["Row A", *(c[8:] for c in cells[1:])])))
+        pieces = [x for x in text.split("\n\n") if "Row A" in x]
+        self.assertGreater(len(pieces), 2)
+        for piece in pieces:
+            self.assertLessEqual(len(piece), canon.SIZE + 10)
+            self.assertTrue(piece.split("\n")[-1].startswith("Cell0: Row A"), piece[:40])
+            self.assertTrue(all(x.startswith("Cell") for x in piece.split("\n")[-1].split(" | ")))
+
+    def add(self, ident, title, above, *blocks, at="2026-12-01T10:00:00.000Z"):
+        self.notion.nodes[ident] = [title, above]
+        self.notion.times[ident], self.notion.blocks[ident] = at, list(blocks)
+
+    def test_a_question_split_between_a_heading_and_a_cell_finds_the_row_with_transcripts_that_repeat_its_words(self):
+        for n in range(4):
+            talk = f"Standup {n}: " + "the launch window, the launch window again, launch, window. " * (n + 3)
+            self.add(str(n) * 32, f"Standup {n}", ("data_source_id", TABLE), block("paragraph", talk))
+        self.notion.edit(RULES, block("heading_2", "Plan"), block("table", "Item | Owner", "Launch window | Pat"))
+        search = self.search()
+        self.embed.down = True  # the words alone
+        found, _ = self.said(search, "which owner has the launch window")
+        self.assertIn("Item: Launch window | Owner: Pat", " ".join(found[:3]))
+
+    def held_without_headings(self, *blocks):
+        """The file as the earlier rules made it: rows without headings, the pages final."""
+        self.notion.edit(RULES, *blocks)
+        with mock.patch.object(canon, "_headed", lambda text: [x.partition("] ")[2] for x in text.split("\n") if x]):
+            self.search()
+        with contextlib.closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DELETE FROM about WHERE name IN ('headings', 'headed')")
+
+    def texts(self):
+        with contextlib.closing(sqlite3.connect(self.path)) as db:
+            return [t for (t,) in db.execute("SELECT text FROM words ORDER BY rowid")]
+
+    def test_held_rows_are_not_changed_at_start_and_their_pages_are_read_again_with_the_right_headings(self):
+        self.held_without_headings(
+            block("heading_2", "Plan"),
+            block("table", "Rule | Status", "Pay rent | Done"),
+            block("table", "Task | Owner | Due", "Renew lease | Pat"),  # two tables under one heading
+            block("table", "Shed | Password | Color", "North | tulip | red"),
+        )
+        held = self.texts()
+        self.assertIn("Renew lease | Pat", held)
+        self.embed.pages.clear()
+        search = canon.CanonSearch(self.notion, self.path, self.embed)
+        self.assertEqual(self.texts(), held)  # not changed from the file
+        self.assertEqual(self.said(search, "renew lease pat")[0] != [], True)  # still answering
+        self.assertGreater(search.counts()["reread"], 0)
+        search.refresh()  # the normal read
+        text = " ".join(self.texts())
+        self.assertIn("Task: Renew lease | Owner: Pat", text)
+        self.assertIn("Rule: Pay rent | Status: Done", text)
+        self.assertNotIn("Rule: Renew lease", text)
+        self.assertNotIn("tulip", text)
+        self.assertEqual(len(self.embed.pages), 3)  # only the rows that changed: two here, one on the table page
+        canon.CanonSearch(self.notion, self.path, self.embed)  # once only: nothing is marked again
+        with contextlib.closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM page WHERE NOT final").fetchone()[0], 0)
+
+    def test_a_long_row_held_in_pieces_never_makes_the_next_row_a_header_or_loses_it(self):
+        note = " ".join(["note"] * 150)
+        self.held_without_headings(
+            block("table", "Vendor | Owner | Notes | Status", f"Acme | Pat | {note}", "Birch | Lee | short | fine")
+        )
+        held = self.texts()
+        self.assertIn("Birch | Lee | short | fine", held)
+        search = canon.CanonSearch(self.notion, self.path, self.embed)
+        self.assertEqual(self.texts(), held)
+        search.refresh()
+        text = " ".join(self.texts())
+        self.assertIn("Vendor: Birch | Owner: Lee | Notes: short | Status: fine", text)
+        self.assertNotIn("Birch: ", text)
+
     def test_every_title_that_says_old_leaves_its_section_out(self):
         gone, stays = block("paragraph", "Tails are red."), block("paragraph", "Tails are blue.")
         for title in (
