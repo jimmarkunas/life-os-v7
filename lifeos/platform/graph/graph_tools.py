@@ -348,10 +348,7 @@ def run(op, args, state):
         return _timed(op, args, state)
     if not QUESTIONS.acquire(timeout=QUEUE_SECONDS):
         return _late(op, "busy")
-    try:
-        return _timed(op, args, state)
-    finally:
-        QUESTIONS.release()
+    return _timed(op, args, state, QUESTIONS.release)
 
 
 def _late(op, why):
@@ -366,8 +363,9 @@ def _late(op, why):
     }
 
 
-def _timed(op, args, state):
-    """One read inside READ_BUDGET."""
+def _timed(op, args, state, over=None):
+    """One read inside READ_BUDGET. `over` is called when its work has ended, which may be after a late answer: a
+    question that still runs keeps its place, so late ones cannot pile up beyond the service's threads."""
     box, context = {}, contextvars.copy_context()
     due = time.monotonic() + READ_BUDGET
 
@@ -380,9 +378,17 @@ def _timed(op, args, state):
             box["out"] = _run(op, args, state)
         except BaseException as error:  # noqa: BLE001  re-raised below, in the caller's thread
             box["error"] = error
+        finally:
+            if over:
+                over()
 
     worker = threading.Thread(target=context.run, args=(work,), daemon=True)
-    worker.start()
+    try:
+        worker.start()
+    except RuntimeError:  # no thread left: the work never began
+        if over:
+            over()
+        raise
     worker.join(READ_BUDGET)
     if worker.is_alive():
         return _late(op, "timeout")

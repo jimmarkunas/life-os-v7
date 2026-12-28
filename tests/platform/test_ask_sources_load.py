@@ -32,6 +32,18 @@ class Load(unittest.TestCase):
             for _ in range(4):
                 self.assertRaises(ValueError, tools.run, "ask_sources", {}, {})
 
+    def test_a_late_question_keeps_its_place_until_its_work_ends(self):
+        end = threading.Event()
+        with (
+            mock.patch.object(tools, "_run", lambda *_a: end.wait(5)),
+            mock.patch.multiple(tools, READ_BUDGET=0.02, QUEUE_SECONDS=0.02),
+        ):
+            late = [tools.run("ask_sources", {}, {})["skipped"] for _ in range(4)]
+            self.assertEqual(late, [{"ask_sources": "timeout"}] * 3 + [{"ask_sources": "busy"}])
+            end.set()
+        with mock.patch.object(tools, "_run", return_value={"status": "OK"}):
+            self.assertEqual(tools.run("ask_sources", {}, {})["status"], "OK")
+
     def test_the_file_of_the_day_asked_comes_first(self):
         rows = [{"name": n} for n in ("Kite Weekly Sync \u2014 December 16", "Kite notes", "Kite Sync 12/9/26")]
         names = [r["name"] for r in tools._by_name(rows, "In the Kite Sync 12/9/26 document, what does a tail cost?")]
