@@ -6,8 +6,7 @@ from datetime import date, datetime, timezone
 from unittest import mock
 
 from lifeos.inbox import followup, meeting_steps as ms
-from lifeos.interview import granola_oracle
-from lifeos.platform import granola_read, jim_context
+from lifeos.platform import granola_read, jim_context, socket_exchange
 from lifeos.platform.graph import graph_tools as gt
 
 DAY = date(2026, 12, 14)  # a Monday
@@ -110,7 +109,7 @@ class Reader(unittest.TestCase):
     def test_a_runner_reads_the_helper_at_its_private_address(self):
         asked = []
 
-        def send(host, data):
+        def send(host, data, *_, **__):
             body = json.loads(data.partition(b"\n")[2])
             asked.append((host, body["op"]))
             reply = {"ok": True, "nonce": body["nonce"], "summary": NOTES, **self.listed}
@@ -118,7 +117,7 @@ class Reader(unittest.TestCase):
             return b"gran1 %d\n" % len(out) + out
 
         env = {"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock", "IMESSAGE_ALERTS_HOST": "oracle.example"}
-        with mock.patch.object(granola_oracle, "exchange", send):
+        with mock.patch.object(socket_exchange, "exchange", send):
             self.assertEqual(len(ms.reader(env, self.now)("personal", "acct")), 3)
         self.assertEqual(asked, [("oracle.example", "list"), ("oracle.example", "show")])
 

@@ -8,11 +8,11 @@ from datetime import date, datetime, timedelta
 import re
 
 from lifeos.inbox import followup
-from lifeos.interview import granola_oracle
-from lifeos.platform import granola_read
+from lifeos.platform import granola_read, socket_exchange
 from lifeos.platform.graph import graph_workspace_exclude as exclude
 
 LOOKBACK_DAYS, MAX_MEETINGS, MAX_STEPS = 14, 20, 8
+PORT = 47341  # the helper's private endpoint on Oracle, the one the Granola job uses
 OWNER_NAMES = ("jim",)
 _HEADING = re.compile(r"^\s*(?:#{1,6}\s*|\*\*)?\s*(next steps?|action items?|follow[\s-]?ups?)\b[^\n]*$", re.I)
 _OTHER_HEADING = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*]+\*\*\s*$)")
@@ -124,6 +124,15 @@ def evidence(meeting, text, workspace="personal", owner_names=OWNER_NAMES):
     return rows
 
 
+def _send(host, data):
+    def failed():
+        return granola_read.GranolaError("source_unavailable")
+
+    return socket_exchange.exchange(
+        host, data, PORT, granola_read.WAIT, granola_read.MAX_REPLY, failed, failed, chunk=1 << 20
+    )
+
+
 def reader(environ, now, owner_names=OWNER_NAMES):
     """-> captures(workspace, account) for the Followup stage: the last two weeks of meetings the Granola helper holds.
     The helper answers on its own socket on Oracle, or at its private address from a runner on the tailnet. No helper, or a
@@ -131,7 +140,7 @@ def reader(environ, now, owner_names=OWNER_NAMES):
     state = {}
     granola_read.wire(environ, state)
     if not state.get("path"):
-        state.update(path=(environ.get("IMESSAGE_ALERTS_HOST") or "").strip() or None, send=granola_oracle.exchange)
+        state.update(path=(environ.get("IMESSAGE_ALERTS_HOST") or "").strip() or None, send=_send)
 
     def captures(workspace, account):
         if workspace != "personal":
@@ -149,7 +158,7 @@ def reader(environ, now, owner_names=OWNER_NAMES):
                 read = granola_read.read({"id": meeting["id"], "part": "summary"}, state)
                 rows += evidence(meeting, read["text"], workspace, owner_names)
             return rows
-        except (granola_read.GranolaError, granola_oracle.OracleError, KeyError, TypeError):
+        except (granola_read.GranolaError, KeyError, TypeError, OSError):
             print("followup: meeting steps not read (source_unavailable)")
             return []
 
