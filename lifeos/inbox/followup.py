@@ -69,7 +69,11 @@ def classify(item):
     if outcome is None:
         return None
     kind, owner = label or hit[1:]
+    ended = item.get("source") == "jira" and item.get("ended") is True
+    if ended:
+        kind = "outcome_ended"  # a finished ticket ends its outcome (a reopened one comes back as open)
     return {
+        **({"ticket_ended": True} if ended else {}),  # a row closes only when all its links are finished
         "kind": kind,
         "outcome_key": outcome,
         "owner": owner,

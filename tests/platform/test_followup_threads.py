@@ -87,6 +87,22 @@ class FollowupThreadsTests(unittest.TestCase):
             [read[k] for k in ("person", "person_basis", "words", "seen", "due", "confirmed")],
             ["Jim", "owner", "book the venue", "2026-12-18", "unknown", "not confirmed by Jim"],
         )
+        email = describe_thread(
+            {**thread, "outcome": "Email Pat Sample: plan detail", "state": "needs_action"}, datetime(2026, 12, 28)
+        )
+        self.assertEqual((email["person"], email["person_basis"]), ("Pat Sample", "guess"))  # owed to Pat, not Jim
+        self.assertEqual(
+            [
+                person_in(w)
+                for w in (
+                    "Send resume to Pat",
+                    "Call Dana about the lease",
+                    "Meet with Robin Hale",
+                    "Email the team: notes",
+                )
+            ],
+            ["Pat", "Dana", "Robin Hale", None],
+        )
         named = describe_thread(
             {**thread, "outcome": "the deck to Alex", "state": "needs_action"}, datetime(2026, 12, 28)
         )

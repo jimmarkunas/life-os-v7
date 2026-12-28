@@ -44,7 +44,8 @@ def _item(source, native_id, link, observed, title, due=None):  # `due`: a date 
 def _jira(row, base):
     key, fields = row["key"], row["fields"]
     link = f"{base.rstrip('/')}/browse/{key}"
-    return _item("jira", key, link, fields["updated"], fields.get("summary"), fields.get("duedate"))
+    item = _item("jira", key, link, fields["updated"], fields.get("summary"), fields.get("duedate"))
+    return {**item, "ended": True} if fields.get("ended") is True else item  # finished: Done, Cancelled, resolved
 
 
 def _normalize(source, row):
