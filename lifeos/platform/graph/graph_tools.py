@@ -329,6 +329,7 @@ READ_BUDGET = (
 ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 4.8, 2.5, 0.6
 DRIVE_PLACES = threading.BoundedSemaphore(3)  # file reads at once, over every question in the service
 DRIVE_SECONDS = 4.2  # Drive's own limit for the search and every read together (the answer's `_due` ends it sooner); late is left out and named once
+DRIVE_SPARE = 0.4  # seconds kept to weigh the files that were read, when a better-ranked one is late
 DRIVE_WHY = collections.Counter()  # why a Drive step failed, for the gateway only: never shown, never a name or an id
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
 SHOWN = contextvars.ContextVar("graph_tools_shown", default=None)  # facts to mark shown once the answer is returned
@@ -888,7 +889,8 @@ def _asked(source, args, state, now):
                 began = time.monotonic()
                 limit = began + DRIVE_SECONDS
                 if args.get("_due"):
-                    limit = min(limit, args["_due"])  # never past the answer's own end
+                    # a little before the answer stops waiting for Drive: what was read in time can still be used
+                    limit = min(limit, args["_due"] - DRIVE_SPARE)
 
                 def _within_limit(future):
                     """-> (finished, value or None); a call that raised is finished with None; one still running is not."""

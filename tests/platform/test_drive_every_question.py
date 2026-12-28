@@ -677,13 +677,12 @@ class EveryQuestion(unittest.TestCase):
 
         before = gt.DRIVE_WHY["out_of_time"]
         try:
-            with mock.patch.object(gt, "DRIVE_SECONDS", 0.8):
-                out = self.ask(
-                    "What does the irrigation schedule say about the timer?",
-                    drive,
-                    drive_search=lambda *_a: {"results": rows},
-                    drive_read=read,
-                )
+            out = self.ask(  # with the real limits: Drive must stop waiting before the answer stops waiting for Drive
+                "What does the irrigation schedule say about the timer?",
+                drive,
+                drive_search=lambda *_a: {"results": rows},
+                drive_read=read,
+            )
         finally:
             release.set()
         self.assertEqual(self.shown(out), [f"Drive file {rows[1]['name']}"])
