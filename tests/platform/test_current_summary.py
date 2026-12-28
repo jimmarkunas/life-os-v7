@@ -379,6 +379,61 @@ class CurrentSummary(unittest.TestCase):
         self.assertEqual(out["status"], "AMBIGUOUS")
         self.assertEqual(sorted(c["person"] for c in out["candidates"]), ["Pat Other", "Pat Sample"])
 
+    def test_a_title_long_dash_ends_the_project_name_like_a_spaced_hyphen(self):
+        def row(summary):
+            return {
+                "key": "JFM-14",
+                "summary": summary,
+                "status": "To Do",
+                "status_changed": "2026-12-02T10:00:00.000-0600",
+            }
+
+        for title in (
+            "Kite gap \u2014 work out what the kite club lacks and write it up",
+            "Kite gap\u2014work out what the kite club lacks and write it up",
+            "Kite gap \u2013 work out what the kite club lacks and write it up",
+            "Kite gap - work out what the kite club lacks and write it up",
+            "Kite gap; work out what the kite club lacks and write it up",
+        ):
+            out = self.ask("Catch me up on the kite gap", jira_open=lambda _limit, t=title: [row(t)])
+            self.assertEqual(out["summary"]["subject"], "kite gap", title)
+
+    def test_a_hyphen_inside_a_word_stays_part_of_the_name(self):
+        row = {"key": "JFM-15", "summary": "Follow-up kite photos \u2014 send them to the club", "status": "To Do"}
+        out = self.ask("What changed on the follow-up kite photos?", jira_open=lambda _limit: [row])
+        self.assertEqual(out["summary"]["subject"], "follow up kite photos")
+
+    def test_a_person_shows_the_last_contact_day_even_when_the_relationship_stays_out(self):
+        for words in ("former colleague", "works at Bytalos"):
+            pack = {
+                "people": {
+                    "status": "ok",
+                    "fetched_ct": "Dec 25 2026, 12:00 PM CT",
+                    "people": [{"name": "Pat Sample", "relationship": words, "last_contact": "2026-12-21"}],
+                }
+            }
+            said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda p=pack: p)["summary"]
+            self.assertIn(
+                {"fact": "last contact: 2026-12-21", "source": "people: people table", "date": "2026-12-21"},
+                said["now"],
+            )
+            self.assertEqual(words == "former colleague", words in repr(said))
+            self.assertNotIn("last contact", repr(said["changed"]))
+
+    def test_no_last_contact_line_without_a_day_or_the_people_right(self):
+        pack = {
+            "people": {
+                "status": "ok",
+                "fetched_ct": "Dec 25 2026, 12:00 PM CT",
+                "people": [{"name": "Pat Sample", "relationship": "friend", "last_contact": "soon"}],
+            }
+        }
+        said = self.ask("What should I know before talking to Pat Sample?", jim_context=lambda: pack)["summary"]
+        self.assertNotIn("last contact", repr(said))
+        pack["people"]["people"][0]["last_contact"] = "2026-12-21"
+        denied = self.ask("What should I know before talking to Pat Sample?", client="nobody", jim_context=lambda: pack)
+        self.assertNotIn("2026-12-21", repr(denied))
+
 
 if __name__ == "__main__":
     unittest.main()
