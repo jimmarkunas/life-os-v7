@@ -1555,17 +1555,28 @@ NEAR_SECONDS = 1.0
 RELATED = 0.40
 
 
-def _own_places(items, room):
+def _fit(item, question):
+    """-> (fits, score): use the existing meaning score, or the existing asked-word match when none was measured."""
+    fact = item["fact"]
+    text = f"{fact['subject']} {fact['value']}"
+    asked = drive_text.asked_words(question)
+    words = len(drive_text._held(text, asked)) / max(1, len(asked))
+    near = fact.get("_near")
+    if near is not None:
+        return near >= RELATED, near
+    if fact["source"] == "honcho":  # Honcho already returned these in nearest-first order
+        return True, words
+    return drive_text.answers(text, question), words
+
+
+def _own_places(items, room, question):
     """Jira may fill the places the other sources leave: of the three places, a Drive, a Notion and a memory answer each
     keep theirs, so three Jira hits never push one of them off."""
-    near = lambda i: (
-        i["fact"].get("_near") is None or i["fact"]["_near"] >= RELATED
-    )  # a memory counts only when it answers
     others = len(
         {
             i["fact"]["source"]
             for i in items
-            if i["fact"]["source"] in ("drive", "notion") or (i["fact"]["source"] == "honcho" and near(i))
+            if i["fact"]["source"] in ("drive", "notion") or (i["fact"]["source"] == "honcho" and _fit(i, question)[0])
         }
     )
     own, kept = max(1, room - others), 0
@@ -1579,16 +1590,27 @@ def _own_places(items, room):
     return out
 
 
-def _keep_memory(ranked, room):
-    """The first `room` items. When no memory is among them, the memory nearest in meaning (unmeasured: Honcho's first)
-    takes the place of the last fact that is not a status."""
-    top = ranked[:room]
+def _keep_memory(ranked, room, question):
+    """Keep ranked items; a fitting memory beyond the cap can replace the weakest non-Notion fact it matches."""
+    if room <= 0:
+        return []
     is_memory = lambda i: i["fact"]["source"] == "honcho"
-    near = lambda i: i["fact"].get("_near")
-    memories = [i for i in ranked[room:] if is_memory(i) and (near(i) is None or near(i) >= RELATED)]
-    places = [n for n, i in enumerate(top) if not i["subject"].startswith("status ")]
-    if memories and places and not any(map(is_memory, top)):
-        top[places[-1]] = max(memories, key=lambda i: near(i) or 0)
+    top = ranked[:room]
+    memories = [
+        (score, item) for item in ranked[room:] if is_memory(item) for fits, score in [_fit(item, question)] if fits
+    ]
+    if not memories or any(map(is_memory, top)):
+        return top
+    score, best = max(memories, key=lambda pair: pair[0])
+    places = [
+        n
+        for n, item in enumerate(top)
+        if not item["subject"].startswith("status ") and item["fact"]["source"] != "notion"
+    ]
+    if places:
+        weakest = min(places, key=lambda n: _fit(top[n], question)[1])
+        if score >= _fit(top[weakest], question)[1]:
+            top[weakest] = best
     return top
 
 
@@ -1656,7 +1678,7 @@ def _gate(out, state, args, remember):
         if i["fact"]["source"] in ("drive", "notion", "jira") and not i["subject"].startswith("status ")
     }
     got = context_gate.gate(items, shown=shown - again, limit=len(items))
-    got["items"] = _own_places(got["items"], context_gate.MAX_ITEMS)
+    got["items"] = _own_places(got["items"], context_gate.MAX_ITEMS, args["question"])
     new = [i["fact"] for i in got["items"]]
     status = next(
         (
@@ -1670,7 +1692,7 @@ def _gate(out, state, args, remember):
         None,
     )  # a repeated question still answers with its canonical status, once
     room = context_gate.MAX_ITEMS - bool(status)
-    kept = _keep_memory(got["items"], room) if remember else got["items"][:room]
+    kept = _keep_memory(got["items"], room, args["question"]) if remember else got["items"][:room]
     if remember:
         keys, later = [i["key"] for i in kept], SHOWN.get()
         _mark(shown, keys) if later is None else later.append((shown, keys))
