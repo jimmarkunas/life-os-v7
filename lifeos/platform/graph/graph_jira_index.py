@@ -47,7 +47,7 @@ def screened(row):
 class JiraIndex:
     def __init__(self, canon, lister):
         self._canon, self._list = canon, lister
-        self._vectors, self._listed = {}, None
+        self._vectors, self._listed, self._withheld = {}, None, False
         self._busy = threading.Lock()
         with canon._open() as db:
             db.execute(TABLE)
@@ -125,7 +125,10 @@ class JiraIndex:
             keys.update(r["key"] for r in rows)
             if not page:
                 break
-        if not keys:  # a silent answer is no proof that nothing is left
+        self._withheld = (
+            not keys
+        )  # an empty list may be a glitch or a right taken away: nothing is lost, nothing is shown
+        if not keys:
             return
         with self._canon._open() as db:
             for (key,) in db.execute("SELECT key FROM ticket").fetchall():
@@ -170,6 +173,8 @@ class JiraIndex:
         """-> up to BEST tickets whose title and passage are close to the question in meaning, the closest first, each
         {key, title, status, due, updated, passage, score}. A ticket must be at least FLOOR close, and must hold every name,
         number and "not" the question has; below that nothing is returned. A silent model or a held-back file gives []."""
+        if self._withheld:
+            return []
         canon = self._canon
         canon._asking += 1
         try:

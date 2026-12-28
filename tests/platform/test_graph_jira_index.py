@@ -152,6 +152,15 @@ class Index(unittest.TestCase):
         self.assertNotIn("LOS8-1", self.kept())
         self.assertEqual(self.index.ask("Did we tidy the paperwork?"), [])  # nothing of it is shown
 
+    def test_when_jira_lists_no_ticket_at_all_none_is_shown_until_it_lists_them_again(self):
+        issues, self.lister.issues = self.lister.issues, []
+        self.index._listed = None  # the hourly round
+        self.index.refresh()
+        self.assertEqual(self.index.ask("Did we tidy the paperwork?"), [])
+        self.lister.issues, self.index._listed = issues, None
+        self.index.refresh()
+        self.assertEqual(self.index.ask("Did we tidy the paperwork?")[0]["key"], "LOS8-1")
+
     def test_a_silent_model_leaves_the_words_to_answer_and_the_index_is_read_by_a_restart(self):
         again = gji.JiraIndex(self.canon, self.lister)
         self.assertEqual([r["key"] for r in again.ask("Did we tidy the paperwork?")][:1], ["LOS8-1"])
