@@ -208,11 +208,11 @@ class ShownTests(unittest.TestCase):
     def action(self, result):
         return [t for t, _ in render.row_cells(result["rows"][0], NOW)][2]
 
-    def test_a_rejection_after_the_interview_says_to_confirm_and_retire_and_the_stage_is_untouched(self):
+    def test_a_rejection_after_the_interview_says_to_confirm_in_the_job_ledger_and_the_stage_is_untouched(self):
         result = self.compiled({"kind": "REJECTED", "received": (NOW - timedelta(days=3)).isoformat(), "match": "role"})
         self.assertEqual(
             self.action(result),
-            f"Rejection email received {(NOW - timedelta(days=3)).strftime('%b %-d')} · confirm, then move the Notes page to Retired",
+            f"Rejection email received {(NOW - timedelta(days=3)).strftime('%b %-d')} · Confirm Rejected in the Job Ledger",
         )
         self.assertEqual(result["rows"][0]["stage"], "Interviewing")
         self.assertEqual(len(result["rows"]), 1)  # still listed: V7 closes nothing

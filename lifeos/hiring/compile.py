@@ -3,7 +3,7 @@
 Inputs (already read and checked complete by the source adapter):
   applied  [{"company", "role", "applied_on": iso date or None, "id"?, "decision"?}]  Job Ledger Applied rows; a
            confirmed Rejected or Passed decision closes the pursuit
-  parents  [{"id", "company", "role", "rounds", "retired"?}]  opportunity pages; a retired one closes the pursuit
+  parents  [{"id", "company", "role", "rounds", "retired"?}]  opportunity pages; Retired is not a hiring decision
   events   [{"id", "title", "start": iso with offset}]  accepted Calendar events in the window
   prior    the stored snapshot (or None)
   ok       {"ledger": bool, "parents": bool, "calendar": bool}  which sources were read completely this run
