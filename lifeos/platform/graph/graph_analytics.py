@@ -1,58 +1,248 @@
-"""Small, read-only graph findings over one already-authorized workspace slice.
+"""Bounded, read-only cross-source findings over one authorized graph workspace.
 
-Analytics stay off unless the caller opts in. Findings cite the source and date
-of every link they use; prediction rows are labelled and dismissed keys are
-filtered before ranking. No records, embeddings, or findings are persisted here.
+Analytics are off unless the caller opts in. Only explicit, dated links from
+independent sources count; inferred and rule-matched links are never evidence.
+The result is ephemeral and the work is linear in the selected records/links.
 """
 
 from collections import defaultdict
 import hashlib
-import math
+import re
 
 from lifeos.platform.graph import graph_index as gi, graph_workspace as gw
 
-MAX_RECORDS = 500
+MAX_RECORDS = 10_000
+MAX_LINKS = 90_000
 MAX_FINDINGS = 20
-MIN_SIMILARITY = 0.5
+_DATE = gi._PATTERN["due"]
+_TERMINAL = frozenset(("closed", "complete", "completed", "done", "resolved", "cancelled", "canceled"))
+_RULE_SOURCE = re.compile(r"(?:^|[^a-z0-9])(?:rule|derived|name-match)(?:$|[^a-z0-9])", re.IGNORECASE)
 
 
 def _evidence(edge):
-    day = edge.get("seen_on") or edge.get("true_from")
+    """Return safe provenance for a direct, explicit assertion, or None."""
     source = edge.get("source")
-    version = edge.get("source_version")
-    if not isinstance(source, str) or not source or not isinstance(version, str) or not version:
+    day = edge.get("seen_on")
+    if not isinstance(day, str) or day == gw.UNKNOWN or not _DATE.fullmatch(day):
+        day = edge.get("true_from")
+    if (
+        edge.get("basis") != "confirmed"
+        or edge.get("type") == "MAY_RELATE_TO"
+        or not isinstance(source, str)
+        or not source
+        or _RULE_SOURCE.search(source)
+        or not isinstance(edge.get("source_version"), str)
+        or not edge["source_version"]
+        or not isinstance(day, str)
+        or day == gw.UNKNOWN
+        or not _DATE.fullmatch(day)
+    ):
         return None
-    if not isinstance(day, str) or day == gw.UNKNOWN or not gi._PATTERN["due"].fullmatch(day):
-        return None
-    return {"source": source, "source_version": version, "date": day}
+    return {"source": source, "source_version": edge["source_version"], "date": day}
 
 
-def _finding(workspace, kind, facts, evidence, score, predicted=False):
-    identity = "|".join((workspace, kind, *sorted(facts), *(f"{e['source']}@{e['date']}" for e in evidence)))
-    key = hashlib.sha256(identity.encode()).hexdigest()[:16]
+def _record_evidence(node):
+    source, version = node.get("source"), node.get("source_version")
+    if isinstance(source, str) and source and isinstance(version, str) and version:
+        return {"source": source, "source_version": version, "date": gw.UNKNOWN, "record": gw.record_id(node)}
+    return None
+
+
+def _finding(workspace, kind, facts, evidence, count, why):
+    """Build one fixed-form sentence; count is distinct source evidence, never edge multiplicity."""
+    unique = {(row["source"], row["date"], row.get("record")): row for row in evidence}
+    rows = sorted(unique.values(), key=lambda row: (row["source"], row["date"]))
+    sources = sorted({row["source"] for row in rows})
+    if len(sources) < 2:
+        return None
+    dates = sorted({row["date"] for row in rows if row["date"] != gw.UNKNOWN})
+    key_text = "|".join((workspace, kind, *sorted(facts), *sources, *dates))
+    key = hashlib.sha256(key_text.encode()).hexdigest()[:16]
+    count = max(1, int(count))
+    sentence = (
+        f"{count} {kind.replace('_', ' ')} items have evidence from {len(sources)} independent sources "
+        f"({', '.join(sources)}) dated {', '.join(dates)}; {why}."
+    )
     return {
         "key": key,
         "workspace": workspace,
         "kind": kind,
-        "facts": sorted(facts),
-        "evidence": sorted(evidence, key=lambda e: (e["source"], e["date"])),
-        "score": score,
-        "prediction": bool(predicted),
+        "facts": sorted(set(facts)),
+        "evidence": rows,
+        "count": count,
+        "score": len(sources),
+        "sources": sources,
+        "dates": dates,
+        "prediction": False,
+        "sentence": sentence,
     }
 
 
-def _similarity(left, right):
-    """Cosine similarity of sparse, binary adjacency-feature embeddings."""
-    common = len(left & right)
-    return common / math.sqrt(len(left) * len(right)) if left and right else 0.0
+def _task_state(node):
+    status = node.get("status")
+    if not isinstance(status, str) or not status.strip() or status.strip().casefold() == gw.UNKNOWN:
+        return None
+    return status.strip().casefold() not in _TERMINAL
+
+
+def _cross_source_findings(records, edges, workspace):
+    by_id = records
+    findings = []
+
+    # Demonstrated skills are useful only when the requirement and more than one
+    # distinct work record agree, and their provenance spans independent sources.
+    required = defaultdict(list)
+    demonstrated = defaultdict(list)
+    for edge, proof in edges:
+        pair = (by_id[edge["src"]]["kind"], by_id[edge["dst"]]["kind"])
+        if edge["type"] == "REQUIRES" and pair == ("Role", "Skill"):
+            required[edge["dst"]].append((edge, proof))
+        elif edge["type"] == "DEMONSTRATES" and pair == ("Experience", "Skill"):
+            demonstrated[edge["dst"]].append((edge, proof))
+    for skill in sorted(required.keys() & demonstrated.keys()):
+        work_rows = demonstrated[skill]
+        work_ids = {row[0]["src"] for row in work_rows}
+        if len(work_ids) < 2:
+            continue
+        rows = [*work_rows, *required[skill]]
+        item = _finding(
+            workspace,
+            "multi_job_skill_match",
+            [skill, *work_ids, *(row[0]["src"] for row in required[skill])],
+            [row[1] for row in rows],
+            len(work_ids),
+            "it may help focus job evidence on a skill target roles request",
+        )
+        if item:
+            findings.append(item)
+
+    # A contact signal needs repeated, separate meetings and a current workplace
+    # that is linked to a target role or to its industry.
+    target_companies = defaultdict(list)
+    target_industries = defaultdict(list)
+    company_industries = defaultdict(list)
+    workplaces = defaultdict(list)
+    attended = defaultdict(list)
+    for edge, proof in edges:
+        pair = (by_id[edge["src"]]["kind"], by_id[edge["dst"]]["kind"])
+        if edge["type"] == "AT" and pair == ("Role", "Company"):
+            target_companies[edge["dst"]].append((edge, proof))
+        elif edge["type"] == "IN_INDUSTRY" and pair == ("Role", "Industry"):
+            target_industries[edge["dst"]].append((edge, proof))
+        elif edge["type"] == "IN_INDUSTRY" and pair == ("Company", "Industry"):
+            company_industries[edge["src"]].append((edge, proof))
+        elif edge["type"] == "WORKS_AT" and pair == ("Person", "Company"):
+            workplaces[edge["src"]].append((edge, proof))
+        elif edge["type"] == "ATTENDED" and pair == ("Person", "Meeting"):
+            attended[edge["src"]].append((edge, proof))
+    for person, work_rows in workplaces.items():
+        meetings = attended.get(person, ())
+        meeting_ids = {edge["dst"] for edge, _ in meetings}
+        if len(meeting_ids) < 2:
+            continue
+        for work_edge, work_proof in work_rows:
+            company = work_edge["dst"]
+            target_rows = target_companies.get(company, ())
+            industry_rows = []
+            for company_edge, _ in company_industries.get(company, ()):
+                industry_rows.extend(target_industries.get(company_edge["dst"], ()))
+                industry_rows.append((company_edge, company_edge[1]))
+            targets = target_rows or industry_rows
+            if not targets:
+                continue
+            evidence = [work_proof, *(proof for _, proof in meetings), *(proof for _, proof in targets)]
+            item = _finding(
+                workspace,
+                "repeat_contact_at_target",
+                [person, company, *meeting_ids],
+                evidence,
+                len(meeting_ids),
+                "it may support a relevant, well-grounded introduction",
+            )
+            if item:
+                findings.append(item)
+
+    # Activity is explicit meeting/page evidence about a goal. Tasks are counted
+    # separately so a status-less row cannot be mistaken for an open commitment.
+    goal_activity = defaultdict(list)
+    goal_tasks = defaultdict(list)
+    for edge, proof in edges:
+        pair = (by_id[edge["src"]]["kind"], by_id[edge["dst"]]["kind"])
+        if edge["type"] == "ABOUT" and pair in (("Meeting", "Goal"), ("Page", "Goal")):
+            goal_activity[edge["dst"]].append((edge["src"], proof))
+        elif edge["type"] == "PART_OF" and pair == ("Task", "Goal"):
+            goal_tasks[edge["dst"]].append((edge["src"], proof))
+    for goal in sorted(set(goal_activity) | set(goal_tasks)):
+        activities = goal_activity.get(goal, ())
+        activity_ids = {ident for ident, _ in activities}
+        task_rows = goal_tasks.get(goal, ())
+        open_tasks = [(ident, proof) for ident, proof in task_rows if _task_state(by_id[ident]) is True]
+        unknown_tasks = any(_task_state(by_id[ident]) is None for ident, _ in task_rows)
+        if len(activity_ids) >= 3 and not open_tasks and not unknown_tasks:
+            item = _finding(
+                workspace,
+                "goal_activity_without_open_task",
+                [goal, *activity_ids],
+                [proof for _, proof in activities] + [proof for proof in (_record_evidence(by_id[goal]),) if proof],
+                len(activity_ids),
+                "it may be worth checking whether the active goal needs a next task",
+            )
+            if item:
+                findings.append(item)
+        elif open_tasks and len(activity_ids) <= 1:
+            item = _finding(
+                workspace,
+                "goal_task_without_activity",
+                [goal, *(ident for ident, _ in open_tasks), *activity_ids],
+                [proof for _, proof in open_tasks]
+                + [proof for _, proof in activities]
+                + [proof for proof in (_record_evidence(by_id[goal]),) if proof],
+                len(open_tasks),
+                "it may be worth checking whether the open task still advances the goal",
+            )
+            if item:
+                findings.append(item)
+
+    # A company signal requires evidence in at least two independently sourced
+    # work, mail, and meeting categories; repeated rows from one source count once.
+    company_edges = defaultdict(list)
+    for edge, proof in edges:
+        left, right = by_id[edge["src"]]["kind"], by_id[edge["dst"]]["kind"]
+        if "Company" in (left, right):
+            company = edge["src"] if left == "Company" else edge["dst"]
+            company_edges[company].append((edge, proof))
+    for company, rows in company_edges.items():
+        categories = set()
+        for _, proof in rows:
+            source = proof["source"].casefold()
+            if source.startswith("gmail:"):
+                categories.add("mail")
+            elif source.startswith(("calendar:", "granola:")):
+                categories.add("meetings")
+            elif source.startswith(
+                ("jira:jfm", "notion:career-evidence", "notion:target-companies", "drive:target-companies")
+            ):
+                categories.add("jobs")
+        if len(categories) < 2:
+            continue
+        item = _finding(
+            workspace,
+            "company_across_sources",
+            [company],
+            [proof for _, proof in rows],
+            len(categories),
+            "it may connect hiring, correspondence, and meeting context",
+        )
+        if item:
+            findings.append(item)
+    return findings
 
 
 def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_FINDINGS):
-    """Find converging patterns and evidence-backed similar-neighbour predictions.
+    """Find cross-source patterns in one selected, already-authorized graph slice.
 
-    `nodes` and `links` are the selected, loaded rows for one workspace. The
-    explicit `enabled` switch defaults off; callers must pass dismissal keys
-    from their existing decision surface. The returned rows are ephemeral.
+    Processing is O(records + links), with input caps matching the 10k/90k
+    workspace shape. The feature is opt-in and returns no partial result.
     """
     if not enabled:
         return []
@@ -60,16 +250,28 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
         raise gi.Refused("WORKSPACE_NOT_ALLOWED")
     if not 1 <= limit <= MAX_FINDINGS:
         raise gi.Refused("VALUE_NOT_ALLOWED:limit")
-    records = {gw.record_id(n): n for n in nodes if n.get("ws") == workspace and not n.get("suppressed")}
-    if len(records) > MAX_RECORDS or len(records) != sum(
-        1 for n in nodes if n.get("ws") == workspace and not n.get("suppressed")
-    ):
-        raise gi.Refused("VALUE_NOT_ALLOWED:records")
-    if any(n.get("ws") != workspace for n in nodes if not n.get("suppressed")):
-        raise gi.Failed("ROW_OUTSIDE_SCOPE")
 
-    active = []
+    records = {}
+    record_count = 0
+    for node in nodes:
+        record_count += 1
+        if record_count > MAX_RECORDS:
+            raise gi.Refused("VALUE_NOT_ALLOWED:records")
+        if node.get("suppressed"):
+            continue
+        if node.get("ws") != workspace:
+            raise gi.Failed("ROW_OUTSIDE_SCOPE")
+        ident = gw.record_id(node)
+        if ident in records:
+            raise gi.Failed("DUPLICATE_RECORD")
+        records[ident] = node
+
+    edges = []
+    link_count = 0
     for edge in links:
+        link_count += 1
+        if link_count > MAX_LINKS:
+            raise gi.Refused("VALUE_NOT_ALLOWED:links")
         if edge.get("suppressed"):
             continue
         if edge.get("ws") != workspace:
@@ -78,44 +280,12 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
             continue
         proof = _evidence(edge)
         if proof:
-            active.append((edge, proof))
-
-    candidates, incoming, incident, signatures = [], defaultdict(list), defaultdict(list), defaultdict(set)
-    for edge, proof in active:
-        src, dst, rel = edge["src"], edge["dst"], edge["type"]
-        fact = f"{records[src]['kind']}:{src} {rel} {records[dst]['kind']}:{dst}"
-        incoming[(rel, dst)].append((fact, proof))
-        incident[src].append((edge, proof, fact))
-        incident[dst].append((edge, proof, fact))
-        signatures[src].add(("out", rel, records[dst]["kind"]))
-        signatures[dst].add(("in", rel, records[src]["kind"]))
-
-    # A converging pattern is a factual finding only when two source-backed links agree.
-    for (rel, dst), rows in sorted(incoming.items()):
-        if len(rows) < 2:
-            continue
-        sample = sorted(rows, key=lambda row: (row[0], row[1]["source"], row[1]["date"]))[:5]
-        facts = [row[0] for row in sample]
-        evidence = [row[1] for row in sample]
-        candidates.append(_finding(workspace, "pattern", facts, evidence, len(evidence)))
-
-    # A compact adjacency signature acts as a deterministic embedding. Similarity
-    # only proposes a link; both existing paths remain visible as its evidence.
-    ids = sorted(records)
-    for offset, left in enumerate(ids):
-        for right in ids[offset + 1 :]:
-            if records[left]["kind"] != records[right]["kind"] or not signatures[left] or not signatures[right]:
-                continue
-            similarity = _similarity(signatures[left], signatures[right])
-            if similarity < MIN_SIMILARITY:
-                continue
-            left_edges, right_edges = incident[left], incident[right]
-            if not left_edges or not right_edges:
-                continue
-            sample = left_edges[:1] + right_edges[:1]
-            facts = [row[2] for row in sample]
-            evidence = [row[1] for row in sample]
-            candidates.append(_finding(workspace, "similarity", facts, evidence, round(similarity, 3), predicted=True))
+            edges.append((edge, proof))
 
     hidden = set(dismissed)
-    return sorted((f for f in candidates if f["key"] not in hidden), key=lambda f: (-f["score"], f["key"]))[:limit]
+    findings = _cross_source_findings(records, edges, workspace)
+    unique = {item["key"]: item for item in findings if item["key"] not in hidden}
+    return sorted(
+        unique.values(),
+        key=lambda item: (-item["score"], -item["count"], item["key"]),
+    )[:limit]
