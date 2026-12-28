@@ -6,6 +6,7 @@ The result is ephemeral and the work is linear in the selected records/links.
 """
 
 from collections import defaultdict
+from datetime import date
 import hashlib
 import re
 
@@ -17,6 +18,25 @@ MAX_FINDINGS = 20
 _DATE = gi._PATTERN["due"]
 _TERMINAL = frozenset(("closed", "complete", "completed", "done", "resolved", "cancelled", "canceled"))
 _RULE_SOURCE = re.compile(r"(?:^|[^a-z0-9])(?:rule|derived|name-match)(?:$|[^a-z0-9])", re.IGNORECASE)
+_HINT_KIND = {
+    "multi_job_skill_match": "opportunity",
+    "repeat_contact_at_target": "connection",
+    "goal_activity_without_open_task": "neglected",
+    "goal_task_without_activity": "risk",
+    "company_across_sources": "connection",
+}
+
+
+def _source_group(source):
+    """Count the underlying system/list once, even when it has several source labels."""
+    folded = source.casefold()
+    if folded in ("notion:target-companies", "drive:target-companies"):
+        return "target-companies"
+    return folded.split(":", 1)[0]
+
+
+def _name(node):
+    return str(node.get("name") or node.get("kind") or "record").strip()
 
 
 def _evidence(edge):
@@ -41,40 +61,32 @@ def _evidence(edge):
     return {"source": source, "source_version": edge["source_version"], "date": day}
 
 
-def _record_evidence(node):
-    source, version = node.get("source"), node.get("source_version")
-    if isinstance(source, str) and source and isinstance(version, str) and version:
-        return {"source": source, "source_version": version, "date": gw.UNKNOWN, "record": gw.record_id(node)}
-    return None
-
-
-def _finding(workspace, kind, facts, evidence, count, why):
-    """Build one fixed-form sentence; count is distinct source evidence, never edge multiplicity."""
-    unique = {(row["source"], row["date"], row.get("record")): row for row in evidence}
+def _finding(workspace, kind, facts, evidence, count, sentence):
+    """Build one actionable, adapter-shaped finding from dated assertions only."""
+    unique = {(row["source"], row["date"]): row for row in evidence if row["date"] != gw.UNKNOWN}
     rows = sorted(unique.values(), key=lambda row: (row["source"], row["date"]))
-    sources = sorted({row["source"] for row in rows})
-    if len(sources) < 2:
+    groups = {_source_group(row["source"]) for row in rows}
+    if len(groups) < 2:
         return None
     dates = sorted({row["date"] for row in rows if row["date"] != gw.UNKNOWN})
-    key_text = "|".join((workspace, kind, *sorted(facts), *sources, *dates))
+    key_text = "|".join((workspace, kind, *sorted(facts), *sorted(groups), *dates))
     key = hashlib.sha256(key_text.encode()).hexdigest()[:16]
-    count = max(1, int(count))
-    sentence = (
-        f"{count} {kind.replace('_', ' ')} items have evidence from {len(sources)} independent sources "
-        f"({', '.join(sources)}) dated {', '.join(dates)}; {why}."
-    )
+    evidence_rows = [dict(row, seen=row["date"]) for row in rows]
+    sentence = sentence.rstrip(".") + "."
     return {
         "key": key,
-        "workspace": workspace,
-        "kind": kind,
+        "kind": _HINT_KIND[kind],
+        "finding_kind": kind,
         "facts": sorted(set(facts)),
-        "evidence": rows,
+        "evidence": evidence_rows,
         "count": count,
-        "score": len(sources),
-        "sources": sources,
+        "score": len(groups),
+        "sources": sorted(groups),
         "dates": dates,
-        "prediction": False,
+        "workspaces": [workspace],
+        "title": sentence,
         "sentence": sentence,
+        "prediction": False,
     }
 
 
@@ -85,7 +97,7 @@ def _task_state(node):
     return status.strip().casefold() not in _TERMINAL
 
 
-def _cross_source_findings(records, edges, workspace):
+def _cross_source_findings(records, edges, workspace, today):
     by_id = records
     findings = []
 
@@ -105,13 +117,16 @@ def _cross_source_findings(records, edges, workspace):
         if len(work_ids) < 2:
             continue
         rows = [*work_rows, *required[skill]]
+        role_names = sorted({_name(by_id[edge["src"]]) for edge, _ in required[skill]})
+        work_names = sorted({_name(by_id[edge["src"]]) for edge, _ in work_rows})
+        skill_name = _name(by_id[skill])
         item = _finding(
             workspace,
             "multi_job_skill_match",
             [skill, *work_ids, *(row[0]["src"] for row in required[skill])],
             [row[1] for row in rows],
             len(work_ids),
-            "it may help focus job evidence on a skill target roles request",
+            f"{skill_name} is requested by {', '.join(role_names)} and appears in {', '.join(work_names)}; review which example best supports it",
         )
         if item:
             findings.append(item)
@@ -144,20 +159,24 @@ def _cross_source_findings(records, edges, workspace):
             company = work_edge["dst"]
             target_rows = target_companies.get(company, ())
             industry_rows = []
-            for company_edge, _ in company_industries.get(company, ()):
+            for company_edge, company_proof in company_industries.get(company, ()):
                 industry_rows.extend(target_industries.get(company_edge["dst"], ()))
-                industry_rows.append((company_edge, company_edge[1]))
+                industry_rows.append((company_edge, company_proof))
             targets = target_rows or industry_rows
             if not targets:
                 continue
             evidence = [work_proof, *(proof for _, proof in meetings), *(proof for _, proof in targets)]
+            person_name, company_name = _name(by_id[person]), _name(by_id[company])
+            age = (today - date.fromisoformat(work_proof["date"])).days
+            fact_name = "LinkedIn employment fact" if "linkedin" in work_proof["source"].casefold() else "employment fact"
+            age_note = f"; {fact_name} is {age} days old" if age >= 0 else ""
             item = _finding(
                 workspace,
                 "repeat_contact_at_target",
                 [person, company, *meeting_ids],
                 evidence,
                 len(meeting_ids),
-                "it may support a relevant, well-grounded introduction",
+                f"{person_name} works at {company_name} and attended {len(meeting_ids)} separate meetings{age_note}; review whether to reconnect with {person_name} about {company_name}",
             )
             if item:
                 findings.append(item)
@@ -183,9 +202,9 @@ def _cross_source_findings(records, edges, workspace):
                 workspace,
                 "goal_activity_without_open_task",
                 [goal, *activity_ids],
-                [proof for _, proof in activities] + [proof for proof in (_record_evidence(by_id[goal]),) if proof],
+                [proof for _, proof in activities],
                 len(activity_ids),
-                "it may be worth checking whether the active goal needs a next task",
+                f"Goal {_name(by_id[goal])} has {len(activity_ids)} dated activities and no open task; add a next task",
             )
             if item:
                 findings.append(item)
@@ -195,10 +214,9 @@ def _cross_source_findings(records, edges, workspace):
                 "goal_task_without_activity",
                 [goal, *(ident for ident, _ in open_tasks), *activity_ids],
                 [proof for _, proof in open_tasks]
-                + [proof for _, proof in activities]
-                + [proof for proof in (_record_evidence(by_id[goal]),) if proof],
+                + [proof for _, proof in activities],
                 len(open_tasks),
-                "it may be worth checking whether the open task still advances the goal",
+                f"Goal {_name(by_id[goal])} has {len(open_tasks)} open task(s) and little dated activity; review whether {_name(by_id[open_tasks[0][0]])} still advances it",
             )
             if item:
                 findings.append(item)
@@ -231,14 +249,14 @@ def _cross_source_findings(records, edges, workspace):
             [company],
             [proof for _, proof in rows],
             len(categories),
-            "it may connect hiring, correspondence, and meeting context",
+            f"{_name(by_id[company])} has dated evidence across {', '.join(sorted(categories))}; review whether these contexts belong together",
         )
         if item:
             findings.append(item)
     return findings
 
 
-def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_FINDINGS):
+def analyze(nodes, links, allowed, today, *, dismissed=(), enabled=False, limit=MAX_FINDINGS):
     """Find cross-source patterns in one selected, already-authorized graph slice.
 
     Processing is O(records + links), with input caps matching the 10k/90k
@@ -246,7 +264,8 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
     """
     if not enabled:
         return []
-    if workspace not in ("Personal", "Bytalos"):
+    workspaces = sorted(set(allowed or ()) & {"Personal", "Bytalos"})
+    if not workspaces:
         raise gi.Refused("WORKSPACE_NOT_ALLOWED")
     if not 1 <= limit <= MAX_FINDINGS:
         raise gi.Refused("VALUE_NOT_ALLOWED:limit")
@@ -259,7 +278,7 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
             raise gi.Refused("VALUE_NOT_ALLOWED:records")
         if node.get("suppressed"):
             continue
-        if node.get("ws") != workspace:
+        if node.get("ws") not in workspaces:
             raise gi.Failed("ROW_OUTSIDE_SCOPE")
         ident = gw.record_id(node)
         if ident in records:
@@ -274,7 +293,7 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
             raise gi.Refused("VALUE_NOT_ALLOWED:links")
         if edge.get("suppressed"):
             continue
-        if edge.get("ws") != workspace:
+        if edge.get("ws") not in workspaces:
             raise gi.Failed("ROW_OUTSIDE_SCOPE")
         if edge.get("src") not in records or edge.get("dst") not in records:
             continue
@@ -283,7 +302,11 @@ def analyze(nodes, links, *, workspace, dismissed=(), enabled=False, limit=MAX_F
             edges.append((edge, proof))
 
     hidden = set(dismissed)
-    findings = _cross_source_findings(records, edges, workspace)
+    findings = []
+    for workspace in workspaces:
+        scoped_records = {key: node for key, node in records.items() if node.get("ws") == workspace}
+        scoped_edges = [(edge, proof) for edge, proof in edges if edge.get("ws") == workspace]
+        findings.extend(_cross_source_findings(scoped_records, scoped_edges, workspace, today))
     unique = {item["key"]: item for item in findings if item["key"] not in hidden}
     return sorted(
         unique.values(),
