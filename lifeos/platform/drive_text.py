@@ -718,21 +718,88 @@ def telling(words):
     return [w for w in words if w not in FILLER]
 
 
+_RETRY_NUMBERS = {
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+    "eleven": "11",
+    "twelve": "12",
+}
+
+
+_NUMBER_WORD = re.compile(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b", re.I)
+_KEEP = frozenset({"new", "old", "not", "no", "jim"})
+
+
+def spelled(text):
+    """The number words "two" to "twelve" as digits, so "three weeks" and "3 weeks" are the same."""
+    return _NUMBER_WORD.sub(lambda match: _RETRY_NUMBERS[match.group(0).casefold()], text)
+
+
+def _firm(token):
+    """A word of an attribution phrase that is never dropped: a number, a month or weekday, a name, new, old, not, no."""
+    low = token.casefold()
+    return (
+        any(c.isdigit() for c in token)
+        or low in _CALENDAR
+        or low in _KEEP
+        or (token[0].isupper() and (len(token) > 1 or token not in "IA"))
+    )
+
+
+def retry_question(question):
+    """Question text used for the second search: an opening attribution ("Going by my ..., ") and "which one", "ever",
+    "already" and "currently" are left out, and number words are digits. What the attribution names stays: a number, a
+    month, a name, new, old, not and no are never framing."""
+    question = re.sub(
+        r"^\s*(?:going\s+by\s+my|according\s+to|in\s+my)\b([^,?!]*),\s*",
+        lambda match: " " + " ".join(t for t in _tokens(match.group(1)) if _firm(t)) + " ",
+        question,
+        flags=re.I,
+    )
+    return spelled(re.sub(r"\bwhich\s+one\b|\b(?:ever|already|currently)\b", " ", question, flags=re.I))
+
+
 def fit_words(question, asked):
-    """`asked` without the stems only filler words gave; with fewer than two left, all of `asked`."""
+    """`asked` without words that only frame a second search, with number words normalized."""
+    question = retry_question(question)
+    asked = {_RETRY_NUMBERS.get(word.casefold(), word) for word in asked}
+    asked &= asked_words(question)
+    for n, token in enumerate(_tokens(question)):
+        low = token.casefold()
+        if any(char.isdigit() for char in token):
+            asked.add(low)  # a number is looked for as it is written: a short one is no "word" of the search
+        elif (
+            low in _CALENDAR
+            or low in {"new", "old"}
+            or (n and token[0].isupper() and len(token) > 1 and low not in {"jira", "drive", "google"})
+        ):
+            asked |= asked_words(token)
     kept, dull = set(), set()
     for word in cased(question):
+        if word in {"ever", "already", "currently", "which", "one"}:
+            continue
         (dull if word in FILLER else kept).update(asked_words(word))
     left = set(asked) - (dull - kept)
     return left if len(left) >= 2 else set(asked)
 
 
-def holds_named(text, question):
+def holds_named(text, question, retried=True):
     """True when a text holds, as whole words, every name, month, weekday, number, time and id the question has, and its
     "not" or "no": what is found by fewer words may be a neighbour that says the opposite, or speaks of someone else."""
+    if retried:
+        question, text = retry_question(question), spelled(text)
     need = set()
     for n, token in enumerate(_tokens(question)):
         low = token.casefold()
+        if retried and low in {"ever", "already", "currently", "which", "one"}:
+            continue
         if any(c.isdigit() for c in token) or low in _CALENDAR or low in ("not", "no", "jim"):
             need.add(low)
         elif len(token) == 1 and token.isupper() and token not in "IA":  # "crate B" is not crate C

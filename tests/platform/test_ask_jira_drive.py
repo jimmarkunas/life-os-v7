@@ -300,6 +300,24 @@ class AskJiraAndDrive(unittest.TestCase):
             gt._drive_fits("Notes", "Tim has the zorblat crate on the boat.", "Can Tim get the zorblat crate?", True)
         )
 
+    def test_jira_second_search_asks_names_numbers_and_not_as_before_and_a_short_number_can_be_held(self):
+        question = "How many seedlings after three weeks, did Pat not water them?"
+        row = {"key": "LOS8-901", "summary": "Seedling tracker", "status": "Done", "updated": "2026-12-20"}
+        shown = lambda text: bool(
+            [
+                f
+                for f in self.ask(question, jira_text=lambda w, n: [{**row, "text": text, "retried": True}])["facts"]
+                if f["source"] == "jira"
+            ]
+        )
+        self.assertTrue(shown("Pat did not water the seedlings after 3 weeks."))
+        for text in (
+            "Pat did not water the seedlings after 4 weeks.",
+            "Pat did water the seedlings after 3 weeks.",
+            "Lee did not water the seedlings after 3 weeks.",
+        ):
+            self.assertFalse(shown(text), text)
+
 
 LIMITS = {}
 
