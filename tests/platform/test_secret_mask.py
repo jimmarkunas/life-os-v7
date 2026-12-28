@@ -15,6 +15,7 @@ class Mask(unittest.TestCase):
             "Token stored in: Doppler | Owner: Pat | Status: Live",
             "Password: in Bitwarden",
             "The password is kept in Doppler",
+            "The password is kept in Doppler. Pat has it",
             "Login: Google | Purpose: Messages",
             "Key: LOS8-30 | Pass: 12 of 14 | PIN: none",
             "Tokens: 48213 used on 2026-12-28",
@@ -27,7 +28,10 @@ class Mask(unittest.TestCase):
 
     def test_a_value_is_hidden_and_the_rest_of_the_line_stays(self):
         for said, gone in (
-            ("The shed password is tulip-4471-x and more. Pat has it", "tulip-4471-x"),
+            ("Pat | The shed password is tulip-4471-x and more", "tulip-4471-x"),
+            ("Pat | Password (work): tulip", "tulip"),
+            ("Pat | Password: !!??##", "!!??##"),
+            ("Pat | Password: tulip. kite;stone", "kite"),
             ("Pat: the recovery phrase is tulip kite river stone", "river stone"),
             ("Shed passphrase: tulip kite river | Owner: Pat", "kite river"),
             ("Pass: tulip kite | Owner: Pat", "tulip kite"),
