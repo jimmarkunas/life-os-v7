@@ -298,6 +298,7 @@
 "lifeos/platform/db.py":"Hostinger MySQL connection through an SSH tunnel; every error is a fixed code.",
 "lifeos/platform/docstyle.py":"The docstring standard for every lifeos module, and the check that keeps it. Counts and file names only.",
 "lifeos/platform/doppler_compare.py":"Bitwarden and Doppler parity: compare each secret name by hash with the value Bitwarden loaded, never printing one.",
+"lifeos/platform/doppler_copy.py":"One-time copy of the two Plaid keys from Doppler into Bitwarden through store-credential (gate 47C, LOS8-31 comment 19958).",
 "lifeos/platform/doppler_sync.py":"Bitwarden to Doppler sync: write the named secrets from Bitwarden into Doppler, then read them back by hash, never printing a value.",
 "lifeos/platform/drift.py":"The deployed-version drift check: the watchdog compares each repo-owned file installed on the Oracle VM with `main`.",
 "lifeos/platform/drive_text.py":"What the Drive reader and the question tool may show of a file: every tab of a workbook as text, without the lines that look like a password, a key, or a government or ca",
