@@ -48,12 +48,19 @@ class _TimeUp(Exception):
 class Limit:
     """What the work on one file may take. The work itself looks at it and stops; `unread` counts the rows it left."""
 
-    def __init__(self, seconds=None, end=None):
+    def __init__(self, seconds=None, end=None, stop=None):
         now = time.monotonic()
         span = SECONDS_MAX if seconds is None else seconds
         span = span if end is None else max(0.0, min(span, end - now))
-        self.parse_by, self.check_by, self.due = (now + span * part for part in (0.5, 0.85, 1))
+        self._by, self._stop = tuple(now + span * part for part in (0.5, 0.85, 1)), stop
         self.rows, self.unread = ROWS_MAX, 0
+
+    def _at(self, n):  # once the question has stopped waiting for the file, every time is already past
+        return 0.0 if self._stop is not None and self._stop() else self._by[n]
+
+    parse_by = property(lambda self: self._at(0))
+    check_by = property(lambda self: self._at(1))
+    due = property(lambda self: self._at(2))
 
 
 # ---------------------------------------------------------------------------------------------------- private lines

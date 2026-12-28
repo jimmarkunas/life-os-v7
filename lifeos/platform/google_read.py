@@ -398,12 +398,15 @@ class Google:
         if not isinstance(file_id, str) or not ID.match(file_id):
             raise GoogleError("bad_id")
         quoted = urllib.parse.quote(file_id)
-        due, known = None, None
+        due, known, stop, ordinary = None, None, None, False
         if question:
             due = time.monotonic() + QUESTION_SECONDS
-            given = drive_text.READ_FOR.get()  # the gateway's own question: its search hit, and where its time ends
+            # the gateway's own question: its search hit, where the question stops waiting for this file, how it learns that
+            # the question is over, and whether it is an ordinary one (not one that names a file)
+            given = drive_text.READ_FOR.get()
             if given:
                 due = min(due, given[1])
+                stop, ordinary = (given[2], given[3]) if len(given) > 3 else (None, False)
                 hit = given[0]
                 if (
                     isinstance(hit, dict)
@@ -427,7 +430,7 @@ class Google:
         size = FIND_BYTES if question else MAX_TEXT * 4
         first = drive_text.wanted(question, find) if question else ()
         book_max = WORKBOOK_BYTES  # a question downloads less of a workbook, unless the file's name answers it
-        if question and not drive_text.answers(str(name), question):
+        if ordinary and not drive_text.answers(str(name), question):
             book_max = QUESTION_BOOK_BYTES
         try:
             held_size = int(meta.get("size"))
@@ -437,7 +440,7 @@ class Google:
             text, left_out, unread, note, limit = None, 0, [], "too_large", None
         else:
             text, left_out, unread, note, limit = self._drive_text(
-                account, quoted, mime, size, first, due, bool(question), book_max
+                account, quoted, mime, size, first, due, bool(question), book_max, stop, ordinary
             )
         whole = len(text or "")
         if question and text:
@@ -464,7 +467,19 @@ class Google:
         )
         return {**out, "truncated": len(text) < whole} if out.get("truncated") is False else out
 
-    def _drive_text(self, account, quoted, mime, size, first=(), due=None, mark_cut=False, book_max=WORKBOOK_BYTES):
+    def _drive_text(
+        self,
+        account,
+        quoted,
+        mime,
+        size,
+        first=(),
+        due=None,
+        mark_cut=False,
+        book_max=WORKBOOK_BYTES,
+        stop=None,
+        ordinary=False,
+    ):
         """-> (text or None, private lines left out, tabs not read, why there is no text, the limit the work was under).
         The file is downloaded first (several at a time); its bytes are then worked on while this call holds the one
         parsing place, and are let go of as soon as they are parsed."""
@@ -488,15 +503,18 @@ class Google:
                     due=due,
                 )
             ]
-        work = (
-            (drive_text.QUESTION_WORK, due) if mark_cut else ()
-        )  # a question: about a second, and not past its own end
+        # an ordinary question: about a second, and not past where it stops waiting; one that names a file: as it was
+        work = (drive_text.QUESTION_WORK if ordinary else None, due, stop) if mark_cut else ()
+        if stop is not None and stop():
+            raise GoogleError("google_unavailable", "out_of_time")  # the question is over: nothing is parsed for it
         turn = drive_text.PARSE_TURN.get()
         if turn is not None and (book or len(held[0]) >= SMALL_TEXT) and not turn():
             raise GoogleError("google_unavailable", "out_of_time")  # the better-ranked files did not finish in time
         if not PARSE.acquire(timeout=30 if due is None else max(0.0, due - time.monotonic())):
             raise GoogleError("google_unavailable", "no_place")  # no place to parse in the time there is: never queued
         try:
+            if stop is not None and stop():  # over while this call waited for the parsing place
+                raise GoogleError("google_unavailable", "out_of_time")
             if book:
                 try:
                     limit = drive_text.Limit(*work)
