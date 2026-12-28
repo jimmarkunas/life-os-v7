@@ -110,6 +110,22 @@ class AskJiraAndDrive(unittest.TestCase):
         self.assertFalse(self.shown({"summary": "Staging window for TPG", "text": base}))  # in the title: out whole
         self.assertTrue(self.shown({"text": "The staging window is Friday, set in ChatGPT1 and chat-gpt."}))
 
+    def test_when_only_a_field_word_is_rare_a_ticket_needs_all_the_other_words(self):
+        shared = [
+            {
+                **ROWS[0],
+                "key": f"JFM-{n}",
+                "summary": "Kite festival banner budget",
+                "text": "The kite festival banner.",
+            }
+            for n in range(1, 6)
+        ]
+        right = {**ROWS[0], "key": "JFM-9", "summary": "Kite festival banner string: buy it", "text": "Buy it."}
+        out = self.ask("When is the kite festival banner string due?", jira_text=lambda words, n: [*shared, right])
+        self.assertEqual([f["subject"] for f in out["facts"] if f["source"] == "jira"], ["Jira JFM-9"])
+        out = self.ask("When is the kite festival banner string due?", jira_text=lambda words, n: shared)
+        self.assertEqual([f for f in out["facts"] if f["source"] == "jira"], [])
+
     def test_a_passage_that_may_not_be_shown_gives_way_to_the_next_best_one_once(self):
         two = "The staging window is Friday for TGP.\nThe staging window is Tuesday evening."
         got = self.shown({"text": two})
@@ -386,6 +402,16 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
             self.assertTrue(all(len(c.split()) >= 3 for c in clauses), clauses)  # never one word alone
         text = next(j for f, j, _ in seen if f == "text")
         self.assertTrue(all(len(c.split('"')[1].split()) == 4 for c in text.split(" OR ")))  # 5 words: all but one
+
+    def test_a_field_word_is_not_asked_of_a_title_when_that_would_ask_for_more_than_an_answer_needs(self):
+        one, seen = _issue("JFM-7", "Q3 2031 kite list: fill it", "a"), []
+        titles = lambda jql: [] if "due" in jql else [one]  # noqa: E731  no title says "due"
+        got = _search({"summary": titles, "text": [], "full": _full([one])}, seen)(["2031", "kite", "list", "due"], 8)
+        self.assertEqual([r["key"] for r in got], ["JFM-7"])
+        seen.clear()
+        five = ["2031", "kite", "list", "tail", "due"]  # without "due" all four would be needed instead of three
+        _search({"summary": [one], "text": [], "full": _full([one])}, seen)(five, 8)
+        self.assertIn("due", next(jql for field, jql, _ in seen if field == "summary"))
 
     def test_a_search_that_finds_nothing_is_tried_once_more_with_fewer_words_and_no_time(self):
         one = _issue("LOS8-7", "Zorblat feeder", "a")
