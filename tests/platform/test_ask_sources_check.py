@@ -39,7 +39,7 @@ class Score(unittest.TestCase):
                     db.execute("INSERT INTO passage VALUES (?, ?)", (n, "rule" if n == 3 else "test"))
                     db.execute("INSERT INTO words (rowid, text) VALUES (?, ?)", (n, text))
                 db.commit()
-            self.assertEqual(check.without_the_test(path, copy, ["which tail?"]), 1)
+            self.assertEqual(check.without_the_test(path, copy, ["which tail?"]), (1, 0))
             with contextlib.closing(sqlite3.connect(copy)) as db:
                 self.assertEqual(db.execute("SELECT text FROM words").fetchall(), [("Tails are blue.",)])
 
@@ -58,9 +58,17 @@ class Score(unittest.TestCase):
                 index = check.graph_jira_index.JiraIndex(made(None, copy), None)
                 found = index.ask("Did we tidy the paperwork?")
                 self.assertEqual(found[0]["key"], "LOS8-1")
-                check.without_the_test(path, copy, [found[0]["title"]])
+                self.assertEqual(check.without_the_test(path, copy, [found[0]["title"]]), (0, 1))
                 index = check.graph_jira_index.JiraIndex(made(None, copy), None)
                 self.assertNotIn("LOS8-1", [r["key"] for r in index.ask("Did we tidy the paperwork?")])
+
+    def test_a_ticket_found_live_that_quotes_a_question_is_not_shown(self):
+        rows = [
+            {"summary": "Kites", "text": "Asked: Which Tail? Blue."},
+            {"summary": "Kites", "text": "Tails are blue."},
+        ]
+        search = check.tickets_without_the_test(lambda words, limit: rows, ["which tail?"])
+        self.assertEqual(search(["tail"], 5), rows[1:])
 
     def test_the_service_mode_can_read_every_source_and_write_none(self):
         with tempfile.TemporaryDirectory() as folder:

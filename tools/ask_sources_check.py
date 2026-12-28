@@ -65,7 +65,7 @@ def score(rows):
 
 
 def without_the_test(path, copy, questions):
-    """Copy the file of the search without the pages that quote a question. -> how many pages that were"""
+    """Copy the file of the search without the pages and tickets that quote a question. -> how many of each that were"""
     with contextlib.closing(sqlite3.connect(path)) as held, contextlib.closing(sqlite3.connect(copy)) as db:
         held.backup(db)
         find = "SELECT DISTINCT p.page FROM passage p JOIN words w ON w.rowid = p.id WHERE instr(lower(w.text), ?)"
@@ -73,11 +73,24 @@ def without_the_test(path, copy, questions):
         for page in pages:
             db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
             db.execute("DELETE FROM passage WHERE page = ?", (page,))
+        tickets = 0
         if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'ticket'").fetchone():
             for q in questions:
-                db.execute("DELETE FROM ticket WHERE instr(lower(title || ' ' || passage), ?)", (q.casefold(),))
+                quote = "DELETE FROM ticket WHERE instr(lower(title || ' ' || passage), ?)"
+                tickets += db.execute(quote, (q.casefold(),)).rowcount
         db.commit()
-    return len(pages)
+    return len(pages), tickets
+
+
+def tickets_without_the_test(search, questions):
+    """The live word search of Jira without the tickets that quote a question, in the title or in the text."""
+    asked = [q.casefold() for q in questions]
+
+    def found(words, limit):
+        kept = lambda row: not any(q in f"{row['summary']}\n{row['text']}".casefold() for q in asked)
+        return [row for row in search(words, limit) if kept(row)]
+
+    return found
 
 
 def ask(state, row):
@@ -170,8 +183,11 @@ def main(argv=None):
         out.update(fill_tickets(client, path, state["jira_list"]))
     if args.ask:
         rows, copy = json.loads(args.ask.read_text()), str(args.folder / "asked.db")
-        out["pages_that_hold_the_test"] = without_the_test(path, copy, [r["question"] for r in rows])
+        held = without_the_test(path, copy, [r["question"] for r in rows])
+        out["pages_that_hold_the_test"], out["tickets_that_hold_the_test"] = held
         path = copy
+        if args.service and state.get("jira_text"):
+            state["jira_text"] = tickets_without_the_test(state["jira_text"], [r["question"] for r in rows])
     began = time.monotonic()
     search = canon.CanonSearch(client, path)
     out["open_seconds"] = round(time.monotonic() - began, 2)
