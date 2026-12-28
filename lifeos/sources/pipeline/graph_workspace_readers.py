@@ -261,13 +261,7 @@ def team_meetings(client, source_id, rows):
 # ------------------------------------------------------------------------------------------------------------ Google
 
 
-SPONSOR_WORKBOOK = (
-    "cbf3c9b9932d3eb2"  # the one the registry names as current; other files have the same words in their name
-)
-
-
-def file_mark(ident):
-    return hashlib.sha256(str(ident).encode()).hexdigest()[:16]  # a Drive id: capitals and dashes count
+SPONSOR_WORKBOOK, file_mark = google_read.SPONSOR_WORKBOOK, google_read.file_mark
 
 
 def workbook(google, rows, approved=SPONSOR_WORKBOOK):
@@ -336,7 +330,13 @@ class GoogleReader:
                 page_token=page_token,
                 include_attendees=include_attendees,
             )
-        raise _fail()  # the gateway gives this client people but no titles: unavailable, never "read and empty"
+        if account != "bytalos" or calendar_id != "primary":
+            raise _fail()  # the gateway gives this client people but no titles here: unavailable, never "read and empty"
+        arguments = {"account": account, "time_min": time_min, "time_max": time_max, "limit": limit}
+        data = self._gateway("calendar_events", {**arguments, **({"page_token": page_token} if page_token else {})})
+        if any("summary" not in event for event in data["results"]):
+            raise _fail()  # a gateway from before this reply has no titles
+        return data
 
 
 def _doubt(title, people):

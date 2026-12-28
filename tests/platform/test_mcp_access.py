@@ -62,7 +62,14 @@ class _GraphRefreshScope(unittest.TestCase):
         grants = [g for g in self.ACCESS.grants if g.principal == "graph-refresh"]
         self.assertEqual(
             {g.tool for g in grants},
-            {"calendar_events", "granola_search", "granola_read", "gmail_headers", "memory_recall"},
+            {"calendar_events", "drive_search", "granola_search", "granola_read", "gmail_headers", "memory_recall"},
+        )
+        # Jim, Dec 27 2026, 11:20 PM CT: the loader may also read the sponsor workbook (Drive search, never a file read) and
+        # the Bytalos work calendar, read-only. Nothing else in Bytalos.
+        work = [g for g in self.ACCESS.grants if g.principal == "graph-refresh-bytalos"]
+        self.assertEqual(
+            [(g.tool, g.tenant, g.account, g.actions, g.credential_ref) for g in work],
+            [("calendar_events", "bytalos", "bytalos", ("read",), "google-rw-bytalos")],
         )
         added = {g.tool: g for g in grants if g.tool in {"gmail_headers", "memory_recall"}}
         self.assertEqual(

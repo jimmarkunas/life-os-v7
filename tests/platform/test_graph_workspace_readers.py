@@ -295,18 +295,23 @@ class Readers(unittest.TestCase):
         self.assertIn("LIFEOS_ACQ_DB_NAME", loaded)
         self.assertEqual(connected["LIFEOS_ACQ_DB_NAME"], "made-up-db")
 
-    def test_google_reader_searches_drive_through_the_gateway_and_never_reads_the_calendar_without_titles(self):
+    def test_google_reader_reads_through_the_gateway_and_never_takes_events_without_titles(self):
         calls = []
 
         def read(operation, arguments):
             calls.append((operation, arguments))
-            return {"ok": True, "data": {"results": []}}
+            found = [{"id": "made-up", "attendees": []}] if arguments.get("limit") == 1 else []
+            return {"ok": True, "data": {"results": found}}
 
         reader = gwn.GoogleReader(None, read)
         self.assertEqual(reader.drive_search("personal", "sponsor", limit=2)["results"], [])
-        with self.assertRaises(gwn.Unavailable):  # the gateway gives this client no meeting titles
-            reader.calendar_events("bytalos", "2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00")
+        window = ("2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00")
+        with self.assertRaises(gwn.Unavailable):  # the gateway gives this client no Personal meeting titles
+            reader.calendar_events("personal", *window)
         self.assertEqual(calls, [("drive_search", {"account": "personal", "query": "sponsor", "limit": 2})])
+        self.assertEqual(reader.calendar_events("bytalos", *window)["results"], [])
+        with self.assertRaises(gwn.Unavailable):  # an older gateway answers with people only
+            reader.calendar_events("bytalos", *window, limit=1)
 
     def test_a_commitment_says_who_owes_whom_and_marks_every_guess_only_with_the_switch_on(self):
         stamps = [("personal|made-up", "2026-12-26T17:00:00+00:00", "PASS")]
