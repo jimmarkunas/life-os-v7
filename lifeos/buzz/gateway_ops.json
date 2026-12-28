@@ -1754,6 +1754,21 @@
           "required": true
         }
       }
+    },
+    {
+      "name": "fidelity_read",
+      "kind": "read",
+      "summary": "Read-only Fidelity (through Plaid) for the accounts Jim agreed to: balances, holdings and investment transactions, each with its source and age; stale or incomplete is said, never hidden. action=read (default), accounts (agreed or removed, by alias), sync (record the accounts Jim ticked on Fidelity's own page) or remove (account=<alias>: ends consent at once). Off unless switched on; never moves money, trades or pays. Answers are the same for every caller.",
+      "parameters": {
+        "action": {
+          "type": "str",
+          "required": false
+        },
+        "account": {
+          "type": "str",
+          "required": false
+        }
+      }
     }
   ],
   "tool_purpose": {
@@ -1820,7 +1835,8 @@
     "auradb_related": "graph-read",
     "followup_threads": "followup-read",
     "jim_context": "jim-context-read",
-    "figma_revision": "figma-read"
+    "figma_revision": "figma-read",
+    "fidelity_read": "fidelity-read"
   },
   "grants": [
     {
@@ -11804,6 +11820,34 @@
       "credential_ref": "buzz-scoped-member-key",
       "expires": "2027-02-22",
       "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-personal-fidelity_read",
+      "principal": "chatgpt-chat",
+      "tenant": "personal",
+      "account": "fidelity-read",
+      "tool": "fidelity_read",
+      "purpose": "fidelity-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-claude-chat-personal-fidelity_read",
+      "principal": "claude-chat",
+      "tenant": "personal",
+      "account": "fidelity-read",
+      "tool": "fidelity_read",
+      "purpose": "fidelity-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
     }
   ],
   "capabilities": [
@@ -20432,6 +20476,30 @@
       "host": "oracle-edge",
       "source": "lifeos/platform/native_first.py",
       "as_of": "2026-12-17",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat",
+      "tool": "fidelity_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/fidelity_tool.py",
+      "as_of": "2026-12-28",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "claude-chat",
+      "tool": "fidelity_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/fidelity_tool.py",
+      "as_of": "2026-12-28",
       "max_age_days": 90,
       "status": "synthetic"
     }

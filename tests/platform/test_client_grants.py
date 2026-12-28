@@ -46,6 +46,7 @@ class SeededGrants(unittest.TestCase):
                     "buzz_read",
                     *GOOGLE_TOOLS,
                     *FIGMA_TOOLS,
+                    "fidelity_read",
                     "gmail_headers",
                     "followup_threads",
                     "granola_read",
@@ -579,7 +580,7 @@ class SeededGrants(unittest.TestCase):
             and g.tool
             not in ORCHESTRATOR_TOOLS
             + TODOIST_TOOLS
-            + (GOOGLE_TOOLS + FIGMA_TOOLS)
+            + (GOOGLE_TOOLS + FIGMA_TOOLS + ("fidelity_read",))
             + (
                 "source_read",
                 "notion_rows",
