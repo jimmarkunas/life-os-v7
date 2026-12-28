@@ -67,7 +67,7 @@ def test_second_search_runs_after_first_results_do_not_fit():
     }
     state = {"drive_search": search, "drive_read": read, "access": {}}
     with patch.object(graph_tools, "_drive_allowed", return_value=True):
-        answer = graph_tools._asked("drive", args, state, datetime.now(timezone.utc))
+        answer = graph_tools._asked("drive", args, state, datetime(2026, 12, 28, tzinfo=timezone.utc))
 
     assert len(searched) == 2
     assert "garden" not in searched[1].casefold()
