@@ -543,13 +543,16 @@ def analyze(nodes, links, allowed, today, *, dismissed=(), enabled=False, limit=
         ),
     )
     per_rule = max(1, limit // 3)
-    selected, counts = [], defaultdict(int)
+    selected, over, counts = [], [], defaultdict(int)
     for item in ranked:
         rule = item["finding_kind"]
         if counts[rule] >= per_rule:
+            over.append(item)
             continue
         selected.append(item)
         counts[rule] += 1
         if len(selected) == limit:
             break
-    return selected
+    return (
+        selected + over[: limit - len(selected)]
+    )  # each kind had its share: the next best of any kind fill what is left

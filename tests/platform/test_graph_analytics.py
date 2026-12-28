@@ -383,7 +383,7 @@ class GraphAnalyticsTests(unittest.TestCase):
         )
         self.assertFalse(any("name-only" in " ".join(row["facts"]) for row in found))
 
-    def test_twenty_findings_are_ranked_and_no_rule_supplies_more_than_six(self):
+    def test_twenty_findings_and_no_kind_gives_more_than_six_while_others_fill_the_places(self):
         for number in range(6):
             person = self.node("Person", f"person-{number}", source="contacts:people2", name=f"Person Sample {number}")
             company = self.node(
@@ -448,6 +448,29 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.assertEqual(counts["person_links_company_goal"], 6)
         self.assertEqual(counts["unused_experience_fit"], 6)
         self.assertEqual(counts["industry_employer_cluster"], 2)
+
+    def test_places_left_after_each_kind_had_its_share_go_to_the_next_best_of_any_kind(self):
+        for number in range(24):
+            person = self.node("Person", f"person-{number}", source="contacts:people2", name=f"Person Sample {number}")
+            company = self.node(
+                "Company", f"company-{number}", source="notion:target-companies", name=f"Target Sample {number}"
+            )
+            role = self.node("Role", f"role-{number}", source="notion:target-companies", name=f"Role Sample {number}")
+            self.edge("WORKS_AT", person, company, "contacts:people2", "2026-12-20")
+            self.edge("AT", role, company, "notion:target-companies")
+        alone = self.analyze()
+        self.assertEqual([row["finding_kind"] for row in alone], ["person_at_target"] * 20)
+        self.assertEqual(len({row["key"] for row in alone}), 20)
+        skill = self.node("Skill", "skill", source="notion:career-evidence", name="Skill Sample")
+        experience = self.node("Experience", "exp", source="notion:career-evidence", name="Experience Sample")
+        evidence = self.node("Evidence", "evidence", source="notion:career-evidence", name="Evidence Sample")
+        need = self.node("Goal", "need", source="jira:jfm", name="Need Sample", status="In Progress")
+        self.edge("DEMONSTRATES", experience, skill, "notion:career-evidence", "2026-12-20")
+        self.edge("SUPPORTED_BY", experience, evidence, "notion:career-evidence", "2026-12-20")
+        self.edge("REQUIRES", need, skill, "jira:jfm", "2026-12-21")
+        both = [row["finding_kind"] for row in self.analyze()]
+        self.assertEqual((len(both), both[:7].count("person_at_target"), both[7:]), (20, 6, ["person_at_target"] * 13))
+        self.assertIn("unused_experience_fit", both[:7])  # the other kind has its place before any is filled
 
     def test_company_finding_needs_two_source_categories(self):
         company = self.node("Company", "company")
