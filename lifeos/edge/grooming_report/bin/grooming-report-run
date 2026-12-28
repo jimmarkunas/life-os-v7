@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The weekly Honcho and AuraDB grooming report on Oracle (Production Contract, "Grooming report"). Zero LLM, read-only, no cleanup.
+"""The weekly Honcho and AuraDB grooming report on Oracle (V8 Production Contract, platform part, "Grooming report"). Zero LLM, read-only, no cleanup.
 
 Two steps, two existing identities, no new credential or grant:
   honcho   runs as the gateway's own service user with its existing environment file (the Honcho memory token lives only there); it lists the

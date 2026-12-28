@@ -115,6 +115,7 @@ def records(jira, today):
     for start in range(0, len(epic_keys), 40):
         chunk = ", ".join(epic_keys[start : start + 40])
         tasks.extend(search(jira, f"parent in ({chunk}) ORDER BY key ASC", TASK_FIELDS))
+    task_projects = {}
     for issue in tasks:
         fields = issue.get("fields") if isinstance(issue, dict) else None
         key = issue.get("key") if isinstance(issue, dict) else None
@@ -148,6 +149,51 @@ def records(jira, today):
         if isinstance(due, str) and gi._PATTERN["due"].fullmatch(due):
             node["due"] = due
         kept[gw.record_id(node)] = node
+        task_projects[key] = parent
         edge = _link("PART_OF", gw.record_id(node), gw.record_id(projects[parent]), today)
+        links[gw.link_id(edge)] = edge
+
+    task_keys = sorted(task_projects)
+    subtasks = []
+    for start in range(0, len(task_keys), 40):
+        chunk = ", ".join(task_keys[start : start + 40])
+        subtasks.extend(search(jira, f"parent in ({chunk}) ORDER BY key ASC", TASK_FIELDS))
+    for issue in subtasks:
+        fields = issue.get("fields") if isinstance(issue, dict) else None
+        key = issue.get("key") if isinstance(issue, dict) else None
+        parent = (fields.get("parent") or {}).get("key") if isinstance(fields, dict) else None
+        if (
+            not isinstance(key, str)
+            or not _KEY.fullmatch(key)
+            or not isinstance(fields, dict)
+            or parent not in task_projects
+        ):
+            raise ValueError("SOURCE_SHAPE")
+        reason = _reason(issue)
+        if reason:
+            rejected.append({"source": SOURCE, "kind": "Task", "reason": reason})
+            continue
+        title = " ".join(str(fields.get("summary") or "").split())[: gi.TEXT_LIMIT]
+        status = ((fields.get("status") or {}).get("name") or "").strip()[:40]
+        if not title or not status:
+            rejected.append({"source": SOURCE, "kind": "Task", "reason": "SOURCE_SHAPE"})
+            continue
+        node = {
+            "kind": "Task",
+            "ws": "Personal",
+            "key": _issue_id("task", key),
+            "source": SOURCE,
+            "source_version": today,
+            "name": title,
+            "status": status,
+        }
+        due = fields.get("duedate")
+        if isinstance(due, str) and gi._PATTERN["due"].fullmatch(due):
+            node["due"] = due
+        kept[gw.record_id(node)] = node
+        parent_id = _issue_id("task", parent)
+        edge = _link(
+            "PART_OF", gw.record_id(node), gw.record_id({"kind": "Task", "ws": "Personal", "key": parent_id}), today
+        )
         links[gw.link_id(edge)] = edge
     return list(kept.values()), list(links.values()), rejected
