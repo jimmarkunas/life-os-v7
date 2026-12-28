@@ -424,7 +424,7 @@ class _Glue(unittest.TestCase):
     def test_the_registered_stage_hands_the_promotion_call_site_to_the_stage(self):
         with patch("lifeos.jira.reconcile_stage.run", return_value={"enabled": 0}) as run:
             entry.STAGES["jira-reconcile-daily"](5, True)
-        self.assertIs(run.call_args.kwargs["after"], promotion_call.promotion)
+        self.assertIs(run.call_args.kwargs["after"], promotion_call.daily)
         self.assertEqual(run.call_args.args, (5, True))
 
 

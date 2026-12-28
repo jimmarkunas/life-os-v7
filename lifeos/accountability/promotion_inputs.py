@@ -99,8 +99,10 @@ def board(jira, name, year, n, environ=None, today=None, manifest=None):
         return {}
 
 
-def readers(jira, environ=None, today=None, year=promotion.TARGET[0], n=promotion.TARGET[1], manifest=None):
-    """The `readers` callable of promotion.run_if_due."""
+def readers(jira, environ=None, today=None, year=None, n=None, manifest=None):
+    """The `readers` callable of promotion.run_if_due; without `year` and `n` the quarter `today` calls for."""
+    if year is None or n is None:
+        year, n = promotion.target(today or clock.today_ct())
 
     def read_all():
         return {

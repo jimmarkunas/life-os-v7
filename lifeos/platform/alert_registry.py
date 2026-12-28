@@ -53,6 +53,10 @@ REGISTRY = {
         "jira",
         "The daily Jira sprint reconciliation failed for a board (LIFE-918; one phone push per failure code per day; phone only).",
     ),
+    "quarter_not_ready": _info(
+        "jira",
+        "Next quarter is not ready: goals or task lists are missing (LIFE-1375; one push per set of gaps, phone only).",
+    ),
     "v2_promotion_failed": _info(
         "jira", "The v2 quarterly promotion check failed: legacy stays official (LIFE-918; one push, phone only)."
     ),

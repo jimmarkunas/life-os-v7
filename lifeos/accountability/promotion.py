@@ -1,7 +1,8 @@
 """The v2 quarterly promotion check (V2_PROMOTION is the kill switch).
 
-Q1 2027 starts on its first Wednesday (Jan 6), so the first evaluation is the first run at or after Wed Jan 6 2027,
-8:00 AM America/Chicago; Jan 1 to 5 belong to Q4 2026 and are never evaluated. `run_if_due` evaluates the checks: a
+The first quarter evaluated is Q1 2027, which starts on its first Wednesday (Jan 6), so the first evaluation is the first
+run at or after Wed Jan 6 2027, 8:00 AM America/Chicago; Jan 1 to 5 belong to Q4 2026 and are never evaluated. If it
+does not promote, each later quarter is evaluated in the same way from its own first Wednesday. `run_if_due` evaluates the checks: a
 pass is recorded, and the second pass on the next Chicago date, at least 24 hours after the first with identical
 inputs, sets V2_OFFICIAL through an injected setter; any fail, skipped date or changed input resets the window and
 keeps legacy official, with ONE Agent Inbox alert through an injected alerter. Any missing, ambiguous, duplicate or wrong-date datum is a hard fail, never excused (frozen
@@ -13,6 +14,7 @@ import hashlib
 import json
 import re
 from datetime import date, datetime, timedelta
+from lifeos.accountability import read
 from lifeos.platform.clock import CT as CENTRAL_ZONE
 
 CENTRAL = CENTRAL_ZONE
@@ -59,10 +61,15 @@ def boundary(year=TARGET[0], n=TARGET[1]):
     return datetime(day.year, day.month, day.day, FIRST_RUN_HOUR, 0, tzinfo=CENTRAL)
 
 
+def target(day):
+    """The quarter to evaluate on `day`: the one it is in, never before TARGET."""
+    return max(TARGET, read.quarter(day)[:2])
+
+
 def due(now):
     if not isinstance(now, datetime) or now.tzinfo is None:
         raise PromotionError(INPUT_INVALID)
-    return now >= boundary()
+    return now >= boundary(*target(now.astimezone(CENTRAL).date()))
 
 
 def reconcile(discrepancies):
