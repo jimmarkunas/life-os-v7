@@ -160,11 +160,17 @@ def verify_credential(access, header, now=None):
     return row
 
 
+SAME_GRANT = {
+    "graph_see": "ask_sources"
+}  # a tool with no grant of its own: it is allowed exactly where the other one is
+
+
 def granted_tools(access, client, now=None):
     """The gate tool names this client holds a live grant for in any tenant (what its tools/list may show)."""
     now = now or datetime.now(timezone.utc)
     principals = {principal_id(client, t) for t in G.TENANTS}
-    return {g.tool for g in access.grants if g.principal in principals and not g.revoked and g.expires > now}
+    held = {g.tool for g in access.grants if g.principal in principals and not g.revoked and g.expires > now}
+    return held | {tool for tool, other in SAME_GRANT.items() if other in held}
 
 
 def valid_operations(who, tool, read, routes, publish, disabled, access=None):
@@ -261,6 +267,7 @@ PREGRANT = (
 
 
 def call(access, client, tenant, tool, action, account, service, effect, audit, now=None, arguments=None):
+    tool = SAME_GRANT.get(tool, tool)
     purpose = access.purpose.get(tool)
     if purpose is None:
         raise AccessError("unknown_tool")

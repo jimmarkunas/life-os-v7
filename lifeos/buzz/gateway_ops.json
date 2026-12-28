@@ -1730,6 +1730,25 @@
       "parameters": {}
     },
     {
+      "name": "graph_see",
+      "kind": "read",
+      "summary": "See the graph one step at a time: no record lists the goals; a record id shows its next three links with source, day seen, confirmed or inferred, and confidence. Uses the ask_sources grant.",
+      "parameters": {
+        "record": {
+          "type": "str",
+          "required": false
+        },
+        "area": {
+          "type": "str",
+          "required": false
+        },
+        "skip": {
+          "type": "int",
+          "required": false
+        }
+      }
+    },
+    {
       "name": "figma_revision",
       "kind": "read",
       "summary": "A Figma file's current revision (read-only; file key or figma.com link in, revision and last-modified out): what a canon citation of a Figma file is checked against. Served only to an agent whose figma state is none; an agent with its own Figma tool uses that (use_native).",

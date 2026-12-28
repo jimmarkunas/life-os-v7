@@ -1,7 +1,15 @@
 """See the graph (step 61) over made-up records: a goal followed step by step to its evidence, and the walls."""
 
+import dataclasses
+import json
+import types
 import unittest
+from datetime import datetime, timezone
+from unittest import mock
 
+from lifeos.buzz import mcp
+from lifeos.platform import memory_tools
+from lifeos.platform.gate import mcp_access
 from lifeos.platform.graph import (
     graph_index as gi,
     graph_view as gv,
@@ -82,6 +90,54 @@ class SeeTheGraph(unittest.TestCase):
         self.area.sent.clear()
         with self.assertRaises(gi.Refused):
             gv.see(self.reader("nobody"), goal)
+        self.assertEqual(self.area.sent, [])
+
+    def test_the_tool_answers_a_caller_with_the_ask_sources_grant_and_offers_the_panel(self):
+        """The whole way through the gateway: the list, the panel, goals, one step and what follows it, and no grant."""
+        base, far = mcp_access.load(), datetime(2100, 1, 1, tzinfo=timezone.utc)
+        held = [dataclasses.replace(g, expires=far) for g in base.grants if g.principal == "claude-chat"]
+        facts = next(c["facts"] for c in base.clients if c["id"] == "claude-chat")
+        who = {"client": facts["oauth_client"], "facts": facts, "communities": (), "scopes": {"buzz:read"}}
+        logs = []
+
+        def ask(grants, method="tools/call", **params):
+            access = types.SimpleNamespace(**{**vars(base), "grants": tuple(grants), "from_file": False})
+            msg = memory_tools.as_buzz_read({"id": 1, "method": method, "params": params}, ())
+            state = {"run": self.area, "access": lambda: access}
+            with mock.patch.dict(gv.STATE, state):
+                if method != "tools/call":
+                    return memory_tools.listed(mcp.rpc({}, msg, who), msg, who, access, mcp.GATE_TOOL, ())
+                args = msg["params"]["arguments"]
+                relay = mcp.Relay({}, {})
+                reply = mcp.governed(who, "buzz_read", args, msg, lambda: mcp.rpc(relay, msg, who), logs.append, access)
+            result = memory_tools.unwrap(reply, msg)["result"]
+            return result.get("structuredContent"), result["content"][0]["text"]
+
+        def see(grants=held, **arguments):
+            return ask(grants, name=gv.NAME, arguments=arguments)
+
+        (tool,) = [t for t in ask(held, "tools/list")["result"]["tools"] if t["name"] == gv.NAME]
+        uri = tool["_meta"]["ui"]["resourceUri"]
+        self.assertEqual([r["uri"] for r in ask(held, "resources/list")["result"]["resources"]], [uri])
+        (page,) = ask(held, "resources/read", uri=uri)["result"]["contents"]
+        self.assertEqual((page["mimeType"], page["_meta"]["ui"]["csp"]["connectDomains"]), (gv.MIME, []))
+        self.assertNotRegex(page["text"], r"https?://|fetch\(|XMLHttp|WebSocket|innerHTML")
+        data, words = see()
+        (goal,) = data["goals"]
+        self.assertIn(f"{goal['name']} | Personal | record {goal['id']}", words)
+        project = see(record=goal["id"])[0]["links"][0]["to"]
+        first, words = see(record=project)
+        rest = see(record=project, skip=3)[0]
+        self.assertEqual((len(first["links"]), first["more"], len(rest["links"]), rest["more"]), (3, 1, 1, 0))
+        self.assertNotIn(rest["links"][0]["to"], [k["to"] for k in first["links"]])
+        self.assertIn("source fixture:personal-links | seen 2026-12-25 | confirmed, high confidence", words)
+        self.assertIn(f"1 more: call graph_see with record {project} and skip 3.", words)
+        self.assertNotIn("Made-up", json.dumps(logs))
+        self.area.sent.clear()
+        self.assertIn("invalid_argument", see(record=goal["id"].replace("Personal", "TGP"))[1])
+        without = [g for g in held if g.tool != "ask_sources"]
+        self.assertIn("access_denied", see(without)[1])
+        self.assertNotIn(gv.NAME, [t["name"] for t in ask(without, "tools/list")["result"]["tools"]])
         self.assertEqual(self.area.sent, [])
 
 
