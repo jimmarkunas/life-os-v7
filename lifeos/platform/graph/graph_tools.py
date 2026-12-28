@@ -889,7 +889,10 @@ def _jira_by_words(args, state, now):
         asked = drive_text.fit_words(question, drive_text.asked_words(question))
     held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
     rare = {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2} if len(rows) >= 5 else set()
-    rare = (rare - jira_ticket.FIELD_WORDS) or set(asked)  # "due" is a field of every ticket, not what tells one apart
+    rare = rare or set(asked)
+    # "due" is a field of every ticket, not what tells one from another: when nothing else is rare, all the rest is needed
+    plain = asked - jira_ticket.FIELD_WORDS or set(asked)
+    rare, every = (rare & plain, False) if rare & plain else (plain, True)
     need = jira_ticket.needed(len(asked))
     for row in rows:
         text = drive_text.safe(drive_text.labelled(f"{row['summary']}\n{row['text']}"))
@@ -905,7 +908,7 @@ def _jira_by_words(args, state, now):
             }
         if retried and not (asked <= said and drive_text.holds_named(f"{row['summary']}\n{part}", question)):
             part = ""  # a record that lacks a word of the question may say the opposite
-        if part and (rare <= said if len(asked) <= SHORT else len(said) >= need and said & rare):
+        if part and (rare <= said if every or len(asked) <= SHORT else len(said) >= need and said & rare):
             named = len(drive_text._held(row["summary"].casefold(), asked))
             facts.append((len(said) + named, row["updated"], row, part))
     facts.sort(

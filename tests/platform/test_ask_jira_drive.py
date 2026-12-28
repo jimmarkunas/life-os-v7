@@ -110,6 +110,22 @@ class AskJiraAndDrive(unittest.TestCase):
         self.assertFalse(self.shown({"summary": "Staging window for TPG", "text": base}))  # in the title: out whole
         self.assertTrue(self.shown({"text": "The staging window is Friday, set in ChatGPT1 and chat-gpt."}))
 
+    def test_when_only_a_field_word_is_rare_a_ticket_needs_all_the_other_words(self):
+        shared = [
+            {
+                **ROWS[0],
+                "key": f"JFM-{n}",
+                "summary": "Kite festival banner budget",
+                "text": "The kite festival banner.",
+            }
+            for n in range(1, 6)
+        ]
+        right = {**ROWS[0], "key": "JFM-9", "summary": "Kite festival banner string: buy it", "text": "Buy it."}
+        out = self.ask("When is the kite festival banner string due?", jira_text=lambda words, n: [*shared, right])
+        self.assertEqual([f["subject"] for f in out["facts"] if f["source"] == "jira"], ["Jira JFM-9"])
+        out = self.ask("When is the kite festival banner string due?", jira_text=lambda words, n: shared)
+        self.assertEqual([f for f in out["facts"] if f["source"] == "jira"], [])
+
     def test_a_passage_that_may_not_be_shown_gives_way_to_the_next_best_one_once(self):
         two = "The staging window is Friday for TGP.\nThe staging window is Tuesday evening."
         got = self.shown({"text": two})
