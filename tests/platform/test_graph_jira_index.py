@@ -289,7 +289,9 @@ class Lists(unittest.TestCase):
             seen.append(request.full_url)
             return Reply()
 
-        rows, token = jira_ticket.lister("https://jira.example", "user@example.com", "x", opener)("2026-12-20 10:00", "p1")
+        rows, token = jira_ticket.lister("https://jira.example", "user@example.com", "x", opener)(
+            "2026-12-20 10:00", "p1"
+        )
         self.assertEqual([r["key"] for r in rows], ["LOS8-1"])  # a key outside the three projects is never read
         self.assertEqual(
             (rows[0]["due"], rows[0]["updated"], "Quill shed" in rows[0]["text"], token),
