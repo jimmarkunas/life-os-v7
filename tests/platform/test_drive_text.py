@@ -294,6 +294,15 @@ class DriveText(unittest.TestCase):
         self.assertLessEqual(len(said), 600)
         self.assertEqual(D.passage(page, "Who repairs bicycles?"), "")
 
+    def test_words_that_only_phrase_a_question_are_not_asked_of_a_record(self):
+        self.assertEqual(D.asked_words("Have I packed the kites yet?"), D.asked_words("Have I packed the kites?"))
+        self.assertNotIn("com", D.asked_words("What came of the kite trial?"))
+        self.assertIn("end", D.asked_words("When does the kite season end?"))
+
+    def test_an_opening_that_is_the_whole_subject_stays_in_the_second_search(self):
+        self.assertIn("kite", D.retry_question("According to my kite ledger, what do I end up with?"))
+        self.assertNotIn("ledger", D.retry_question("According to my ledger, when are the kites painted?"))
+
 
 if __name__ == "__main__":
     unittest.main()

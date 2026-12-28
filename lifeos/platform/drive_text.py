@@ -682,10 +682,22 @@ def wanted(question, ident=None):
     return tuple({w.casefold() for w in (*asked_words(question), *named, *([ident] if ident else ()))})
 
 
+# They only phrase a question; no record has to hold them. Phrases, so "end" or "one" alone still count.
+_PHRASING = re.compile(
+    r"\b(?:according\s+to|which\s+one|end(?:s|ed)?\s+up|c[ao]me\s+of|yet|ever|already|currently)\b", re.I
+)
+
+
+def unphrased(question):
+    """The question without the words that only phrase it."""
+    return _PHRASING.sub(" ", question)
+
+
 def asked_words(question):
     """The words and times a question is about, without the ones that only ask."""
     from lifeos.platform.memory_honcho import _words  # noqa: PLC0415  (it reads its own settings on import)
 
+    question = unphrased(question)
     times = re.findall(r"\d{1,2}:\d{2}", question)
     return (_words(question) - _ASKING) | set(times)
 
@@ -756,13 +768,13 @@ def _firm(token):
 def retry_question(question):
     """Question text used for the second search: an opening attribution ("Going by my ..., ") and "which one", "ever",
     "already" and "currently" are left out, and number words are digits. What the attribution names stays: a number, a
-    month, a name, new, old, not and no are never framing."""
-    question = re.sub(
-        r"^\s*(?:going\s+by\s+my|according\s+to|in\s+my)\b([^,?!]*),\s*",
-        lambda match: " " + " ".join(t for t in _tokens(match.group(1)) if _firm(t)) + " ",
-        question,
-        flags=re.I,
-    )
+    month, a name, new, old, not and no are never framing. When the rest only asks, the opening is the subject and stays."""
+    opening = re.match(r"\s*(?:going\s+by\s+my|according\s+to|in\s+my)\b([^,?!]*),\s*", question, flags=re.I)
+    if opening:
+        rest = question[opening.end() :]
+        about = bool(asked_words(" ".join(telling(cased(unphrased(rest))))))
+        kept = [t for t in _tokens(opening.group(1)) if not about or _firm(t)]
+        question = f" {' '.join(kept)} {rest}"
     return spelled(re.sub(r"\bwhich\s+one\b|\b(?:ever|already|currently)\b", " ", question, flags=re.I))
 
 

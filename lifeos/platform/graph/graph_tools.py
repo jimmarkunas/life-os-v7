@@ -691,7 +691,7 @@ def _drive_words(text):
 def _drive_query(question):
     """The question's own content words, in the order it says them, as one Drive search: not the whole sentence."""
     out = []
-    for token in re.findall(r"[A-Za-z0-9:]+", question):
+    for token in re.findall(r"[A-Za-z0-9:]+", drive_text.unphrased(question)):
         word = token.casefold()
         if word not in out and _drive_words(token):
             out.append(word)
