@@ -419,7 +419,10 @@ def workbook(data, limit=None, wanted=()):
     }
     shared = []
     if "xl/sharedStrings.xml" in names:
-        shared = [_said(si) for si in ElementTree.fromstring(parts.read("xl/sharedStrings.xml"))]
+        for _, si in ElementTree.iterparse(io.BytesIO(parts.read("xl/sharedStrings.xml"))):
+            if _tag(si) == "si":  # one string at a time: the whole tree is never held beside the list
+                shared.append(_said(si))
+                si.clear()
     styles = _styles(parts) if "xl/styles.xml" in names else []
     since_1904 = any(_tag(n) == "workbookPr" and n.get("date1904") in ("1", "true") for n in book)
     base = datetime(1904, 1, 1) if since_1904 else datetime(1899, 12, 30)

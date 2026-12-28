@@ -326,6 +326,7 @@ READ_BUDGET = (
 
 # One answer of ask_sources, inside the limit above: naming the target, then the sources side by side, then the checks
 ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 4.8, 2.5, 0.6
+DRIVE_PLACES = threading.BoundedSemaphore(3)  # file reads at once, over every question in the service
 DRIVE_SECONDS = 3.0  # Drive's own limit for the search and every read together; late is left out and named once
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
 SHOWN = contextvars.ContextVar("graph_tools_shown", default=None)  # facts to mark shown once the answer is returned
@@ -922,8 +923,27 @@ def _asked(source, args, state, now):
                 if len(hits) < len(rows[:DRIVE_HITS]) or not _drive_allowed(args, state, account, "drive_read"):
                     return None
                 # the reads run together, not one after the other; they are weighed in relevance order, the first that fits wins
-                reads = [pool.submit(read, account, h["id"], find, args["question"]) for h in hits]
-                for hit, future in zip(hits, reads, strict=True):
+                # the whole service has DRIVE_PLACES file reads at a time, over every question: a question gets a place in
+                # its own time or leaves Drive out; a read that outlives its question keeps its place until it ends
+                if not hits:
+                    return _drive_none(args, account, now, fetched) if quiet else None
+                if not DRIVE_PLACES.acquire(timeout=max(0.0, limit - time.monotonic())):
+                    return memory_router._LATE
+                places = 1 + sum(DRIVE_PLACES.acquire(blocking=False) for _ in hits[1:])
+
+                def held_read(h):
+                    try:
+                        return read(account, h["id"], find, args["question"])
+                    finally:
+                        DRIVE_PLACES.release()
+
+                reads = [pool.submit(held_read, h) for h in hits[:places]]
+                for future in reads:  # a read cancelled before it began gives its place back too
+                    future.add_done_callback(lambda f: DRIVE_PLACES.release() if f.cancelled() else None)
+                if isinstance(args.get("_note"), dict):  # files that got no place were not opened: counted, never named
+                    for h in hits[places:]:
+                        args["_note"].setdefault("unreadable", set()).add(h["id"])
+                for hit, future in zip(hits, reads, strict=False):
                     file_id = hit["id"]
                     finished, got = _within_limit(future)
                     if not finished:

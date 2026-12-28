@@ -230,6 +230,80 @@ class EveryQuestion(unittest.TestCase):
         self.assertEqual(self.shown(out), ["Drive file Kite workshop plan"])
         self.assertNotIn("TGP", str(out["facts"]))
 
+    def test_the_whole_service_reads_at_most_three_files_at_once_over_every_question(self):
+        lock, live, peak = threading.Lock(), [0], [0]
+        drive = Drive()
+        inner = drive.read
+
+        def read(*a):
+            with lock:
+                live[0] += 1
+                peak[0] = max(peak[0], live[0])
+            try:
+                time.sleep(0.4)
+                return inner(*a)
+            finally:
+                with lock:
+                    live[0] -= 1
+
+        outs = []
+        asks = [
+            threading.Thread(
+                target=lambda: outs.append(
+                    self.ask("What does the irrigation schedule say about the timer?", drive, drive_read=read)
+                )
+            )
+            for _ in range(4)
+        ]
+        [t.start() for t in asks]
+        [t.join() for t in asks]
+        self.assertLessEqual(peak[0], 3)
+        self.assertEqual(len(outs), 4)
+
+    def test_a_question_that_gets_no_place_in_its_time_leaves_drive_out_and_waits_for_nothing(self):
+        taken = [gt.DRIVE_PLACES.acquire() for _ in range(3)]  # every place is held by reads of other questions
+        try:
+            began = time.monotonic()
+            out = self.ask("What does the irrigation schedule say about the timer?", Drive())
+            took = time.monotonic() - began
+        finally:
+            for _ in taken:
+                gt.DRIVE_PLACES.release()
+        self.assertLess(took, 3.5)
+        self.assertEqual((self.shown(out), out["skipped"].get("drive")), ([], "could_not_be_read"))
+
+    def test_a_big_file_is_read_only_up_to_the_byte_limit_as_it_arrives(self):
+        served = [0]
+
+        class Body:
+            def __init__(self, data):
+                self.data = data
+
+            def read(self, n=-1):
+                piece, self.data = (self.data, b"") if n < 0 else (self.data[:n], self.data[n:])
+                served[0] += len(piece)
+                return piece
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+        def opener(request, timeout=None):
+            if "fields=id,name" in request.full_url:
+                meta = {"id": "ID123456", "name": "Big", "mimeType": "text/plain", "webViewLink": "https://x"}
+                return Body(__import__("json").dumps(meta).encode())
+            return Body(b"A line of made-up text.\n" * 150_000)
+
+        from lifeos.platform import google_read
+
+        google = google_read.Google(lambda *_a: None, opener)
+        google.tokens[("personal", "drive")] = "t"
+        served[0] = 0
+        google.drive_read("personal", "ID123456", None, "What does the big file say?")
+        self.assertLessEqual(served[0], google_read.FIND_BYTES + 400)
+
 
 if __name__ == "__main__":
     unittest.main()
