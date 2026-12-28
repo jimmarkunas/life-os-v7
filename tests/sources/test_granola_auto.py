@@ -9,7 +9,7 @@ from lifeos.sources.interview import granola_auto as ga
 from tests.interview.support import make_notion, ROUND, UUID
 from tests.kit.shared import SelfCursorDb
 
-ENV = {"NOTION_INTERVIEW_TOKEN": "t", "HIRING_PIPELINE_PAGE_ID": "p", "IMESSAGE_ALERTS_HOST": "oracle.test"}
+ENV = {"NOTION_INTERVIEW_TOKEN": "t", "HIRING_PIPELINE_PAGE_ID": "p", "ORACLE_EDGE_HOST": "oracle.test"}
 DAY = "2026-10-13"
 SECOND = "00000000-0000-0000-0000-000000001039"
 THIRD = "00000000-0000-4000-8000-000000000009"

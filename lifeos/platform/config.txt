@@ -16,7 +16,6 @@ BWS_ALERTS_NAMES workflow_only:workflow Names only, returned by the existing fix
 CHATGPT_AGENT_TOKEN secret The Workspace Agent access token for the one ChatGPT agent the governed gateway may trigger (chatgpt_trigger); read from the credentials directory by the gateway only
 CHATGPT_AGENT_TRIGGER_ID input The public API trigger id (agtch_...) of that ChatGPT Workspace Agent; with the token it switches chatgpt_trigger on
 COMMITMENTS flag Commitments (step 43): `on` adds person, date basis and direction to followup_threads and to the graph loader's follow-ups, and Jim's own dated LIFE and JFM tickets to jim_context; off (the default, also when unset) changes nothing
-MEETING_STEPS_HOST input Commitments (step 43): the Granola helper's private address for the follow-up stage; set nowhere until Jim allows that read, and the stage reads no meetings while it is unset
 CONCORD_REAL input Test-only path of the real concord-mcp the Oracle guard starts; unset on Oracle, where it is concord-mcp.real beside the guard
 DECISION_GUIDE flag Decision guide (step 44): `on` lets source_read answer `decision guide` with the Saturn canon page and its stamp; off (the default, also when unset) changes nothing
 LIFEOS_JIRA_LITE_CRED input LIFE-999: path of the owner-only Jira credential file the narrow LIFE-only Jira tool server reads on Jim's Mac (set in that server's MCP config, never in the repo)

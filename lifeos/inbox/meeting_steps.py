@@ -141,10 +141,10 @@ def reader(environ, now, owner_names=OWNER_NAMES):
     """-> captures(workspace, account) for the Followup stage: the last two weeks of meetings the Granola helper holds.
     The helper answers on its own socket on Oracle, or at its private address from a runner on the tailnet. No helper, or a
     read that fails, gives nothing but one fixed log line (the stage reads its other sources as before)."""
-    state = {}  # MEETING_STEPS_HOST is set nowhere yet: opening that address to this stage is Jim's yes to give
+    state = {}  # the Granola helper's private address, the one the Granola job reads (Jim, Dec 28 2026)
     granola_read.wire(environ, state)
     if not state.get("path"):
-        state.update(path=(environ.get("MEETING_STEPS_HOST") or "").strip() or None, send=_send)
+        state.update(path=(environ.get("ORACLE_EDGE_HOST") or "").strip() or None, send=_send)
 
     def captures(workspace, account):
         if workspace != "personal":

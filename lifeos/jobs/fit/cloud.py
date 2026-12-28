@@ -200,7 +200,7 @@ def run(
         return counts
     ref, host = (
         (environ.get("V7_CLOUD_FIT_PROFILE_REF") or "").strip(),
-        (environ.get("IMESSAGE_ALERTS_HOST") or "").strip(),
+        (environ.get("ORACLE_EDGE_HOST") or "").strip(),
     )
     if not _REF.match(ref):
         return _degraded(counts, "PROFILE_REF_UNCONFIGURED")

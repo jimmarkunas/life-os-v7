@@ -1,2 +1,2 @@
-IMESSAGE_ALERTS_HOST secret Address of the Oracle alerts endpoint the stages call
+ORACLE_EDGE_HOST secret Private tailnet address of the Oracle VM lifeos-edge-01 (renamed from IMESSAGE_ALERTS_HOST, Dec 28 2026). GitHub jobs reach its one private endpoint, TCP 47341, for iMessage alerts, the comms card, Cloud Fit, the Granola helper (meetings), the Weekly Review Drive reader and the Oracle card. Bitwarden and Doppler hold it under this name; documented in Notion under Infrastructure Documentation, Oracle VM (lifeos-edge-01)
 DASHBOARD_TODOIST_BLOCK_ID input Notion block id of the Todoist label on the LIFE OS Dashboard; written with the same count as the Daily Report launcher

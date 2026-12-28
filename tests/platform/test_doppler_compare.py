@@ -10,11 +10,11 @@ from pathlib import Path
 from lifeos.platform import doppler_compare as dc
 
 ROOT = Path(__file__).resolve().parents[2]
-NAMES = "TAILSCALE_OAUTH_CLIENT_ID,TAILSCALE_OAUTH_CLIENT_SECRET,IMESSAGE_ALERTS_HOST,NOTION_JIRA_TOKEN"
+NAMES = "TAILSCALE_OAUTH_CLIENT_ID,TAILSCALE_OAUTH_CLIENT_SECRET,ORACLE_EDGE_HOST,NOTION_JIRA_TOKEN"
 BW = {
     "TAILSCALE_OAUTH_CLIENT_ID": "tsid-VALUE-1",
     "TAILSCALE_OAUTH_CLIENT_SECRET": "tssecret-VALUE-2",
-    "IMESSAGE_ALERTS_HOST": "host-VALUE-3",
+    "ORACLE_EDGE_HOST": "host-VALUE-3",
     "NOTION_JIRA_TOKEN": "ntn-VALUE-4",
 }
 
@@ -90,10 +90,8 @@ class Compare(unittest.TestCase):
             self.assertNotIn(value, text)  # no value, from either side, is printed
 
     def test_a_name_missing_on_either_side_is_its_own_code(self):
-        _, result, _ = run({k: v for k, v in BW.items() if k != "IMESSAGE_ALERTS_HOST"})
-        self.assertEqual(
-            (result["code"], result["missing_in_doppler"]), ("missing_in_doppler", ["IMESSAGE_ALERTS_HOST"])
-        )
+        _, result, _ = run({k: v for k, v in BW.items() if k != "ORACLE_EDGE_HOST"})
+        self.assertEqual((result["code"], result["missing_in_doppler"]), ("missing_in_doppler", ["ORACLE_EDGE_HOST"]))
         _, result, _ = run(dict(BW), bitwarden={**BW, "NOTION_JIRA_TOKEN": ""})
         self.assertEqual(
             (result["code"], result["missing_in_bitwarden"]), ("missing_in_bitwarden", ["NOTION_JIRA_TOKEN"])
@@ -127,7 +125,7 @@ class Compare(unittest.TestCase):
         flag = {"FAIL_ON_DRIFT": "1"}
         self.assertEqual(run(dict(BW), extra=flag)[0], 0)
         self.assertEqual(run({**BW, "NOTION_JIRA_TOKEN": "different"}, extra=flag)[0], 1)  # synthetic mismatch
-        self.assertEqual(run({k: v for k, v in BW.items() if k != "IMESSAGE_ALERTS_HOST"}, extra=flag)[0], 1)
+        self.assertEqual(run({k: v for k, v in BW.items() if k != "ORACLE_EDGE_HOST"}, extra=flag)[0], 1)
         self.assertEqual(run(dict(BW), bitwarden={**BW, "NOTION_JIRA_TOKEN": ""}, extra=flag)[0], 1)
         self.assertEqual(run(dict(BW), bitwarden={}, extra=flag)[0], 1)  # nothing loaded proves nothing
         for status in ("doppler_unreachable", "doppler_unauthorized", "doppler_bad_reply"):

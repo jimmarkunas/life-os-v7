@@ -215,7 +215,7 @@ def _gateway(topic, title, body, severity):
 def run(limit, live, environ=os.environ, now=None, fetcher=fetch, connect=db.connect, send=None):
     send = send or _gateway
     now = now or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-    host = environ.get("IMESSAGE_ALERTS_HOST", "")
+    host = environ.get("ORACLE_EDGE_HOST", "")
     with connect() as connection:
         with connection.cursor() as cursor:
             rows, mark = _rows(cursor), _mark(cursor)

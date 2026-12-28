@@ -21,7 +21,7 @@ USAGE = {
 }
 ENV = {
     "V7_CLOUD_FIT_PROFILE_REF": "0123456789abcdef",
-    "IMESSAGE_ALERTS_HOST": "oracle.example",
+    "ORACLE_EDGE_HOST": "oracle.example",
     "V7_FIT_GATE": "true",
     "V7_CLOUD_FIT_BACKLOG_MAX": "10",
     "V7_CLOUD_FIT": "off",

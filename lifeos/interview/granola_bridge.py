@@ -81,7 +81,7 @@ def run(live, only_day, environ=os.environ, send=granola_oracle.exchange, client
         "linked": 0,
     }
     context = context or RunContext.start(600)
-    host = (environ.get("IMESSAGE_ALERTS_HOST") or "").strip()
+    host = (environ.get("ORACLE_EDGE_HOST") or "").strip()
 
     def ask(op, **fields):
         try:

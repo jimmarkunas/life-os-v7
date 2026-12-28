@@ -299,7 +299,7 @@ class Contract(unittest.TestCase):
 
 class Card(unittest.TestCase):
     ENV = {
-        "IMESSAGE_ALERTS_HOST": "100.64.0.9",
+        "ORACLE_EDGE_HOST": "100.64.0.9",
         "JIRA_CARD_BLOCK_ID": "jira",
         "CALENDAR_CARD_BLOCK_ID": "attn",
         "BILLS_CARD_BLOCK_ID": "bills",

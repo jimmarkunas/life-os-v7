@@ -27,7 +27,7 @@ outputs:
   GMAIL_OAUTH_CLIENT_ID: {value: "${{ steps.first.outputs.GMAIL_OAUTH_CLIENT_ID || steps.retry.outputs.GMAIL_OAUTH_CLIENT_ID }}"}
   GMAIL_OAUTH_CLIENT_SECRET: {value: "${{ steps.first.outputs.GMAIL_OAUTH_CLIENT_SECRET || steps.retry.outputs.GMAIL_OAUTH_CLIENT_SECRET }}"}
   GMAIL_OAUTH_REFRESH_TOKEN: {value: "${{ steps.first.outputs.GMAIL_OAUTH_REFRESH_TOKEN || steps.retry.outputs.GMAIL_OAUTH_REFRESH_TOKEN }}"}
-  IMESSAGE_ALERTS_HOST: {value: "${{ steps.first.outputs.IMESSAGE_ALERTS_HOST || steps.retry.outputs.IMESSAGE_ALERTS_HOST }}"}
+  ORACLE_EDGE_HOST: {value: "${{ steps.first.outputs.ORACLE_EDGE_HOST || steps.retry.outputs.ORACLE_EDGE_HOST }}"}
   JIRA_API_TOKEN: {value: "${{ steps.first.outputs.JIRA_API_TOKEN || steps.retry.outputs.JIRA_API_TOKEN }}"}
   JIRA_EMAIL: {value: "${{ steps.first.outputs.JIRA_EMAIL || steps.retry.outputs.JIRA_EMAIL }}"}
   LIFEOS_MCP_JIRA_CAPTURE: {value: "${{ steps.first.outputs.LIFEOS_MCP_JIRA_CAPTURE || steps.retry.outputs.LIFEOS_MCP_JIRA_CAPTURE }}"}

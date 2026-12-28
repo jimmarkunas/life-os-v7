@@ -332,7 +332,7 @@ def run(limit, live, environ=os.environ, client=None, now=None, drive_read=None,
         out["status"] = "duplicate_weeks"
         out["duplicates"] = duplicates
         return out
-    host = (environ.get("IMESSAGE_ALERTS_HOST") or "").strip()
+    host = (environ.get("ORACLE_EDGE_HOST") or "").strip()
     drive_read = drive_read or (oracle_drive.reader(host) if host else _unavailable)
     todo = wanted(now, have)
     friday = latest_friday(now)
