@@ -1768,7 +1768,11 @@ def _gate(out, state, args, remember):
     )  # a repeated question still answers with its canonical status, once
     # Jira and Drive are asked for every ordinary question and bring a place of their own: they never cost a memory its place
     brought = {i["fact"]["source"] for i in got["items"] if not i["subject"].startswith("status ")} & {"jira", "drive"}
-    room = context_gate.MAX_ITEMS - bool(status) + (len(brought) if remember else 0)
+    room = context_gate.MAX_ITEMS - bool(status)
+    if remember and brought:
+        far = lambda i: i["fact"]["source"] == "honcho" and (i["fact"].get("_near") or RELATED) < RELATED
+        got["items"] = [i for n, i in enumerate(got["items"]) if n < room or not far(i)]  # only what fits fills them
+        room += len(brought)
     kept = _keep_memory(got["items"], room) if remember else got["items"][:room]
     if remember:
         keys, later = [i["key"] for i in kept], SHOWN.get()
