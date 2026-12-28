@@ -148,6 +148,19 @@ def left_out(row):
     return None
 
 
+def jira_without_link_addresses(value):
+    """Drop Jira's non-content self/icon URLs while preserving every other field for G2."""
+    if isinstance(value, dict):
+        return {
+            name: jira_without_link_addresses(item)
+            for name, item in value.items()
+            if str(name).casefold() not in {"self", "iconurl"}
+        }
+    if isinstance(value, list):
+        return [jira_without_link_addresses(item) for item in value]
+    return value
+
+
 # A person's or company's name that is really contact data: an email address, a phone number or a street address.
 _STREET = re.compile(
     r"\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}?(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|court|ct|"

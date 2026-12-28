@@ -49,6 +49,11 @@ def _node(kind, field, ident, name, status, **more):
     return node
 
 
+def _workspace_reason(issue):
+    checked = workspace_exclude.jira_without_link_addresses(issue)
+    return "WORKSPACE_UNCLEAR" if workspace_exclude.names_bytalos(checked) else workspace_exclude.left_out(checked)
+
+
 def jfm_records(jira, today, excluded, quarter_pages=None, workspace_g2=False):
     """-> (nodes, edges). `jira.get(path, params)` is the read-only Jira client; `quarter_pages` is a list of (page id, title) under Vision Master, or None when that
     page is not configured. `excluded` receives counts only."""
@@ -60,11 +65,7 @@ def jfm_records(jira, today, excluded, quarter_pages=None, workspace_g2=False):
         key, fields = issue.get("key"), issue.get("fields")
         if not (isinstance(key, str) and _KEY.match(key) and isinstance(fields, dict)):
             raise SourceError("SOURCE_SHAPE")
-        reason = (
-            ("WORKSPACE_UNCLEAR" if workspace_exclude.names_bytalos(issue) else workspace_exclude.left_out(issue))
-            if workspace_g2
-            else None
-        )
+        reason = _workspace_reason(issue) if workspace_g2 else None
         if reason:
             excluded["jfm_g2_" + reason.lower()] = excluded.get("jfm_g2_" + reason.lower(), 0) + 1
             continue
@@ -82,11 +83,7 @@ def jfm_records(jira, today, excluded, quarter_pages=None, workspace_g2=False):
             parent = ((fields or {}).get("parent") or {}).get("key") if isinstance(fields, dict) else None
             if not (isinstance(key, str) and _KEY.match(key) and parent in by_key):
                 raise SourceError("SOURCE_SHAPE")
-            reason = (
-                ("WORKSPACE_UNCLEAR" if workspace_exclude.names_bytalos(issue) else workspace_exclude.left_out(issue))
-                if workspace_g2
-                else None
-            )
+            reason = _workspace_reason(issue) if workspace_g2 else None
             if reason:
                 excluded["jfm_g2_" + reason.lower()] = excluded.get("jfm_g2_" + reason.lower(), 0) + 1
                 continue

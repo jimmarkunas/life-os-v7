@@ -4,19 +4,37 @@ import re
 
 from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_exclude as exclude
 from lifeos.platform.graph.graph_life_key import id_key, key, term
+from lifeos.platform.graph.graph_sources import SourceError
 
 SOURCE = "notion:career-evidence"
 _SPLIT = re.compile(r"[,;\n]+")
+_COLUMNS = frozenset(
+    (
+        "Employer or client",
+        "Role and level",
+        "Industry",
+        "Programs delivered",
+        "Outcomes",
+        "Source links",
+        "Systems and tools",
+        "Status",
+        "On resume",
+        "Dates (start and end)",
+        "Scale (team size, budget, users)",
+        "Jim's review",
+    )
+)
 
 
 def _plain(value):
     if isinstance(value, str):
-        return value.strip()
+        return " ".join(value.split())
     if not isinstance(value, dict):
         return ""
     chunks = value.get("title") or value.get("rich_text") or []
     if isinstance(chunks, list):
-        return " ".join(str(chunk.get("plain_text") or "") for chunk in chunks if isinstance(chunk, dict)).strip()
+        text = "".join(str(chunk.get("plain_text") or "") for chunk in chunks if isinstance(chunk, dict))
+        return " ".join(text.split())
     return ""
 
 
@@ -61,12 +79,18 @@ def records(raw_rows, today):
     for page in raw_rows:
         props = page.get("properties") if isinstance(page, dict) else None
         if not isinstance(props, dict) or not isinstance(page.get("id"), str):
-            rejected.append({"source": SOURCE, "kind": "Experience", "reason": "SOURCE_SHAPE"})
-            continue
-        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(page) else exclude.left_out(page)
+            raise SourceError("SOURCE_INCOMPLETE")
+        # Notion page and rich-text hrefs are metadata, not prose. Keep their words
+        # visible to the exclusion rules, but split long URLs as the existing readers do.
+        from lifeos.sources.pipeline.graph_workspace_readers import _words
+
+        checked = _words(page)
+        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(checked) else exclude.left_out(checked)
         if reason:
             rejected.append({"source": SOURCE, "kind": "Experience", "reason": reason})
             continue
+        if not _COLUMNS.issubset(props):
+            raise SourceError("SOURCE_INCOMPLETE")
         if _choice(props.get("Status")) != "reviewed" or _choice(props.get("On resume")) == "no":
             continue
 
@@ -130,6 +154,8 @@ def records(raw_rows, today):
         skill_nodes = []
         if systems and role:
             for value in _parts(systems):
+                if not value.strip("-–—− "):
+                    continue
                 node = {
                     "kind": "Skill",
                     "ws": "Personal",

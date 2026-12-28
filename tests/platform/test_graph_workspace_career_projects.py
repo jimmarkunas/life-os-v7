@@ -4,6 +4,7 @@ import unittest
 
 from lifeos.platform.graph import graph_workspace as gw
 from lifeos.platform.graph.graph_life_key import id_key
+from lifeos.platform.graph.graph_sources import SourceError
 from lifeos.sources.pipeline import graph_workspace_career as career
 from lifeos.sources.pipeline import graph_workspace_jira as projects
 
@@ -125,6 +126,39 @@ class CareerReader(unittest.TestCase):
                 self.assertEqual((made, links), ([], []))
                 self.assertEqual([row["reason"] for row in rejected], [code])
 
+    def test_notion_addresses_do_not_turn_an_ordinary_source_link_into_a_secret(self):
+        row = career_row(
+            **{
+                "Source links": {
+                    "rich_text": [{"plain_text": "Made-up evidence", "href": "https://notion.so/" + "a" * 48}]
+                }
+            }
+        )
+        row["url"] = "https://www.notion.so/" + "b" * 48
+        made, _, rejected = career.records([row], TODAY)
+        self.assertEqual(rejected, [])
+        self.assertIn("Made-up evidence", {record.get("name") for record in made})
+
+    def test_notion_line_breaks_fold_and_rich_text_parts_join_without_added_space(self):
+        row = career_row(
+            **{
+                "Employer or client": {"title": [{"plain_text": "North"}, {"plain_text": "star"}]},
+                "Programs delivered": rich("Made-up\nexperience\twith lines"),
+                "Systems and tools": {"rich_text": [{"plain_text": "Type"}, {"plain_text": "Script; -"}]},
+            }
+        )
+        made, _, rejected = career.records([row], TODAY)
+        self.assertEqual(rejected, [])
+        self.assertEqual({r["name"] for r in made if r["kind"] == "Company"}, {"Northstar"})
+        self.assertEqual({r["name"] for r in made if r["kind"] == "Experience"}, {"Made-up experience with lines"})
+        self.assertEqual({r["name"] for r in made if r["kind"] == "Skill"}, {"TypeScript"})
+
+    def test_incomplete_notion_row_stops_the_career_source(self):
+        row = career_row()
+        del row["properties"]["Systems and tools"]
+        with self.assertRaises(SourceError):
+            career.records([row], TODAY)
+
     def test_long_titles_are_bounded_before_workspace_validation(self):
         made, _, _ = career.records([career_row(**{"Programs delivered": rich("x" * 250)})], TODAY)
         experience = next(row for row in made if row["kind"] == "Experience")
@@ -189,6 +223,32 @@ class ProjectReader(unittest.TestCase):
         )
         self.assertEqual((rows, links), ([], []))
         self.assertEqual([row["reason"] for row in rejected], ["TGP_LEFT_OUT"])
+
+    def test_jira_self_and_icon_addresses_are_skipped_but_issue_text_is_kept(self):
+        relation = {
+            "type": {"name": "Relates", "outward": "relates to", "inward": "relates to"},
+            "outwardIssue": {
+                "key": "JFM-102",
+                "self": "https://jira.example/rest/api/3/issue/" + "c" * 48,
+                "fields": {"summary": "Made-up linked issue"},
+            },
+        }
+        parent_task = task("JFM-201", "JFM-101")
+        parent_task["fields"]["parent"]["self"] = "https://jira.example/rest/api/3/issue/" + "d" * 48
+        jira = Jira([epic("JFM-101", "Made-up epic", links=[relation])], [parent_task])
+        epic_row = jira.epics[0]
+        epic_row["self"] = "https://jira.example/rest/api/3/issue/" + "e" * 48
+        epic_row["fields"]["issuetype"] = {"iconUrl": "https://jira.example/images/" + "f" * 48}
+        rows, _, rejected = projects.records(jira, TODAY)
+        self.assertEqual(rejected, [])
+        self.assertTrue(any(r["kind"] == "Project" for r in rows))
+        self.assertTrue(any(r["kind"] == "Task" for r in rows))
+
+    def test_epic_without_readable_status_stops_the_jira_source(self):
+        no_status = epic("JFM-101", "Made-up epic")
+        no_status["fields"]["status"] = None
+        with self.assertRaises(SourceError):
+            projects.records(Jira([no_status], []), TODAY)
 
 
 if __name__ == "__main__":

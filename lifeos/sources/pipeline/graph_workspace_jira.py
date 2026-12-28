@@ -4,7 +4,7 @@ import re
 
 from lifeos.platform.graph import graph_index as gi, graph_workspace as gw, graph_workspace_exclude as exclude
 from lifeos.platform.graph.graph_life_key import id_key
-from lifeos.platform.graph.graph_sources import search
+from lifeos.platform.graph.graph_sources import SourceError, search
 
 SOURCE = "jira:jfm"
 PROJECT = "JFM"
@@ -34,6 +34,11 @@ def _issue_id(kind, key):
     return id_key(kind.lower(), key)
 
 
+def _reason(issue):
+    checked = exclude.jira_without_link_addresses(issue)
+    return "WORKSPACE_UNCLEAR" if exclude.names_bytalos(checked) else exclude.left_out(checked)
+
+
 def records(jira, today):
     """Read all approved JFM epics and their child tasks; return the same epic as Goal for existing readers to merge."""
     epics = search(jira, f"project = {PROJECT} AND issuetype = Epic ORDER BY key ASC", EPIC_FIELDS)
@@ -43,11 +48,14 @@ def records(jira, today):
         key = issue.get("key") if isinstance(issue, dict) else None
         if not isinstance(key, str) or not _KEY.fullmatch(key) or not isinstance(fields, dict):
             raise ValueError("SOURCE_SHAPE")
-        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(issue) else exclude.left_out(issue)
+        reason = _reason(issue)
         if reason:
             rejected.append({"source": SOURCE, "kind": "Project", "reason": reason})
             continue
-        status = ((fields.get("status") or {}).get("name") or "").strip()[:40]
+        raw_status = fields.get("status")
+        status = ((raw_status or {}).get("name") or "").strip()[:40] if isinstance(raw_status, dict) else ""
+        if not status:
+            raise SourceError("SOURCE_INCOMPLETE")
         category = ((fields.get("status") or {}).get("statusCategory") or {}).get("key")
         if category not in ("new", "indeterminate", "done") or not status:
             continue
@@ -95,7 +103,7 @@ def records(jira, today):
         if other not in goals:
             continue
         issue = {"key": key, "fields": {"issuelinks": [relation]}}
-        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(issue) else exclude.left_out(issue)
+        reason = _reason(issue)
         if reason:
             rejected.append({"source": SOURCE, "kind": "MAY_RELATE_TO", "reason": reason})
             continue
@@ -118,7 +126,7 @@ def records(jira, today):
             or parent not in projects
         ):
             raise ValueError("SOURCE_SHAPE")
-        reason = "WORKSPACE_UNCLEAR" if exclude.names_bytalos(issue) else exclude.left_out(issue)
+        reason = _reason(issue)
         if reason:
             rejected.append({"source": SOURCE, "kind": "Task", "reason": reason})
             continue

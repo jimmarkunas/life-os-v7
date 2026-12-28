@@ -111,6 +111,18 @@ class Jfm(unittest.TestCase):
         )
         self.assertEqual(excluded["jfm_g2_secret_left_out"], 1)
 
+    def test_workspace_mode_keeps_existing_jfm_rows_with_parent_and_icon_addresses(self):
+        clean_epic = epic(6, labels=())
+        clean_epic["fields"]["issuetype"] = {"iconUrl": "https://jira.example/type/" + "a" * 48}
+        clean_epic["self"] = "https://jira.example/issue/" + "b" * 48
+        child = task(7, 6)
+        child["fields"]["parent"]["self"] = "https://jira.example/issue/" + "c" * 48
+        excluded = {}
+        nodes, edges = jfm.jfm_records(fake_jira([clean_epic], [child]), TODAY, excluded, workspace_g2=True)
+        self.assertEqual({row["kind"] for row in nodes}, {"Goal", "Task", "SourceRef"})
+        self.assertEqual(sum(edge["type"] == "PART_OF" for edge in edges), 1)
+        self.assertFalse(any(key.startswith("jfm_g2_") for key in excluded))
+
     def test_a_name_is_optional_one_line_and_bounded(self):
         base = {"kind": "Company", "co": "a" * 16, "suppressed": False}
         gi.validate_node(dict(base))
