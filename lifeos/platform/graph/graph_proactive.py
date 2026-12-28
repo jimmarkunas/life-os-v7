@@ -1,5 +1,13 @@
 """Proactive intelligence (step 58, with step 45): up to three signals Jim did not ask about, each with its evidence.
 
+It works on the records as the workspace graph really stores them (`graph_workspace`): a record is
+{kind, ws, key, source, source_version, name, status, due, owed, due_basis, ...} and a link is
+{type, src, dst, ws, seen_on, source, basis, confidence, ...}, with ids `<ws>/<Kind>:<key>`. Four signals are worth a minute:
+a commitment overdue or due within a week; an open task late or due soon that holds up a project; a goal with a date and no
+open task moving it; a person met before who works at a target company with nothing open about it. (A promise made in a
+meeting is not among them: no link joins a commitment to a meeting, so no record can state it.) A link or a match that is
+only inferred is named as inferred, and the signal is marked so.
+
 Off by default behind one switch (GRAPH_PROACTIVE). It reads nothing itself: the caller gives the records and links that
 `graph_workspace_read.Reader` already allowed, and this module only works on them. It stores nothing: what Jim answered
 (`memory`) comes in and goes out as a plain dict for the existing approved mechanism to keep. It sends nothing. The result
@@ -9,13 +17,15 @@ A signal needs a source on its records and links, or it is dropped. A signal Jim
 that was shown with the same evidence, is not shown again until the evidence changes. A snoozed one waits for its date.
 Analytics (step 57) may add candidates through `hints`; if it gives nothing, or fails, the rest is unchanged."""
 
+import calendar
 import hashlib
+import re
 from datetime import date, timedelta
 
 LIFE, BUILD = ("Personal", "Bytalos", "TGP"), "Build"
-MAX_SHOWN, SOON, STALE = 3, 14, 45
+MAX_SHOWN, SOON, GOAL_WINDOW, MET = 3, 7, 60, 90
 DISPOSITIONS = ("pursue", "dismiss", "snooze", "known", "incorrect")
-WEIGHT = {"risk": 5, "prerequisite": 4, "opportunity": 4, "decision": 3, "connection": 3, "neglected": 2}
+WEIGHT = {"promise": 5, "risk": 5, "prerequisite": 4, "opportunity": 4, "decision": 3, "connection": 3, "neglected": 2}
 EFFORT = {"low": 0, "medium": 1, "high": 2}
 
 
@@ -30,21 +40,33 @@ def _day(text):
         return None
 
 
+DONE = frozenset(
+    {"done", "closed", "resolved", "complete", "completed", "cancelled", "canceled", "won't do", "wont do"}
+)
+TARGET = re.compile(r"^(?:notion|drive):target-companies$")  # the source labels that make a company a target
+CLIMB = 4  # links up from a task to the project or goal it belongs to
+
+
 def _scope(allowed):
     """Build is a view of its own: never mixed with the life workspaces."""
     allowed = set(allowed or ())
     return {BUILD} if allowed == {BUILD} else allowed - {BUILD, "TGP"}  # TGP never comes out, whatever is asked
 
 
+def _seen(item):
+    """The day a record or link was last seen: a link says it (`seen_on`), a record says it in its source version."""
+    return _day(item.get("seen_on")) or _day(item.get("source_version"))
+
+
 def _sourced(item):
-    return bool(item.get("src")) and _day(item.get("seen")) is not None
+    return bool(item.get("source")) and _seen(item) is not None
 
 
 def _evidence(*items):
-    return [{"source": i["src"], "seen": str(i["seen"])[:10]} for i in items]
+    return [{"source": i["source"], "seen": _seen(i).isoformat()} for i in items]
 
 
-def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed=True, next_step=""):
+def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed=True, next_step="", facts=()):
     items = [i for i in items if i]
     key = kind + ":" + ",".join(sorted(ids))
     return {
@@ -53,6 +75,7 @@ def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed
         "title": title,
         "why_now": why,
         "evidence": _evidence(*items) if all(_sourced(i) for i in items) else [],
+        "facts": list(facts),  # what the signal rests on, as dates and words that do not change with a reload
         "due": due.isoformat() if due else None,
         "effort": effort,
         "workspaces": sorted(ws),
@@ -65,152 +88,207 @@ def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed
     }
 
 
+def _quarter_end(label):
+    found = re.fullmatch(r"goals-(20\d\d)-q([1-4])", str(label or ""))
+    if not found:
+        return None
+    year, month = int(found.group(1)), int(found.group(2)) * 3
+    return date(year, month, calendar.monthrange(year, month)[1])
+
+
+def _name(n):
+    return str(n.get("name") or n["kind"]).strip()
+
+
+def _opens(n):
+    return n["kind"] == "Task" and str(n.get("status") or "").strip().casefold() not in DONE
+
+
 def detect(nodes, links, allowed, today):
-    """Every candidate, before ranking. The workspace limit is applied first, to records and links alike."""
+    """Every candidate, before ranking. `nodes` and `links` are the stored records and links of the workspace graph, as the
+    loader reads them back. The workspace limit is applied first, to records and links alike; a hidden one is never used."""
     scope = _scope(allowed)
-    by_id = {n["id"]: n for n in nodes if n.get("ws") in scope}
+    by_id = {}
+    for n in nodes:
+        if n.get("ws") in scope and not n.get("suppressed"):
+            by_id[n.get("id") or f"{n['ws']}/{n['kind']}:{n['key']}"] = n
     link = [
         k
         for k in links
         if k.get("ws") in scope
-        and k.get("a") in by_id
-        and k.get("b") in by_id
-        and by_id[k["a"]]["ws"] == by_id[k["b"]]["ws"] == k["ws"]
+        and not k.get("suppressed")
+        and k.get("src") in by_id
+        and k.get("dst") in by_id
+        and by_id[k["src"]]["ws"] == by_id[k["dst"]]["ws"] == k["ws"]
     ]
-    out = []
+    out, up, owes, attended, works = [], {}, {}, {}, {}
+    for k in link:
+        if k["type"] in ("PART_OF", "SUPPORTS") and k.get("basis") == "confirmed":
+            up.setdefault(k["src"], []).append(k)
+        elif k["type"] == "OWES":
+            owes.setdefault(k["src"], []).append(k)
+            owes.setdefault(k["dst"], []).append(k)
+        elif k["type"] == "ATTENDED":
+            attended.setdefault(k["src"], []).append(k)
+        elif k["type"] == "WORKS_AT":
+            works.setdefault(k["src"], []).append(k)
 
-    def of(kind, a=None, b=None):
-        return [
-            k
-            for k in link
-            if k["type"] == kind
-            and (a is None or by_id[k["a"]]["kind"] in a)
-            and (b is None or by_id[k["b"]]["kind"] in b)
-        ]
+    def holds(task_id):
+        """The projects and goals an open task belongs to, with the links that say so: [(record id, [links])]."""
+        found, seen, edge = [], {task_id}, [(task_id, [])]
+        for _ in range(CLIMB):
+            step = []
+            for here, path in edge:
+                for k in up.get(here, ()):
+                    there = k["dst"]
+                    if there in seen:
+                        continue
+                    seen.add(there)
+                    if by_id[there]["kind"] in ("Project", "Goal"):
+                        found.append((there, [*path, k]))
+                    step.append((there, [*path, k]))
+            edge = step
+        return found
 
-    supported = {k["b"] for k in of("SUPPORTED_BY")} | {k["a"] for k in of("SUPPORTED_BY")}
-    for k in of("REQUIRES"):  # what a goal, project or role needs and nothing yet supports
-        a, b = by_id[k["a"]], by_id[k["b"]]
-        if a["kind"] in ("Goal", "Project") and b.get("state") == "open" and b["id"] not in supported:
-            out.append(
-                _signal(
-                    "prerequisite",
-                    [a["id"], b["id"]],
-                    f"{a['name']} still needs {b['name']}",
-                    "required, and nothing supports it yet",
-                    [k, b],
-                    "medium",
-                    {a["ws"]},
-                    today,
-                    next_step=f"Decide how {b['name']} gets covered",
-                )
-            )
-        elif a["kind"] in ("Role", "Company") and a.get("state") == "open" and b["kind"] == "Skill":
-            proof = [e for e in of("SUPPORTED_BY") if e["a"] == b["id"] or e["b"] == b["id"]]
-            if proof and a.get("due") and 0 <= (_day(a["due"]) - today).days <= 30:
-                out.append(
-                    _signal(
-                        "opportunity",
-                        [a["id"], b["id"]],
-                        f"{a['name']} fits {b['name']}",
-                        "closes soon and your evidence matches",
-                        [k, proof[0], a],
-                        "low",
-                        {a["ws"]},
-                        today,
-                        due=_day(a["due"]),
-                        next_step=f"Look at {a['name']} before it closes",
-                    )
-                )
-    for k in of("DUE_BEFORE", {"Commitment"}, {"Goal", "Project"}):
-        c, g = by_id[k["a"]], by_id[k["b"]]
+    open_tasks = {i: n for i, n in by_id.items() if _opens(n)}
+    moved = {}  # project or goal id -> an open task that is part of it
+    for tid in open_tasks:
+        for rid, _path in holds(tid):
+            moved.setdefault(rid, tid)
+    # 1. a commitment by Jim or to Jim, overdue or due within a week
+    for rid, c in by_id.items():
         d = _day(c.get("due"))
-        if c.get("state") == "open" and d and (d - today).days <= SOON:
-            late = "overdue" if d < today else f"due {d.isoformat()}"
-            out.append(
-                _signal(
-                    "risk",
-                    [c["id"], g["id"]],
-                    f"{c['name']} is {late} and {g['name']} depends on it",
-                    "it must come first",
-                    [k, c],
-                    "medium",
-                    {c["ws"]},
-                    today,
-                    due=d,
-                    next_step=f"Do or move {c['name']}",
-                )
+        if c["kind"] != "Commitment" or c.get("status") != "open" or c.get("owed") not in ("by_jim", "to_jim") or not d:
+            continue
+        if (d - today).days > SOON:
+            continue
+        guess = c.get("due_basis") == "guess"  # nobody wrote the date down: it is said so
+        who = [by_id[k["dst" if k["src"] == rid else "src"]] for k in owes.get(rid, ()) if k["basis"] == "inferred"]
+        who = [w for w in who if w["kind"] == "Person"]
+        named = f" (the person is inferred from its words: {_name(who[0])})" if len(who) == 1 else ""
+        way = "by you" if c["owed"] == "by_jim" else "to you"
+        late = f"overdue since {d.isoformat()}" if d < today else f"due {d.isoformat()}"
+        out.append(
+            _signal(
+                "promise",
+                [rid],
+                f"A commitment {way} is {late}{named}",
+                "the date is a guess, not written in the source" if guess else "its date is written in the source",
+                [c],
+                "medium",
+                {c["ws"]},
+                today,
+                due=d,
+                confirmed=not guess,
+                next_step="Do it, move its date or close it",
+                facts=[f"due {d.isoformat()}", c["source"], c["owed"]],
             )
-    for k in of("BLOCKS"):
-        a, b = by_id[k["a"]], by_id[k["b"]]
-        if a["ws"] == BUILD and a.get("state") != "done":
-            out.append(
-                _signal(
-                    "risk",
-                    [a["id"], b["id"]],
-                    f"{a['name']} blocks {b['name']}",
-                    "blocked in the build area",
-                    [k, a],
-                    "medium",
-                    {BUILD},
-                    today,
-                    next_step=f"Unblock {a['name']}",
-                )
+        )
+    # 2. an open task late or due soon that holds up a project or a goal
+    for tid, t in open_tasks.items():
+        d = _day(t.get("due"))
+        if not d or (d - today).days > SOON or not holds(tid):
+            continue
+        rid, path = holds(tid)[0]
+        late = f"overdue since {d.isoformat()}" if d < today else f"due {d.isoformat()}"
+        out.append(
+            _signal(
+                "risk",
+                [tid, rid],
+                f"{_name(t)} is {late} and is part of {_name(by_id[rid])}",
+                "an open task of it is late" if d < today else "an open task of it is due soon",
+                [t, *path],
+                "medium",
+                {t["ws"]},
+                today,
+                due=d,
+                next_step=f"Do or move {_name(t)}",
+                facts=[f"due {d.isoformat()}", t["source"], str(t.get("status"))],
             )
-    for g in (n for n in by_id.values() if n["kind"] == "Goal" and n.get("state") == "active"):
-        seen = [_day(k["seen"]) for k in link if g["id"] in (k["a"], k["b"]) and _day(k.get("seen"))]
-        if seen and (today - max(seen)).days > STALE:
-            top = max((k for k in link if g["id"] in (k["a"], k["b"])), key=lambda k: k["seen"])
-            out.append(
-                _signal(
-                    "neglected",
-                    [g["id"]],
-                    f"{g['name']} has had no activity for {STALE}+ days",
-                    "nothing linked has moved",
-                    [top, g],
-                    "low",
-                    {g["ws"]},
-                    today,
-                    next_step=f"Decide whether {g['name']} is still a goal",
-                )
+        )
+    # 2b. a goal with a date and no open task moving it
+    for rid, g in by_id.items():
+        if g["kind"] != "Goal" or str(g.get("status") or "").strip().casefold() in DONE:
+            continue
+        twin = [
+            p
+            for p in by_id.values()
+            if p["kind"] == "Project" and p["ws"] == g["ws"] and p["source"] == g["source"] and _name(p) == _name(g)
+        ]
+        d = _quarter_end(g.get("quarter")) or next((_day(p.get("due")) for p in twin if _day(p.get("due"))), None)
+        if not d or (d - today).days > GOAL_WINDOW:
+            continue
+        ids = [rid, *(f"{p['ws']}/Project:{p['key']}" for p in twin)]
+        if any(i in moved for i in ids):
+            continue
+        late = f"its date, {d.isoformat()}, has passed" if d < today else f"its date is {d.isoformat()}"
+        out.append(
+            _signal(
+                "neglected",
+                [rid],
+                f"No open task moves {_name(g)}",
+                f"{late}, and no open task is part of it"
+                + (" (its project is matched by the same title: inferred)" if twin else ""),
+                [g],
+                "low",
+                {g["ws"]},
+                today,
+                due=d,
+                confirmed=not twin,
+                next_step=f"Make a task for {_name(g)}, move its date or drop it",
+                facts=[f"date {d.isoformat()}", g["source"]],
             )
-    for d in (n for n in by_id.values() if n["kind"] == "Decision"):
-        for k in (k for k in of("DOCUMENTED_IN", {"Decision"}) if k["a"] == d["id"]):
-            page = by_id[k["b"]]
-            if _day(page.get("changed")) and _day(d.get("seen")) and _day(page["changed"]) > _day(d["seen"]):
-                out.append(
-                    _signal(
-                        "decision",
-                        [d["id"], page["id"]],
-                        f"Revisit {d['name']}",
-                        f"{page['name']} changed after you decided",
-                        [k, page, d],
-                        "low",
-                        {d["ws"]},
-                        today,
-                        next_step=f"Re-read {page['name']} against {d['name']}",
-                    )
-                )
-    topics = {}
-    for n in by_id.values():
-        if n["kind"] == "Concept" and n.get("topic"):
-            topics.setdefault(n["topic"], []).append(n)
-    for topic, group in topics.items():
-        if len({n["ws"] for n in group}) > 1:  # Jim's own view only: it takes two life workspaces
-            out.append(
-                _signal(
-                    "connection",
-                    [n["id"] for n in group],
-                    f"{topic} appears in {' and '.join(sorted({n['ws'] for n in group}))}",
-                    "the same idea in two areas of your life",
-                    group,
-                    "low",
-                    {n["ws"] for n in group},
-                    today,
-                    confirmed=False,
-                    next_step=f"Check whether {topic} work can be shared",
-                )
+        )
+    # 3. a person met before who works at a target company, with no task or commitment about it open
+    for cid, co in by_id.items():
+        if co["kind"] != "Company" or not TARGET.match(str(co.get("source"))):
+            continue
+        people = []
+        for pid, edges in works.items():
+            for w in edges:
+                ended = _day(w.get("true_until"))
+                if w["dst"] != cid or (ended and ended < today):
+                    continue
+                met = [
+                    (_day(by_id[m["dst"]].get("source_version")), m)
+                    for m in attended.get(pid, ())
+                    if _day(by_id[m["dst"]].get("source_version")) and _day(by_id[m["dst"]]["source_version"]) <= today
+                ]
+                if met:
+                    people.append((max(met, key=lambda x: x[0]), by_id[pid], pid, w))
+        if not people:
+            continue
+        word = re.compile(r"\b" + re.escape(_name(co).casefold()) + r"\b")
+        staff = {pid for _, _, pid, _ in people} | {
+            k["src"] for edges in works.values() for k in edges if k["dst"] == cid
+        }
+        about = any(
+            word.search(str(t.get("name") or "").casefold()) for t in open_tasks.values() if t["ws"] == co["ws"]
+        )
+        about = about or any(  # an open commitment owed to or by someone who works there
+            c["kind"] == "Commitment"
+            and c.get("status") == "open"
+            and any((o["dst"] if o["src"] == cid2 else o["src"]) in staff for o in owes.get(cid2, ()))
+            for cid2, c in by_id.items()
+        )
+        if about:
+            continue
+        (day, m), person, _, w = max(people, key=lambda x: x[0][0])
+        out.append(
+            _signal(
+                "connection",
+                [cid],
+                f"You met {_name(person)} on {day.isoformat()}; they work at {_name(co)}, a target company",
+                "no open task or commitment mentions it",
+                [m, w, co],
+                "low",
+                {co["ws"]},
+                today,
+                confirmed=m.get("basis") == "confirmed" and w.get("basis") == "confirmed",
+                next_step=f"Think about writing to {_name(person)}",
+                facts=[f"met {day.isoformat()}", co["source"], w["source"]],
             )
+        )
     return [s for s in out if s["evidence"]]  # nothing without a source
 
 
@@ -240,7 +318,8 @@ def _fit(s, scope):
 
 
 def _print(signal):
-    return hashlib.sha256(repr(signal["evidence"]).encode()).hexdigest()[:12]
+    """What a dismissal is tied to: the facts the signal rests on (dates that do not move with a reload), else its evidence."""
+    return hashlib.sha256(repr(signal.get("facts") or signal["evidence"]).encode()).hexdigest()[:12]
 
 
 def brief(candidates, memory, today, degraded=()):
