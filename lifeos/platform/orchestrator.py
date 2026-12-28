@@ -31,6 +31,7 @@ wants_relay = (
 SOCKET = "/run/lifeos-concord-gateway/orchestrator.sock"
 PROGRAMS = ("claude", "codex")  # a program starts a new window, which LIFE OS names
 CHECK = "Not confirmed: {} may have the task for {}. Check agent_sessions before sending it again."
+TICKET_HELD = "Ticket {} is held by {}; wait for its answer or use another ticket."
 PROVIDER_WORDS = PROGRAMS + (
     "claude-code",
     "claude-code-web",
@@ -571,6 +572,8 @@ def _deliver_live(agent, ticket, text, key, args, state, window, out=None):
         return "failed", "not_confirmed"
     if began["state"] == "refused":
         reason = str(began.get("reason") or "refused")[:ERROR_MAX]
+        if out is not None and began.get("held_by"):
+            out["held_by"] = began["held_by"]
         return ("held_until_idle", None) if reason == "window_busy" else ("refused", reason)
     return "failed", (
         "not_confirmed"
@@ -593,6 +596,7 @@ def _live_final(out, word, reason=None):
         "not_confirmed": CHECK.format(who, out.get("ticket")),
         "no_checkout": f"Not started: {str(out.get('agent')).upper()} has no checkout for {out.get('ticket')} and none could be made, and no live window has one.",
         "mac_connector_stopped": f"Not started: {CONNECTOR_STOPPED}. Nothing is running for {out.get('ticket')}.",
+        "ticket_busy": TICKET_HELD.format(out.get("ticket"), str(out.get("held_by")).upper()),
     }.get(reason or word, f"Not started: {reason}. Nothing is running for {out.get('ticket')}.")
     if out.get("rerouted_from"):  # the named window could not have a checkout, so one that has it took the task
         out["say"] += (
@@ -1175,6 +1179,8 @@ def run(op, args, state):
                 out["start_refused"] = began["reason"]
                 if began.get("where"):
                     out["live_session"] = began["where"]
+                if began.get("held_by"):
+                    out["held_by"] = began["held_by"]
             else:
                 if began:
                     out["start_failed"] = began.get("reason", "unknown")
@@ -1228,6 +1234,8 @@ def _say(out):
     ticket = out.get("ticket") or "the ticket"
     if out["answer"] == "refused start_unconfirmed":
         return CHECK.format(who, ticket)
+    if out["answer"] == "refused ticket_busy":
+        return TICKET_HELD.format(ticket, str(out.get("held_by")).upper())
     if out["answer"].startswith("refused"):
         why = out["answer"][len("refused ") :].replace("mac_connector_stopped", CONNECTOR_STOPPED)
         return f"Not started: {why}. Nothing is running for {ticket}."
