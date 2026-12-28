@@ -136,10 +136,15 @@ class Reader(unittest.TestCase):
             out = json.dumps(reply).encode()
             return b"gran1 %d\n" % len(out) + out
 
-        env = {"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock", "IMESSAGE_ALERTS_HOST": "oracle.example"}
+        env = {"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock", "MEETING_STEPS_HOST": "oracle.example"}
         with mock.patch.object(socket_exchange, "exchange", send):
             self.assertEqual(len(ms.reader(env, self.now)("personal", "acct")), 3)
         self.assertEqual(asked, [("oracle.example", "list"), ("oracle.example", "show")])
+        asked.clear()  # the address other jobs hold is not borrowed: nothing is read until this stage has its own
+        env = {"LIFEOS_GRAN_SOCKET": "/nonexistent/gateway.sock", "IMESSAGE_ALERTS_HOST": "oracle.example"}
+        with mock.patch.object(socket_exchange, "exchange", send):
+            self.assertEqual(ms.reader(env, self.now)("personal", "acct"), [])
+        self.assertEqual(asked, [])
 
 
 class JiraOwed(unittest.TestCase):

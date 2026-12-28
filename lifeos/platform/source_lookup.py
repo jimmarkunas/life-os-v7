@@ -34,8 +34,13 @@ GUIDE_NAMES = frozenset({"decision guide", "saturn", "saturn os doctrine"})
 GUIDE_USE = (
     "Weigh the choice against this whole guide and Jim's current goals (Vision Master and the current quarter). "
     "Give each reason with the SAT-P id it rests on and name this stamp. If the guide or the goals cannot be read, "
-    "say unknown."
+    "say unknown. SAT-P15 is for Claude chat, ChatGPT and Duet; a coding agent never uses it."
 )
+# One rule of the doctrine is for three assistants only (its own text says so): Claude chat, ChatGPT and Duet. Every other
+# caller, and a caller nobody named, gets the page without that rule, by whatever name or id the page is asked for.
+# A coding agent that signs in through the Claude app's own connector has the name of the chat; GUIDE_USE tells it.
+WELL_READERS = frozenset({"claude", "claude-chat", "chatgpt", "chatgpt-chat", "duet", "duet-chat"})
+_WELL = re.compile(r"^\W*SAT-P15\b\W*The Well Test\b.*?(?=^\W*SAT-P(?!15\b)\d+\b|\Z)", re.I | re.M | re.S)
 SERIALIZER = "lifeos-plain/1"  # what notion_fetch writes: plain text, code fences, table rows, child-page markers
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # Notion walk bounds; exceeding any is `incomplete_source`, never a shortened read
@@ -188,6 +193,9 @@ def _read(args, fetchers, now):
                 raise LookupError_("revision_changed")  # the master changed while the document was assembled
             revision = {**revision, "document_last_edited_time": newest.isoformat()}
         revision = {**revision, "children": logical.pop("children")}
+    held = 0
+    if source == "notion" and args.get("_client") not in WELL_READERS:
+        text, held = _WELL.subn("", text)
     if SECRET.search(text):  # the whole source is checked, so every page of a continued read is refused alike
         raise LookupError_("output_has_secret")
     start, size, expect = args.get("offset", 0), args.get("max_chars", MAX_TEXT), args.get("expect_sha256")
@@ -221,6 +229,7 @@ def _read(args, fetchers, now):
         "content_sha256": digest,  # of the complete source; pass it back as expect_sha256 to pin the revision
         "complete": start == 0 and end == len(text),
         **({"view": "logical", "reconstruction": logical} if logical else {}),
+        **({"left_out": "SAT-P15: for Claude chat, ChatGPT and Duet only"} if held else {}),
     }
 
 

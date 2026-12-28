@@ -30,7 +30,7 @@ WORK_JQL = (
     "(project = JFM OR assignee = currentUser()) AND statusCategory != Done AND issuetype != Epic "
     "ORDER BY priority DESC, duedate ASC"
 )
-WORK_FIELDS = "summary,status,priority,duedate,updated"
+WORK_FIELDS = "summary,status,priority,duedate,updated,statuscategorychangedate"
 OWED_PROJECTS = ("LIFE", "JFM")  # Personal only: a dated ticket of any other project is not read as owed
 OWED_JQL = f"project in ({', '.join(OWED_PROJECTS)}) AND assignee = currentUser() AND statusCategory != Done AND issuetype != Epic AND duedate is not EMPTY ORDER BY duedate ASC"
 ACTIVE_JQL = 'project = JFM AND status = "In Progress" ORDER BY priority DESC, updated DESC'
@@ -101,7 +101,8 @@ def reader(base, email, token, opener=urllib.request.urlopen):
 
 
 def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
-    """-> search(limit): the fixed query (open work unless `jql` is given), rows of key, trimmed summary, status, priority, due and updated."""
+    """-> search(limit): the fixed query (open work unless `jql` is given), rows of key, trimmed summary, status, priority, due, updated and
+    the day the status last moved (`status_changed`)."""
     auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
 
     def search(limit):
@@ -130,6 +131,7 @@ def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
                     "priority": text((fields.get("priority") or {}).get("name")),
                     "due": text(fields.get("duedate")),
                     "updated": text(fields.get("updated")),
+                    "status_changed": text(fields.get("statuscategorychangedate")),  # the day it moved to this status
                 }
             )
         return rows

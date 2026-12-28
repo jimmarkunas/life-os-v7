@@ -116,6 +116,7 @@ def read_notes(client, root_id, excluded=None):
                     "job": found.group(1),
                     "people": [n for n in names if n],
                     "rounds": _rounds(client, parent.page_id, excluded),
+                    **({"edited": parent.edited} if parent.edited else {}),  # the page's own day dates the people on it
                 }
             )
         return out

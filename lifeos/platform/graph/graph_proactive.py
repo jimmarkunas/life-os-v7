@@ -22,6 +22,8 @@ import hashlib
 import re
 from datetime import date, timedelta
 
+from lifeos.platform.graph import graph_workspace as gw
+
 LIFE, BUILD = ("Personal", "Bytalos", "TGP"), "Build"
 MAX_SHOWN, SOON, GOAL_WINDOW, MET = 3, 7, 60, 90
 DISPOSITIONS = ("pursue", "dismiss", "snooze", "known", "incorrect")
@@ -82,7 +84,15 @@ def _signal(kind, ids, title, why, items, effort, ws, today, due=None, confirmed
         "confirmed": confirmed,
         "next": next_step,
         "score": WEIGHT[kind]
-        + (3 if due and (due - today).days <= 7 else 1 if due and (due - today).days <= 30 else 0)
+        + (
+            3
+            if due and 0 <= (due - today).days <= 7
+            else 1
+            if due and 0 <= (due - today).days <= 30
+            else 1
+            if due and -7 <= (due - today).days < 0
+            else 0
+        )
         + (1 if confirmed else 0)
         - EFFORT[effort],
     }
@@ -101,6 +111,15 @@ def _name(n):
 
 
 def _opens(n):
+    status = n.get("status")
+    if n["kind"] != "Task" or not isinstance(status, str) or not status.strip():
+        return False
+    normalized = status.strip().casefold()
+    return normalized != gw.UNKNOWN.casefold() and normalized not in DONE
+
+
+def _may_open(n):
+    """Not known to be done: "no open task" is only said when every task's status says so."""
     return n["kind"] == "Task" and str(n.get("status") or "").strip().casefold() not in DONE
 
 
@@ -151,8 +170,9 @@ def detect(nodes, links, allowed, today):
         return found
 
     open_tasks = {i: n for i, n in by_id.items() if _opens(n)}
-    moved = {}  # project or goal id -> an open task that is part of it
-    for tid in open_tasks:
+    may_open = {i: n for i, n in by_id.items() if _may_open(n)}
+    moved = {}  # project or goal id -> a task that is part of it and is open, or whose status is not known
+    for tid in may_open:
         for rid, _path in holds(tid):
             moved.setdefault(rid, tid)
     # 1. a commitment by Jim or to Jim, overdue or due within a week
@@ -261,9 +281,7 @@ def detect(nodes, links, allowed, today):
         staff = {pid for _, _, pid, _ in people} | {
             k["src"] for edges in works.values() for k in edges if k["dst"] == cid
         }
-        about = any(
-            word.search(str(t.get("name") or "").casefold()) for t in open_tasks.values() if t["ws"] == co["ws"]
-        )
+        about = any(word.search(str(t.get("name") or "").casefold()) for t in may_open.values() if t["ws"] == co["ws"])
         about = about or any(  # an open commitment owed to or by someone who works there
             c["kind"] == "Commitment"
             and c.get("status") == "open"
@@ -340,7 +358,7 @@ def brief(candidates, memory, today, degraded=()):
     """-> (the signals to show, at most three; the new `memory`; the text). `memory` maps key to what Jim answered, or to
     what was shown: {"disp", "print", "until"}. Nothing is shown without a source or twice with the same evidence."""
     memory, shown = dict(memory or {}), []
-    for s in sorted(candidates, key=lambda s: (-s["score"], s["key"])):
+    for s in sorted(candidates, key=lambda s: (-s["score"], _due_rank(s, today), s["key"])):
         if not s["evidence"] or s["score"] < 3:
             continue
         old = memory.get(s["key"])
@@ -352,6 +370,23 @@ def brief(candidates, memory, today, degraded=()):
             shown.append(s)
             memory[s["key"]] = {"disp": "shown", "print": _print(s), "until": None}
     return shown, memory, text(shown, degraded)
+
+
+def _due_rank(signal, today):
+    """Upcoming dates win ties, then near overdue dates; stale overdue work falls behind soon work."""
+    due = _day(signal.get("due"))
+    if due is None:
+        return (5, 0)
+    delta = (due - today).days
+    if 0 <= delta <= SOON:
+        return (0, delta)
+    if -SOON <= delta < 0:
+        return (1, abs(delta))
+    if SOON < delta <= 30:
+        return (2, delta)
+    if delta < -SOON:
+        return (3, abs(delta))
+    return (4, delta)
 
 
 def answer(memory, key, disp, today, days=14):

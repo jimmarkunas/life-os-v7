@@ -178,6 +178,24 @@ class Proactive(unittest.TestCase):
         self.assertNotIn("Made-up done task", " ".join(titles()))
         self.assertNotIn("Made-up later task", " ".join(titles()))
 
+    def test_missing_or_unknown_task_status_never_creates_a_due_task_risk(self):
+        project = node("Project", "status-project", source="jira:jfm", name="Made-up project")
+        unknown = node("Task", "unknown-status", source="jira:jfm", name="Unknown status", status=gw.UNKNOWN, due=d(1))
+        missing = node("Task", "missing-status", source="jira:jfm", name="Missing status", due=d(1))
+        nodes = [project, unknown, missing]
+        links = [link("PART_OF", unknown, project), link("PART_OF", missing, project)]
+        gw.validate_all(nodes, links)
+        signals = gp.detect(nodes, links, ["Personal"], TODAY)
+        self.assertFalse(any(signal["kind"] == "risk" for signal in signals))
+
+    def test_a_task_of_unknown_status_stops_the_claim_that_nothing_is_open(self):
+        for status, said in ((gw.UNKNOWN, 0), (None, 0), ("To Do", 0), ("Done", 1)):
+            goal = node("Goal", "status-goal", source="jira:jfm", name="Made-up status goal", quarter="goals-2026-q4")
+            extra = {} if status is None else {"status": status}
+            task = node("Task", "status-task", source="jira:jfm", name="Made-up task", **extra)
+            signals = gp.detect([goal, task], [link("PART_OF", task, goal)], ["Personal"], TODAY)
+            self.assertEqual(sum(s["kind"] == "neglected" for s in signals), said, status)
+
     def test_a_goal_with_a_date_and_no_open_task_moving_it(self):
         got = {s["title"]: s for s in found().values() if s["kind"] == "neglected"}
         self.assertEqual(set(got), {"No open task moves Made-up goal one"})
@@ -213,6 +231,55 @@ class Proactive(unittest.TestCase):
         self.assertEqual(len(shown), 3)
         self.assertTrue(all(s["evidence"] and all(e["source"] and e["seen"] for e in s["evidence"]) for s in shown))
         self.assertEqual(text.count("Sources:"), 3)
+
+    def test_due_date_breaks_ties_and_stale_overdue_signals_do_not_beat_soon_work(self):
+        def candidate(key_, offset, score):
+            return {
+                "key": key_,
+                "kind": "risk",
+                "title": key_,
+                "why_now": "made-up evidence",
+                "evidence": [{"source": "fixture:jira", "seen": d(0)}],
+                "due": d(offset),
+                "effort": "low",
+                "workspaces": ["Personal"],
+                "confirmed": True,
+                "next": "Review the made-up row",
+                "score": score,
+            }
+
+        rows = [
+            candidate("nearer", 2, 7),
+            candidate("farther", 5, 7),
+            candidate("recent-overdue", -2, 7),
+            candidate("stale-overdue", -60, 7),
+        ]
+        shown, _, _ = gp.brief(rows, {}, TODAY)
+        self.assertEqual([row["key"] for row in shown], ["nearer", "farther", "recent-overdue"])
+
+        soon = gp._signal(
+            "risk",
+            ["soon"],
+            "soon",
+            "due",
+            [{"source": "fixture:jira", "seen": d(0)}],
+            "low",
+            {"Personal"},
+            TODAY,
+            due=TODAY + timedelta(days=2),
+        )
+        stale = gp._signal(
+            "risk",
+            ["stale"],
+            "stale",
+            "overdue",
+            [{"source": "fixture:jira", "seen": d(0)}],
+            "low",
+            {"Personal"},
+            TODAY,
+            due=TODAY - timedelta(days=60),
+        )
+        self.assertGreater(soon["score"], stale["score"])
 
     def test_dismissed_signals_stay_out_even_after_a_reload_that_only_moves_the_source_day(self):
         cands = list(found().values())
