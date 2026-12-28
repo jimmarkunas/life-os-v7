@@ -37,7 +37,7 @@ sudo install -d -o root -g root /opt/lifeos-buzz-mcp/releases/<sha> /etc/lifeos-
 sudo cp lifeos/edge/buzz/oracle/lifeos-buzz-mcp.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now lifeos-buzz-mcp
 curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8787/mcp -d '{}'      # expect 401
 ```
-Capacity: unit caps memory at 256 MB and CPU at 50% of one core; the host has about 20 GB available. Does not restart OpenClaw or LIFE OS Close.
+Capacity: unit caps memory at 512 MB and CPU at one core of four (Jim, December 28, 2026, 12:02 AM CT; before 256 MB and half a core). These are ceilings, not reservations: what the gateway does not use stays free for Hermes, OpenClaw and the rest; the host has about 20 GB available. Does not restart OpenClaw or LIFE OS Close.
 
 ## Rollback
 `tailscale --socket=<tailscaled-buzz socket> funnel --https=443 off` (closes public exposure first; the socket path is in `systemctl cat tailscaled-buzz`), `sudo systemctl disable --now lifeos-buzz-mcp`, remove the unit, `/etc/lifeos-buzz-mcp`, `/opt/lifeos-buzz-mcp` and the `buzz-mcp` user; remove the four member identities in Buzz and the OAuth client at the identity provider. To roll back only a release, repoint `current` to the previous `releases/<sha>` and restart the unit.
@@ -224,7 +224,7 @@ ENVS=(); while read -r LINE; do ENVS+=(-p "$LINE"); done < <(systemctl cat lifeo
 sudo systemd-run --unit=lifeos-ask-test --collect --wait --pipe -q "${CREDS[@]}" "${ENVS[@]}" -p User=buzz-mcp -p Group=buzz-mcp \
   -p WorkingDirectory=$T -p Environment="PYTHONPATH=$T PYTHONDONTWRITEBYTECODE=1" -p ReadWritePaths=$T/run -p ProtectSystem=strict -p ProtectHome=yes \
   -p PrivateTmp=no -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p RestrictAddressFamilies="AF_INET AF_INET6" -p UMask=0077 \
-  -p MemoryMax=256M -p CPUQuota=50% -p TasksMax=64 -p RuntimeMaxSec=1800 \
+  -p MemoryMax=512M -p CPUQuota=100% -p TasksMax=64 -p RuntimeMaxSec=1800 \
   /usr/bin/python3 -s -B tools/ask_sources_check.py $T/run --ask $T/run/questions.json --service
 sudo cat $T/run/answers.json > "$QUESTIONS.answers.json"   # private to its owner; then everything under $T is removed
 ```
