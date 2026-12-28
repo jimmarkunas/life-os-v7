@@ -60,6 +60,7 @@ class Wiring:
     captures: Callable = lambda workspace, account: []
     jira_base: str = ""
     close: Callable = lambda: None  # ends the stage's shared store connection
+    status: Any = None  # {source: status(credential_ref, keys) -> {key: "done" | "open"}}, GET only
 
 
 def production_wiring(environ=None, live=False):
@@ -134,6 +135,55 @@ def _row(key, group, state):
         "evidence_fp": digest(json.dumps([links, _utc(stamped) if stamped else "", KLASS_OF[kind]], sort_keys=True)),
         **({"seen_at": seen[0]} if seen else {}),
     }
+
+
+_NATIVE = (
+    ("jira", re.compile(r"/browse/([A-Z][A-Z0-9]+-\d+)(?:[/?#]|$)")),
+    ("todoist", re.compile(r"^https://app\.todoist\.com/app/task/([A-Za-z0-9_-]+)$")),
+)
+
+
+def _native(link):
+    """-> (source, its id) of a stored row's source link, or (None, None)."""
+    for source, pattern in _NATIVE:
+        if found := pattern.search(str(link or "")):
+            return source, found.group(1)
+    return None, None
+
+
+def _finished(wiring, workspace, account, threads, now):
+    """-> (outcomes whose source says they are finished, rows whose source could not be read). One status call per
+    source, for the open rows behind it, under the scope's own live grant; a row that cannot be read stays open."""
+    asked = {}
+    for t in threads:
+        for ref in t.get("source_refs") or ():
+            source, native = _native(ref)
+            if source:
+                asked.setdefault(source, {}).setdefault(native, set()).add(t["outcome"])
+    ended, unread = set(), set()
+    for source, keys in sorted(asked.items()):
+        check = (wiring.status or {}).get(source)
+        grant = next(
+            (
+                g
+                for g in wiring.grants
+                if (g.source, g.tenant, g.account) == (source, workspace, account) and not g.revoked and g.expires > now
+            ),
+            None,
+        )
+        if check is None or grant is None:
+            continue  # not asked: the row stays as it is today
+        try:
+            states = check(grant.credential_ref, sorted(keys))
+        except Exception:  # noqa: BLE001 - a connector failure is counted, never its message
+            states = {}
+        for native, outcomes in keys.items():
+            state = states.get(native) if isinstance(states, dict) else None
+            if state == "done":
+                ended |= outcomes
+            elif state != "open":
+                unread |= outcomes
+    return ended, unread - ended
 
 
 def _cursor(store, workspace, account, source):
@@ -211,12 +261,14 @@ def reconcile(wiring, scope, live, now):
                 )
     for line in source_lines(workspace, report):
         print(line)
-    stored = [
-        t
-        for t in wiring.store.threads(workspace, account)
-        if t["resolution"] == "open" and all(followup.link_ok(r) for r in t.get("source_refs") or ())
-    ]  # a thread read from an engineering Jira ticket is no commitment, so it leaves the projection
-    evidence += [_stored_evidence(t) for t in stored]
+    open_rows = [t for t in wiring.store.threads(workspace, account) if t["resolution"] == "open"]
+    # a thread read from an engineering Jira ticket is no commitment: it leaves the projection and is closed
+    engineering = [t for t in open_rows if not all(followup.link_ok(r) for r in t.get("source_refs") or ())]
+    stored = [t for t in open_rows if all(followup.link_ok(r) for r in t.get("source_refs") or ())]
+    finished, unread = _finished(wiring, workspace, account, stored, now)  # a ticket Done or a task completed
+    counts["not_readable"] = len(unread)
+    evidence = [e for e in evidence if e.get("outcome_key") not in finished]
+    evidence += [_stored_evidence(t) for t in stored if t["outcome"] not in finished]
     evidence = [e for e in evidence if e.get("outcome_key") and len(e["outcome_key"]) <= 120]
     projection = followup.project(evidence, now, workspace)
     degraded = degraded or projection.degraded
@@ -235,6 +287,15 @@ def reconcile(wiring, scope, live, now):
                 proof = digest(json.dumps(sorted({i["link"] for i in groups[key]}) + ["closed"]))
                 shut = wiring.store.resolve(workspace, account, key, "closed", proof, now)
                 counts["closed"] += shut
+            for reason, threads in (
+                ("closed_status", [t for t in stored if t["outcome"] in finished]),
+                ("closed_engineering", engineering),
+            ):
+                for t in threads:
+                    proof = digest(json.dumps(sorted(t.get("source_refs") or ()) + [reason]))
+                    shut = wiring.store.resolve(workspace, account, t["outcome"], "closed", proof, now)
+                    counts["closed"] += shut
+                    counts[reason] += shut
             first = (ok_sources or [s for s in wanted if s in SOURCES])[:1]
             for source in first:
                 cursor = (deltas[(source, workspace, account)].next_checkpoint or now).isoformat() if ok_sources else ""
@@ -246,6 +307,10 @@ def reconcile(wiring, scope, live, now):
                 wiring.store.accept(workspace, account, source, [], (delta.next_checkpoint or now).isoformat(), now)
         except (FollowupRejected, FollowupStoreError):
             degraded = True
+    print(  # counts only
+        f"followup-closed {_WORD.sub('_', workspace)[:20]} by_status={counts['closed_status']} "
+        f"as_engineering={counts['closed_engineering']} not_readable={counts['not_readable']}"
+    )
     payload = {
         "component": COMPONENT,
         "state": "DEGRADED" if degraded else "PASS",
@@ -266,6 +331,9 @@ TOTALS = (
     "unchanged",
     "suppressed",
     "closed",
+    "closed_status",
+    "closed_engineering",
+    "not_readable",
     "sources_ok",
     "sources_degraded",
     "threads",
@@ -512,6 +580,7 @@ def build(environ, live=False, clock=None):
     fetchers = (
         module.build_fetchers(fetcher_environment(environ)) if module and hasattr(module, "build_fetchers") else {}
     )
+    status = module.build_status(fetcher_environment(environ)) if module and hasattr(module, "build_status") else {}
     made = tuple(
         Scope(workspace, label, tuple(sorted({source for source, _ in members})))
         for (workspace, label), members in sorted(scopes.items())
@@ -532,6 +601,7 @@ def build(environ, live=False, clock=None):
         jira_base=JIRA_SITE,
         classify=classify_and_propose,
         close=shared.close,
+        status=status,
     )
 
 

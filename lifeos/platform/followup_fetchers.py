@@ -138,19 +138,65 @@ def _pages(get, items, cursor_key, last):  # each page's `items`, at most MAX_PA
     raise FetchError(INCOMPLETE)
 
 
+ENDED_STATUSES = frozenset({"done", "cancelled", "canceled", "closed", "resolved", "won't do"})
+JIRA_KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d{1,7}$")
+STATUS_KEYS = 100  # tickets one status call asks for
+
+
+def jira_ended(fields):
+    """True when a ticket is finished: its status category is Done (Cancelled included), or it carries a resolution."""
+    status = fields.get("status") if isinstance(fields, dict) else None
+    status = status if isinstance(status, dict) else {}
+    category = status.get("statusCategory") if isinstance(status.get("statusCategory"), dict) else {}
+    name = str(status.get("name") or "").casefold()
+    return category.get("key") == "done" or name in ENDED_STATUSES or bool(fields.get("resolution"))
+
+
+def _jira_status(make, environ, tenant, secret, keys):
+    """{key: "done" | "open"} for the tickets asked, in one GET; a ticket that is not returned is left out (unknown)."""
+    asked = sorted({k for k in keys if JIRA_KEY.match(str(k)) and k.split("-")[0] in JIRA_PROJECTS[tenant]})
+    if not asked:
+        return {}
+    client = make(_config(environ, "JIRA_BASE_URL"), _config(environ, "JIRA_EMAIL"), secret)
+    query = {
+        "jql": f"key in ({', '.join(asked[:STATUS_KEYS])})",
+        "fields": "status,resolution",
+        "maxResults": STATUS_KEYS,
+    }
+    page = client.get("/rest/api/3/search/jql", query)
+    if not isinstance(page, dict) or not isinstance(page.get("issues"), list):
+        raise FetchError(INCOMPLETE)
+    out = {}
+    for issue in page["issues"]:
+        key = issue.get("key") if isinstance(issue, dict) else None
+        if key in asked:
+            out[key] = "done" if jira_ended(issue.get("fields") or {}) else "open"
+    return out
+
+
+def _todoist_status(make, environ, tenant, secret, keys):
+    """{task id: "done" | "open"}: a task gone from the complete list of open tasks is finished (completed or deleted)."""
+    tasks = make(secret).tasks(MAX_ROWS + 1)
+    if len(tasks) > MAX_ROWS:
+        raise FetchError(INCOMPLETE)  # a list that may be cut proves nothing about a missing task
+    open_ids = {str(t.get("id")) for t in tasks}
+    return {str(k): "open" if str(k) in open_ids else "done" for k in keys}
+
+
 def _read_jira(make, environ, tenant, secret, since, now):
     client = make(_config(environ, "JIRA_BASE_URL"), _config(environ, "JIRA_EMAIL"), secret)
     keys, minutes = JIRA_PROJECTS[tenant], math.ceil((now - _start(since, now)).total_seconds() / 60)
     jql = f"project in ({', '.join(keys)}) AND (assignee = currentUser() OR reporter = currentUser()) AND updated >= -{minutes}m ORDER BY updated ASC"
-    query, rows = {"jql": jql, "fields": "summary,updated,duedate", "maxResults": 100}, []
+    query, rows = {"jql": jql, "fields": "summary,updated,duedate,status,resolution", "maxResults": 100}, []
     get = lambda token: client.get("/rest/api/3/search/jql", {**query, **({"nextPageToken": token} if token else {})})  # noqa: E731
     for issues in _pages(get, "issues", "nextPageToken", lambda page, token: page.get("isLast", not token)):
         for issue in issues:
             key = issue.get("key") if isinstance(issue, dict) else None
             if isinstance(key, str) and key.split("-")[0] in keys:
                 f = issue.get("fields") or {}
+                ended = jira_ended(f)
                 f = {"updated": _utc(f.get("updated")), "summary": f.get("summary"), "duedate": f.get("duedate")}
-                rows.append({"key": key, "fields": f})
+                rows.append({"key": key, "fields": {**f, **({"ended": True} if ended else {})}})
         if len(rows) > MAX_ROWS:
             break
     return rows
@@ -277,6 +323,25 @@ def _fetch(source, environ, make, now, store, credential_ref, since):
     if readers.SECRET.search(repr(rows)):
         raise FetchError("FOLLOWUP_SECRET_IN_REPLY")
     return rows
+
+
+STATUS = {"jira": _jira_status, "todoist": _todoist_status}
+
+
+def _status(source, environ, make, credential_ref, keys):
+    key = _BY_REF.get(credential_ref)
+    if key is None or key[0] != source:
+        raise FetchError("FOLLOWUP_CREDENTIAL_NOT_ALLOWED")
+    secret = (environ.get(CREDENTIAL_NAMES[key]) or "").strip()
+    if not secret:
+        raise FetchError("FOLLOWUP_CREDENTIAL_MISSING")
+    return STATUS[source](make[source], environ, key[1], secret, keys)
+
+
+def build_status(environ, factories=None):
+    """{source: status(credential_ref, keys) -> {key: "done" | "open"}}: GET only, the same credential as the read."""
+    make = {**FACTORIES, **(factories or {})}
+    return {s: functools.partial(_status, s, environ, make) for s in STATUS}
 
 
 def build_fetchers(environ, factories=None, clock=None, token_store=None):

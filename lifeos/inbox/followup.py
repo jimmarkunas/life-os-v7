@@ -69,6 +69,8 @@ def classify(item):
     if outcome is None:
         return None
     kind, owner = label or hit[1:]
+    if item.get("source") == "jira" and item.get("ended") is True:
+        kind = "outcome_ended"  # a finished ticket ends its outcome (a reopened one comes back as open)
     return {
         "kind": kind,
         "outcome_key": outcome,

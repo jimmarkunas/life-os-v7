@@ -59,6 +59,15 @@ def person_in(outcome):
     return None
 
 
+# the rule of followup.link_ok: a row read from an engineering Jira ticket (any project but JFM) is no commitment
+_BROWSE, _OWN_PROJECTS = re.compile(r"/browse/([A-Z][A-Z0-9]+)-\d+"), frozenset({"JFM"})
+
+
+def link_ok(link):
+    found = _BROWSE.search(str(link or ""))
+    return found is None or found.group(1) in _OWN_PROJECTS
+
+
 UNCONFIRMED = "not confirmed by Jim"  # how a row still in review is shown
 
 
@@ -247,7 +256,7 @@ def _read_personal(commitments=False):
         )
         grouped = {account: [] for account in accounts}
         for account, ident, klass, owner, status, resolution, refs, checkpoint, override, *words in cursor.fetchall():
-            if resolution == "open" and account in grouped:
+            if resolution == "open" and account in grouped and all(link_ok(r) for r in json.loads(refs)):
                 grouped[account].append(
                     {
                         "thread_id": ident,
