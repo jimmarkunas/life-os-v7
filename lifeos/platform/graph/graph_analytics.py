@@ -25,6 +25,13 @@ _HINT_KIND = {
     "goal_task_without_activity": "risk",
     "company_across_sources": "connection",
 }
+_NEXT = {
+    "multi_job_skill_match": "Pick the example that best supports the skill",
+    "repeat_contact_at_target": "Decide whether to reconnect",
+    "goal_activity_without_open_task": "Add a next task",
+    "goal_task_without_activity": "Decide whether the open task still advances the goal",
+    "company_across_sources": "Decide whether these contexts belong together",
+}
 
 
 def _source_group(source):
@@ -86,6 +93,11 @@ def _finding(workspace, kind, facts, evidence, count, sentence):
         "workspaces": [workspace],
         "title": sentence,
         "sentence": sentence,
+        "why_now": f"dated evidence from {', '.join(sorted(groups))} ({dates[0]} to {dates[-1]})",
+        "next": _NEXT[kind],
+        "effort": "low",
+        "due": None,
+        "confirmed": True,  # only confirmed links count as evidence
         "prediction": False,
     }
 
