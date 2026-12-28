@@ -95,7 +95,8 @@ class CommitmentQuestions(unittest.TestCase):
         mine = [f for f in out["facts"] if f["source"] == "followup"]
         self.assertEqual(out["facts"][: len(mine)], mine)  # the list answers first
         self.assertEqual([f["link"] for f in mine], ["https://example.test/b", "https://example.test/a"])
-        self.assertEqual([f["due"] for f in mine], ["2027-01-04T18:00:00Z", "unknown"])
+        self.assertEqual([f["due"] for f in mine], ["2027-01-04", "unknown"])  # a plain day, not a timestamp
+        self.assertIn("due 2027-01-04;", mine[0]["value"])
         self.assertEqual(
             (mine[0]["subject"], mine[0]["person"], mine[0]["seen"]), ("Jim owes Dana Lee", "Dana Lee", "2026-12-20")
         )
@@ -110,6 +111,24 @@ class CommitmentQuestions(unittest.TestCase):
         self.assertEqual(out["commitments"]["candidates"], [{"person": "Robin Hale"}, {"person": "Robin Kay"}])
         self.assertEqual((out["commitments"]["matched"], out["facts"][0]["subject"]), (0, "commitments"))
         self.assertIn("2 people", out["facts"][0]["value"])
+
+    def test_a_whole_name_finds_a_row_holding_only_its_first_name_unless_another_person_carries_it(self):
+        rows = [*ROWS, row("g", "Pat", "Send resume to Pat"), row("h", "Pat Sample", "Email Pat Sample: plan detail")]
+        out = self.ask("What did I promise Pat Sample?", rows=rows)
+        mine = [f for f in out["facts"] if f["source"] == "followup"]
+        self.assertEqual([f["link"] for f in mine], ["https://example.test/h", "https://example.test/g"])
+        self.assertEqual([f.get("matched") for f in mine], [None, "first name only"])
+        self.assertIn("matched by first name only", mine[1]["value"])
+        other = [
+            *rows,
+            row("i", "Pat Kay", "the notes to Pat Kay"),
+        ]  # a second Pat: the first name alone settles nothing
+        out = self.ask("What did I promise Pat Sample?", rows=other)
+        self.assertEqual([f["link"] for f in out["facts"] if f["source"] == "followup"], ["https://example.test/h"])
+        out = self.ask("What did I promise Pat?", rows=other)
+        self.assertEqual(out["commitments"]["candidates"], [{"person": "Pat Kay"}, {"person": "Pat Sample"}])
+        out = self.ask("What did I promise Pat Sample?", rows=[*ROWS, row("g", "Pat", "Send resume to Pat")])
+        self.assertEqual([f.get("matched") for f in out["facts"] if f["source"] == "followup"], ["first name only"])
 
     def test_no_such_row_says_so_first_and_keeps_what_the_other_sources_found(self):
         remembered = "Alex Moss asked for the draft agenda before the offsite."
@@ -133,7 +152,8 @@ class CommitmentQuestions(unittest.TestCase):
         review = next(f for f in out["facts"] if f.get("link") == "https://example.test/d")
         self.assertEqual(review["confirmed"], "not confirmed by Jim")
         self.assertIn("not confirmed by Jim", review["value"])
-        self.assertEqual(review["person"], "Jim")
+        self.assertEqual((review["person"], review["subject"]), ("Jim", "Jim owes himself"))
+        self.assertNotIn("Jim owes Jim", json.dumps(out))
 
     def test_a_caller_without_the_followup_threads_grant_gets_todays_answer_and_no_rows(self):
         doc = json.loads((ROOT / "lifeos/platform/mcp_access.json").read_text())

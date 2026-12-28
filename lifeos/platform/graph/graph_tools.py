@@ -2148,49 +2148,89 @@ def _owed_names(question):
     return [*runs, " ".join(run)] if run else runs
 
 
+def _owed_day(stamp):
+    """A due time as the plain Central day it falls on ("2027-01-04"); "unknown" when there is none."""
+    try:
+        moment = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return "unknown"
+    return (moment.astimezone(ct_stamp.CENTRAL) if moment.tzinfo else moment).date().isoformat()
+
+
+def _first(person):
+    return person.split(" ", 1)[0].casefold()
+
+
+def _owed_pick(name, rows, people):
+    """-> (rows, None) for the person `name` asks about, ([], None) when nobody on the list carries it, or (None, names)
+    when two people on the list carry its first name. A row naming only the first name of the whole name asked is shown,
+    marked as matched by first name only, when no one else on the list carries that first name."""
+    first, whole = _first(name), name.casefold()
+    fulls = sorted(
+        {p for p in people if " " in p and _first(p) == first}
+    )  # whole names that start with this first name
+    bare = [r for r in rows if r.get("person") and r["person"].casefold() == first]  # a row naming the first name only
+    if " " not in name:  # a first name alone: one person carries it, or the question is ambiguous
+        if len(fulls) > 1:
+            return None, fulls
+        return [r for r in rows if r.get("person") and _first(r["person"]) == first], None
+    exact = [r for r in rows if r.get("person") and r["person"].casefold() == whole]
+    if [p for p in fulls if p.casefold() != whole]:  # someone else on the list carries that first name
+        return exact, None
+    return exact + [{**r, "_by_first_name": True} for r in bare], None
+
+
 def _owed_answer(question, rows):
     """The commitment rows a question asks about, each with person, words, due and seen days and its source link; a
     person the question names filters them (whole name, or a first name one person on the list alone carries)."""
     people = sorted({r["person"] for r in rows if r.get("person") and r["person"] != "Jim"})
     picked, names = rows, _owed_names(question)
     for name in names:
-        whole = [p for p in people if p.casefold() == name.casefold()]
-        first = [p for p in people if " " not in name and p.split(" ", 1)[0].casefold() == name.casefold()]
-        if len(whole) == 1 or len(first) == 1:
-            person = (whole or first)[0]
-            picked = [r for r in rows if r.get("person") == person]
-            break
-        if len(first) > 1:
+        found, two = _owed_pick(name, rows, people)
+        if two:
             return {
                 "status": "AMBIGUOUS",
-                "candidates": [{"person": p} for p in first],
-                "why": f"{len(first)} people on the commitments list are called {name}: name the one you mean",
+                "candidates": [{"person": p} for p in two],
+                "why": f"{len(two)} people on the commitments list are called {name}: name the one you mean",
             }
+        if found:
+            picked = found
+            break
     else:
         if names:  # a name nobody on the list carries
             picked = []
     if not picked:
         return {"status": "UNKNOWN", "notice": OWED_NONE}
-    ordered = sorted(picked, key=lambda r: (r.get("due") in (None, "unknown"), str(r.get("due")), r["id"]))
+    ordered = sorted(  # due ones first; a whole-name match before one by first name only
+        picked,
+        key=lambda r: (r.get("due") in (None, "unknown"), str(r.get("due")), bool(r.get("_by_first_name")), r["id"]),
+    )
     facts = []
     for r in ordered[:OWED_ROWS]:
-        person = r.get("person") or "someone unnamed"
+        person, direction = r.get("person"), r.get("direction")
+        due = "unknown" if r.get("due") in (None, "unknown") else _owed_day(r["due"])
         link = (r.get("source_refs") or [""])[0]
+        if person == "Jim" and direction == "owed_by_jim":
+            subject = "Jim owes himself"  # nobody else is named
+        else:
+            subject = f"{_DIRECTION_WORDS.get(direction, 'unclear who owes,')} {person or 'someone unnamed'}"
         value = "; ".join(
             [
                 r.get("words") or "words left out",
-                f"due {r.get('due') or 'unknown'}",
+                f"due {due}",
                 f"seen {r.get('seen') or 'unknown'}",
+                *(["matched by first name only"] if r.get("_by_first_name") else []),
                 *([r["confirmed"]] if r.get("confirmed") else []),
             ]
         )
         facts.append(
             {
-                "subject": f"{_DIRECTION_WORDS.get(r.get('direction'), 'unclear who owes,')} {person}",
+                "subject": subject,
                 "value": _short(value),
-                "person": r.get("person"),
+                "person": person,
                 "person_basis": r.get("person_basis"),
-                "due": r.get("due") or "unknown",
+                **({"matched": "first name only"} if r.get("_by_first_name") else {}),
+                "due": due,
                 "seen": r.get("seen") or "unknown",
                 "link": link,
                 **({"confirmed": r["confirmed"]} if r.get("confirmed") else {}),

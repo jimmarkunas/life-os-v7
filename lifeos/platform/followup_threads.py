@@ -31,6 +31,9 @@ CLASSES = {"waiting", "owed", "value_add", "outcome_thread"}
 # when Jim owes and the words name nobody else, the owner is the person. Words the graph loader leaves out are never shown.
 # Nothing is stored, sent or created. Only a caller holding the followup_threads read grant gets these rows.
 _NAME = r"[A-Z][a-z'\-]+(?: [A-Z][a-z'\-]+){0,2}"
+# the person named right after a verb such as Email, Call or Ask is the one the item is owed to ("Email Pat Sample: plan")
+_VERBS = "Email|Call|Ask|Tell|Meet|Text|Message|Ping|Invite|Thank|Remind|Introduce|Pay|Send|Give|Show|Share|Update"
+_NAMED_AFTER_VERB = re.compile(rf"^(?:{_VERBS})\s+(?:with\s+|to\s+)?({_NAME})(?=\s*:|\s|$)")
 _NAMED_OWNER = re.compile(rf"^({_NAME})\s*:")
 _NAMED_LAST = re.compile(rf"(?<![A-Za-z])(?:with|to|from) ({_NAME})$")
 _NAMED_FIRST = re.compile(rf"^(?:(?:with|to|from) )?({_NAME})(?=\s*:| (?:for|to|about|on|re|the|a|an)\b|$)")
@@ -49,7 +52,7 @@ def switched_on(environ=None):
 
 def person_in(outcome):
     """-> the person the words of an item seem to name, else None. A guess, never a fact."""
-    for pattern in (_NAMED_OWNER, _NAMED_LAST, _NAMED_FIRST):
+    for pattern in (_NAMED_AFTER_VERB, _NAMED_OWNER, _NAMED_LAST, _NAMED_FIRST):
         found = pattern.search(str(outcome or "").strip())
         if found and not set(found.group(1).split()) & _NOT_A_NAME:
             return found.group(1)
