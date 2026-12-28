@@ -21,14 +21,14 @@ class OneFileAtATime(unittest.TestCase):
         every.EveryQuestion.google,
     )
 
-    def test_the_work_on_one_file_ends_at_the_questions_end_and_takes_about_a_second(self):
+    def test_the_work_on_one_file_ends_at_the_questions_end_and_takes_about_two_seconds(self):
         now = time.monotonic()
         near, far = (
             drive_text.Limit(drive_text.QUESTION_WORK, now + 0.2),
             drive_text.Limit(drive_text.QUESTION_WORK, now + 30),
         )
         self.assertLess(near.due - now, 0.25)  # it stops where the question stops
-        self.assertTrue(0.9 < far.due - now < 1.1)  # and takes about a second when there is more time
+        self.assertTrue(1.9 < far.due - now < 2.1)  # and takes about two seconds when there is more time
         self.assertEqual(drive_text.Limit().due - now > 2.5, True)  # the old limit is for the rest, not for a question
 
     def test_the_second_file_is_read_only_when_the_first_gives_no_answer(self):
