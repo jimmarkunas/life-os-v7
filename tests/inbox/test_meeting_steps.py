@@ -60,6 +60,50 @@ class Parse(unittest.TestCase):
         (step,) = ms.steps("## Next steps\n- Sam: file the form", DAY, owner_names=("sam",))
         self.assertEqual(step["owner"], "jim")
 
+    def test_the_owner_in_brackets_at_the_end_is_read_as_granola_writes_it(self):
+        got = ms.steps(GRANOLA, DAY)
+        self.assertEqual(
+            [(s["owner"], s["who"], s["outcome"], s["due"]) for s in got],
+            [
+                ("jim", "Jim", "Send the sample report to Pat", "2026-12-18"),  # the date only in the indented detail
+                ("external", "Alex", "Alex: Build the example sheet", "2026-12-18"),
+                ("jim", "Jim and Alex", "Draft the kite plan together", None),
+                ("jim", "Jim and Alex", "Pick a venue", None),
+                ("external", "Pat Sample", "Pat Sample: Share the minutes", None),
+            ],
+        )
+
+    def test_a_bracket_or_a_label_that_is_no_person_names_no_owner(self):
+        self.assertEqual(ms.steps(NO_OWNER, DAY), [])
+
+
+GRANOLA = """### Next Steps
+
+- **Send the sample report to Pat** (Jim)
+
+  Pat asked for the numbers on Dec 18, before the review
+
+- **Build the example sheet by Friday** (Alex)
+- **Draft the kite plan together** (Jim, Alex)
+- Pick a venue (Jim and Alex)
+- **Share the minutes** (Pat Sample)
+- **Next call: Wednesday 23rd December**
+"""
+
+NO_OWNER = """### Next Steps
+
+- **Next call: Wednesday 23rd December**
+
+  Bring the sample deck on Monday 4th
+
+- **Fix the sample form** (ABC-150)
+- Read the kite notes (optional)
+- **Plan the sample budget** (Q1)
+- **Book the sample room** (TBD)
+- Feedback turnaround: 1 to 2 weeks
+- Feedback: 1 to 2 weeks
+"""
+
 
 def meeting(ident="abcdef123456", title="Weekly sync", attendees=("Pat Sample", "Lee Sample")):
     out = {"id": ident, "start": "2026-12-14T15:00:00+00:00", "title": title}
@@ -141,6 +185,9 @@ class Reader(unittest.TestCase):
         self.assertEqual(len(self.run_reader()), 3)
         self.assertEqual(self.read, ["plain0000001"])
 
+        with mock.patch("builtins.print") as said:
+            self.run_reader()
+        said.assert_called_once_with("followup: meeting steps listed 5, left out 4, read 1, steps 3")
         for case, reason in (({"path": None}, "not_configured"), ({"fail": True}, "source_unavailable")):
             with mock.patch("builtins.print") as said:
                 self.assertEqual(self.run_reader(**case), [])
