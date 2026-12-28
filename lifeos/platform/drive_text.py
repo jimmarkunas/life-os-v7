@@ -192,6 +192,69 @@ def without_private(text, limit=None):
     return "\n".join(out), count
 
 
+_LABEL_NAME = re.compile(
+    rf"^\W*(?:[\w&/'-]+ ){{0,3}}(?:{_NAMES}|{_IDS}|tokens?|cards?)(?: {_NUMBER})?\W*(?:\([^)]*\))?$", re.I
+)  # a line that is only the name of a secret, with up to three words before it
+_FENCE = re.compile(r"^\s*(?:```|~~~)")
+_CELLS = re.compile(r"(?<!\\)\|")
+
+
+def _label(line):
+    bare = re.sub(r"[#>*`|]", " ", line).replace("_", " ").strip()
+    return bool(bare) and len(bare) <= 60 and not line.lstrip().startswith("|") and bool(_LABEL_NAME.match(bare))
+
+
+def _table(rows):
+    """One table of '|' rows: a column whose title names a secret is left out under that title, whatever the other columns say."""
+    cells = [[c.strip() for c in _CELLS.split(r.strip())[1:-1]] or [r] for r in rows]
+    secret = {n for n, c in enumerate(cells[0]) if _LABEL_NAME.match(re.sub(r"[*_`]", " ", c).strip())}
+    out = [rows[0]]
+    for row, parts in zip(rows[1:], cells[1:]):
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in parts if c):
+            out.append(row)
+            continue
+        out.append("| " + " | ".join("[left out]" if n in secret else c for n, c in enumerate(parts)) + " |")
+    return out
+
+
+def labelled(text):
+    """The text with every value that stands under its label left out with it: a table column under a title that names a
+    secret (password, PIN, API key, token, card, account number...), the lines below a heading or a line that is only such a
+    name, and a code block below it. A sentence that only uses the word (credential, secret) is no label and stays."""
+    lines, out, i = text.split("\n"), [], 0
+    while i < len(lines):
+        line = lines[i]
+        if line.lstrip().startswith("|"):
+            j = i
+            while j < len(lines) and lines[j].lstrip().startswith("|"):
+                j += 1
+            out += _table(lines[i:j])
+            i = j
+            continue
+        out.append(line)
+        i += 1
+        if _label(line):
+            j = i
+            while j < len(lines) and not lines[j].strip() and j - i < 2:
+                j += 1
+            if j < len(lines) and _FENCE.match(lines[j]):  # a code block: all of it
+                end = j + 1
+                while end < len(lines) and not _FENCE.match(lines[end]):
+                    end += 1
+                out += lines[i:j] + [LEFT_OUT] * (min(end + 1, len(lines)) - j)
+                i = end + 1
+                continue
+            hidden = 0
+            while j < len(lines) and lines[j].strip() and not re.match(r"\s*#", lines[j]) and hidden < 20:
+                if lines[j].strip().endswith(".") and lines[j].count(" ") > 3:  # a sentence ends it
+                    break
+                hidden, j = hidden + 1, j + 1
+            if hidden:
+                out += lines[i : j - hidden] + [LEFT_OUT] * hidden
+                i = j
+    return "\n".join(out)
+
+
 def safe(value):
     """Any answer with the private lines of every text in it left out."""
     if isinstance(value, str):

@@ -126,6 +126,20 @@ class AskJiraAndDrive(unittest.TestCase):
         ):
             self.assertFalse(self.shown({"text": line}), line)
 
+    def test_a_value_goes_out_with_its_label_in_a_table_column_on_the_next_line_and_in_a_code_block(self):
+        answer = "The staging window is Tuesday."
+        for text in (
+            f"| API key | Value |\n| --- | --- |\n| sample123 | {answer} |",  # the column under the heading
+            f"| Note | Password |\n| --- | --- |\n| {answer} | sample123 |\n| other | abc9 |",
+            f"API key:\nsample123\n{answer}",  # the label on one line, the value on the next
+            f"## Passwords\n\n- sample123\n\n{answer}",  # a heading over a list
+            f"The API key\n```\nsample123\n```\n{answer}",  # a label over a code block
+            f"### Token\n\n    sample123\n\n{answer}",
+        ):
+            got = self.shown({"text": text})
+            self.assertTrue(got and "Tuesday" in got[0]["value"], text)
+            self.assertNotIn("sample123", got[0]["value"], text)
+
     def test_two_shared_words_do_not_make_an_answer_to_a_longer_question(self):
         out = self.ask(
             "Which vendor signed the staging window contract for the pilot region?", jira_text=lambda w, n: [ROWS[0]]

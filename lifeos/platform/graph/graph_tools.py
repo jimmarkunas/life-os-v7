@@ -714,7 +714,7 @@ def _jira_text(args, state, now):
     rare = rare or set(asked)
     need = jira_ticket.needed(len(asked))
     for row in rows:
-        text = drive_text.safe(f"{row['summary']}\n{row['text']}")
+        text = drive_text.safe(drive_text.labelled(f"{row['summary']}\n{row['text']}"))
         # a line that may not be shown (TGP, email text, a secret value) is never the answer: the next best line is
         text = "\n".join(x for x in text.split("\n") if not graph_workspace_exclude.shown_left_out("", x))
         part = drive_text.passage(text, question, None, FACT_MAX)
