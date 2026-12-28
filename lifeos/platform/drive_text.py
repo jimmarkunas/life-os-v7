@@ -695,7 +695,8 @@ _STAMP = re.compile(r"\[(?:comment [\d-]+|[^\]\n]*, (?:header|row \d+))\]")  # o
 
 def _tokens(text):
     text = re.sub(r"(\d) ?([ap])(?:m\b|\.m\.)", r"\1\2m", text, flags=re.I)  # "3 a.m." and "3AM" are "3am"
-    return re.findall(r"\d{1,2}:\d{2}(?:[ap]m)?|[A-Za-z0-9]+", text, flags=re.I)
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)  # "1,200" is the number 1200
+    return re.findall(r"\d{1,2}:\d{2}(?:[ap]m)?|\d+(?:[.,]\d+)+|[A-Za-z0-9]+", text, flags=re.I)
 
 
 def cased(question):
@@ -717,13 +718,16 @@ def fit_words(question, asked):
 
 
 def holds_named(text, question):
-    """True when a text holds, as whole words, every name, month, weekday, number, time and id the question has."""
+    """True when a text holds, as whole words, every name, month, weekday, number, time and id the question has, and its
+    "not" or "no": what is found by fewer words may be a neighbour that says the opposite, or speaks of someone else."""
     need = set()
     for n, token in enumerate(_tokens(question)):
         low = token.casefold()
-        if any(c.isdigit() for c in token) or low in _CALENDAR:
+        if any(c.isdigit() for c in token) or low in _CALENDAR or low in ("not", "no"):
             need.add(low)
-        elif token[0].isupper() and len(token) > 1 and low not in ("jira", "drive", "google", "jim"):
+        elif len(token) == 1 and token.isupper() and token not in "IA":  # "crate B" is not crate C
+            need.add(token)
+        elif token[0].isupper() and len(token) > 1 and low not in ("jira", "drive", "google"):
             if n:  # "May" or "Will" as a name must be capitalised in the text too
                 need.add(token if low in FILLER or low == "may" else low)
             elif low not in FILLER and asked_words(low):  # the first word, unless it only asks

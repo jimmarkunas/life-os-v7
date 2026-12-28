@@ -240,6 +240,11 @@ class AskJiraAndDrive(unittest.TestCase):
             ("Is the zorblat crate due in May by boat?", "The zorblat crate may be due by boat in June."),
             ("What is the new zorblat crate price?", "The old zorblat crate price is low."),
             ("Who opens the zorblat crate at 3am in Oslo?", "Priya opens the zorblat crate."),
+            ("Which zorblat crates should not get a label?", "Zorblat crates that get a label: red."),
+            ("Who packed the zorblat crate of 1,200 bolts?", "Priya packed the zorblat crate of 1,300 and 200 bolts."),
+            ("What is in the zorblat crate version 2.1?", "The zorblat crate version 1.2 holds bolts."),
+            ("What is in zorblat crate B?", "The zorblat crate C holds bolts."),
+            ("How many zorblat crates did Jim order?", "Priya made the order of four zorblat crates."),
             ("does the zorblat crate go to lima on the next boat?", "The zorblat crate goes on the next boat to oslo."),
             (
                 "is the zorblat crate on the staging boat for Quill?",
