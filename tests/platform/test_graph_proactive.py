@@ -109,13 +109,13 @@ def world():
     co1 = add(node("Company", "co1", source="notion:target-companies", name="Examplecorp"))
     co2 = add(node("Company", "co2", source="notion:target-companies", name="Samplecorp"))
     co3 = add(node("Company", "co3", source="contacts:people2", name="Plaincorp"))
-    meet = add(node("Meeting", "meet", source="calendar:people2", version=-20, name="Made-up meeting"))
+    meet = add(node("Meeting", "meet", source="calendar:people2", version=-1, name="Made-up meeting"))
     bob, cat, dan = (
         add(node("Person", w, source="contacts:people2", name=f"{w.title()} Example")) for w in ("bob", "cat", "dan")
     )
     for person, company in ((bob, co1), (cat, co2), (dan, co3)):
         k.append(link("WORKS_AT", person, company, source="contacts:people2"))
-        k.append(link("ATTENDED", person, meet, source="calendar:people2"))
+        k.append(link("ATTENDED", person, meet, source="calendar:people2", seen=-20))  # the day of the meeting
     add(node("Task", "write", source="todoist:personal-tasks", name="Write to Samplecorp", status="open"))
     # outside: TGP, hidden
     add(node("Commitment", "tgp", ws="TGP", source=fu, status="open", due=d(-3), owed="by_jim", due_basis="source"))
@@ -158,6 +158,11 @@ class Proactive(unittest.TestCase):
         self.assertIn("to you is due " + d(5), text)
         self.assertIn("Ana Example", text)  # the person comes from an inferred link and says so
         self.assertIn("inferred", text)
+        inferred = [s for s in got.values() if "Ana Example" in s["title"]]
+        self.assertEqual([s["confirmed"] for s in inferred], [False])  # a person added from its words: inferred
+        self.assertEqual(
+            sum(e["source"] == "followup:personal" for e in inferred[0]["evidence"]), 2
+        )  # and its link is cited
         guess = [s for s in got.values() if s["kind"] == "promise" and not s["confirmed"] and "guess" in s["why_now"]]
         self.assertEqual(len(guess), 1)  # a date nobody wrote down is not stated as fact
         self.assertNotIn(d(40), text)  # too far; and closed, direction unknown, TGP and hidden ones are out
@@ -190,6 +195,15 @@ class Proactive(unittest.TestCase):
             {e["source"] for e in got[0]["evidence"]},
             {"calendar:people2", "contacts:people2", "notion:target-companies"},
         )
+        self.assertIn(
+            d(-20), got[0]["title"]
+        )  # the day the attendance link was seen, not the meeting record's version (d(-1))
+        facts = got[0]["facts"]
+        self.assertTrue(any(key("bob") in f for f in facts))  # the person, and the attendance evidence, are in what a
+        self.assertIn("calendar:people2", facts)  # dismissal is tied to
+        for left_out in (lambda f: key("bob") in f, lambda f: f == "calendar:people2"):
+            fewer = {**got[0], "facts": [f for f in facts if not left_out(f)]}
+            self.assertNotEqual(gp._print(fewer), gp._print(got[0]))
         text = " ".join(titles())
         self.assertNotIn("Samplecorp", text)  # an open task names it
         self.assertNotIn("Plaincorp", text)  # not a target company
@@ -208,7 +222,7 @@ class Proactive(unittest.TestCase):
         n, k = world()
         for row in (*n, *k):
             row["source_version"] = d(0)  # every load writes today
-            if "seen_on" in row:
+            if "seen_on" in row and row["type"] != "ATTENDED":  # the day of a meeting does not move with a load
                 row["seen_on"] = d(0)
         again, _, _ = gp.brief(gp.detect(n, k, ("Personal", "Bytalos"), TODAY), memory, TODAY)
         self.assertFalse({s["key"] for s in again} & {s["key"] for s in shown})
@@ -252,10 +266,22 @@ class Proactive(unittest.TestCase):
             "key": "x",
             "kind": "risk",
             "score": 5,
+            "title": "A pattern",
+            "why_now": "it repeats",
+            "next": "Look at it",
+            "effort": "low",
+            "confirmed": False,
+            "due": None,
+            "facts": ["a"],
             "evidence": [{"source": "s", "seen": "2026-12-01"}],
             "workspaces": ["Personal"],
         }
         bad = [
+            {k: v for k, v in good.items() if k != "title"},
+            {**good, "confirmed": "no"},
+            {**good, "effort": "huge"},
+            {**good, "facts": "a"},
+            {**good, "evidence": [{"source": "s", "seen": "yesterday"}]},
             {**good, "evidence": []},
             {**good, "evidence": [{"source": "", "seen": "2026-12-01"}]},
             {**good, "workspaces": ["TGP"]},
@@ -263,8 +289,12 @@ class Proactive(unittest.TestCase):
             {**good, "workspaces": []},
             {**good, "workspaces": ["Bytalos"]},
         ]
-        kept = gp.hints(lambda *a: [good, *bad], n, k, ("Personal",), TODAY)
+        seen = []
+        kept = gp.hints(lambda *a: seen.append(a) or [good, *bad], n, k, ("Personal",), TODAY)
         self.assertEqual(kept, [good])
+        self.assertEqual(seen, [(n, k, ("Personal",), TODAY)])  # the one call
+        shown, _, text = gp.brief(kept, {}, TODAY)  # and it can be briefed as it is
+        self.assertIn("A pattern (inferred)", text)
 
     def test_off_by_default(self):
         self.assertFalse(gp.enabled(None))

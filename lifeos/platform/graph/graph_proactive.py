@@ -163,9 +163,9 @@ def detect(nodes, links, allowed, today):
         if (d - today).days > SOON:
             continue
         guess = c.get("due_basis") == "guess"  # nobody wrote the date down: it is said so
-        who = [by_id[k["dst" if k["src"] == rid else "src"]] for k in owes.get(rid, ()) if k["basis"] == "inferred"]
-        who = [w for w in who if w["kind"] == "Person"]
-        named = f" (the person is inferred from its words: {_name(who[0])})" if len(who) == 1 else ""
+        ties = [(k, k["dst" if k["src"] == rid else "src"]) for k in owes.get(rid, ()) if k["basis"] == "inferred"]
+        ties = [(k, w) for k, w in ties if by_id[w]["kind"] == "Person"]
+        named = f" (the person is inferred from its words: {_name(by_id[ties[0][1]])})" if len(ties) == 1 else ""
         way = "by you" if c["owed"] == "by_jim" else "to you"
         late = f"overdue since {d.isoformat()}" if d < today else f"due {d.isoformat()}"
         out.append(
@@ -174,14 +174,14 @@ def detect(nodes, links, allowed, today):
                 [rid],
                 f"A commitment {way} is {late}{named}",
                 "the date is a guess, not written in the source" if guess else "its date is written in the source",
-                [c],
+                [c, *(k for k, _ in ties[:1] if named)],  # the inferred link is evidence too
                 "medium",
                 {c["ws"]},
                 today,
                 due=d,
-                confirmed=not guess,
+                confirmed=not guess and not named,  # a person added from its words makes the signal inferred
                 next_step="Do it, move its date or close it",
-                facts=[f"due {d.isoformat()}", c["source"], c["owed"]],
+                facts=[f"due {d.isoformat()}", c["source"], c["owed"], *([ties[0][1]] if named else [])],
             )
         )
     # 2. an open task late or due soon that holds up a project or a goal
@@ -249,11 +249,10 @@ def detect(nodes, links, allowed, today):
                 ended = _day(w.get("true_until"))
                 if w["dst"] != cid or (ended and ended < today):
                     continue
+                met = [(_day(m.get("seen_on")), m) for m in attended.get(pid, ()) if _day(m.get("seen_on"))]
                 met = [
-                    (_day(by_id[m["dst"]].get("source_version")), m)
-                    for m in attended.get(pid, ())
-                    if _day(by_id[m["dst"]].get("source_version")) and _day(by_id[m["dst"]]["source_version"]) <= today
-                ]
+                    (d, m) for d, m in met if d <= today
+                ]  # the day the attendance link was seen, not the meeting's record
                 if met:
                     people.append((max(met, key=lambda x: x[0]), by_id[pid], pid, w))
         if not people:
@@ -273,7 +272,7 @@ def detect(nodes, links, allowed, today):
         )
         if about:
             continue
-        (day, m), person, _, w = max(people, key=lambda x: x[0][0])
+        (day, m), person, pid, w = max(people, key=lambda x: x[0][0])
         out.append(
             _signal(
                 "connection",
@@ -286,31 +285,46 @@ def detect(nodes, links, allowed, today):
                 today,
                 confirmed=m.get("basis") == "confirmed" and w.get("basis") == "confirmed",
                 next_step=f"Think about writing to {_name(person)}",
-                facts=[f"met {day.isoformat()}", co["source"], w["source"]],
+                facts=[f"met {day.isoformat()}", co["source"], w["source"], pid, m["source"], m["dst"]],
             )
         )
     return [s for s in out if s["evidence"]]  # nothing without a source
 
 
 def hints(fn, nodes, links, allowed, today):
-    """Candidates from analytics (step 57), kept only if they look like signals. None, nothing or a failure gives nothing."""
+    """Candidates from analytics (step 57). One call, `fn(nodes, links, allowed, today)`, and one result: a list of signals in
+    the shape `_fit` checks, the shape of what `detect` gives. A signal that does not fit is dropped; None, nothing or a failure
+    gives nothing."""
     try:
         found = fn(nodes, links, allowed, today) if fn else None
     except Exception:  # analytics must never stop the briefing
         return []
     scope = _scope(allowed)
-    return [s for s in (found or []) if _fit(s, scope)]
+    return [s for s in (found if isinstance(found, list) else []) if _fit(s, scope)]
 
 
 def _fit(s, scope):
-    """A hint is kept only if it has the shape of a signal, a source on every evidence item, and only allowed workspaces."""
-    if not (isinstance(s, dict) and s.get("key") and s.get("kind") in WEIGHT and type(s.get("score")) in (int, float)):
+    """A hint is kept only if every field is there with its type, a source stands on every evidence item, and only allowed
+    workspaces are named."""
+    if not isinstance(s, dict):
         return False
-    proof, spaces = s.get("evidence"), s.get("workspaces")
+    words = ("key", "title", "why_now", "next")
+    if not all(isinstance(s.get(w), str) and s[w].strip() for w in words):
+        return False
+    if s.get("kind") not in WEIGHT or type(s.get("score")) not in (int, float) or s.get("effort") not in EFFORT:
+        return False
+    if not isinstance(s.get("confirmed"), bool) or not (s.get("due") is None or _day(s["due"])):
+        return False
+    facts, proof, spaces = s.get("facts"), s.get("evidence"), s.get("workspaces")
     return (
-        isinstance(proof, list)
+        isinstance(facts, list)
+        and all(isinstance(f, str) for f in facts)
+        and isinstance(proof, list)
         and bool(proof)
-        and all(isinstance(e, dict) and e.get("source") for e in proof)
+        and all(
+            isinstance(e, dict) and isinstance(e.get("source"), str) and e["source"] and _day(e.get("seen"))
+            for e in proof
+        )
         and isinstance(spaces, list)
         and bool(spaces)
         and set(spaces) <= scope
