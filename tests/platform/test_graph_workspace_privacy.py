@@ -107,6 +107,14 @@ class FreeText(unittest.TestCase):
         self.assertEqual([r["name"] for r in out], ["Jo Example"])
         self.assertEqual([r["reason"] for r in rejected], ["NAME_IS_CONTACT_DATA"] * 5)
 
+    def test_a_phone_number_inside_a_name_is_refused_and_an_ordinary_number_stays(self):
+        held = ("Omar Example +1 312 " + "555 0148", "call 312-" + "555-0147", "Jo 312." + "555.0146 Example")
+        kept = ("Studio 54", "3M", "Area 51 Labs", "Example 2019-2024")
+        rows = [{"kind": "Company", "co": f"{i:016d}", "name": n} for i, n in enumerate(held + kept)]
+        out, _, rejected = self.made(rows, "contacts:people2")
+        self.assertEqual(sorted(r["name"] for r in out), sorted(kept))
+        self.assertEqual([r["reason"] for r in rejected], ["NAME_IS_CONTACT_DATA"] * len(held))
+
     def test_a_support_group_is_not_a_company(self):
         names = (
             "Xx-Anon",

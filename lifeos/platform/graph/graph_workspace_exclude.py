@@ -230,7 +230,8 @@ _STREET = re.compile(
     r"way|place|pl|circle|cir|terrace|ter|highway|hwy|parkway|pkwy|square|sq)\b|\bp\.?\s?o\.?\s?box\b",
     re.IGNORECASE,
 )
-_PHONE = re.compile(r"^\s*\+?[\d\s().\-/]{7,}\s*$")
+_PHONE = re.compile(r"\+?\(?\d[\d\s().\-/\u2010-\u2015]{5,}\d")  # anywhere in a name, not only the whole of it
+_YEARS = re.compile(r"\b(?:19|20)\d\d\s*[-/\u2010-\u2015]\s*(?:19|20)\d\d\b")  # a span of years is not a number to call
 
 
 # A support group kept as a company (a contact's "works at"): the membership is health, so the name makes no record. Only a
@@ -249,12 +250,12 @@ def support_group(text):
 
 
 def contact_data(text):
-    """True when a name is an email address, a phone number or a street address."""
+    """True when a name is an email address or a street address, or holds a phone number."""
     if not isinstance(text, str):
         return False
     return bool(
         re.search(r"[^\s@]+@[^\s@]+\.[^\s@]+", text)
-        or (_PHONE.match(text) and sum(c.isdigit() for c in text) >= 7)
+        or any(sum(c.isdigit() for c in found) >= 7 for found in _PHONE.findall(_YEARS.sub(" ", text)))
         or _STREET.search(text)
     )
 

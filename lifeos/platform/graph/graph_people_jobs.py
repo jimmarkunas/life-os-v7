@@ -90,6 +90,11 @@ def contacts_from_lines(lines):
     return rows
 
 
+def _only_old(found):
+    """True when the stored run was whole: ok, or marked down for nothing but the import's age."""
+    return found["state"] == "ok" or (found["state"] in ("partial", "stale") and found["reason"] == "stale")
+
+
 def source_report(table, now=None):
     """-> [{"source", "state", "reason", "rows", "fresh_ct", "detail"}] and the rows of all six sources, from the table only."""
     now = now or people_table.now_ct()
@@ -130,15 +135,24 @@ def source_report(table, now=None):
     return report, rows
 
 
-def table_people_records(run_day, excluded, table=None, now=None, only=None):
+def table_people_records(run_day, excluded, table=None, now=None, only=None, old_ok=()):
     """-> (nodes, edges, per-source report) for the personal graph, from the people table only. With `only`, no row of
-    another source, nor of one that is stale, partial or failed, takes part in any record."""
-    report, rows = source_report(table or people_table.Table(), now)
+    another source, nor of one that is stale, partial or failed, takes part in any record.
+
+    A source in `old_ok` counts as read when its age is its only fault, and its links carry the date of its own rows,
+    not the run day. The workspace loader alone passes it, for the LinkedIn export."""
+    table = table or people_table.Table()
+    report, rows = source_report(table, now)
+    held = table.statuses() if old_ok else {}
+    for row in report:
+        found = held.get(row["source"]) if row["source"] in old_ok else None
+        if found and found["last_success_ct"] and row["rows"] and _only_old(found):
+            row.update(state="ok", reason="old_import")
     if only is not None:
         good = {r["source"] for r in report if r["state"] == "ok" and r["source"] in only}
         rows = [r for r in rows if (r.get("src", "contacts") if r.get("s") == "fact" else r.get("s")) in good]
     counts, proposals, info = {}, [], {}
-    nodes, edges, people = P.people_records(rows, run_day, counts, proposals, info)
+    nodes, edges, people = P.people_records(rows, run_day, counts, proposals, info, dated=old_ok)
     excluded.update(counts)
     excluded["people_live_records"] = len(people)
     return nodes, edges, report
