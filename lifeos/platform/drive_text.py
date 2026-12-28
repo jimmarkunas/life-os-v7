@@ -187,7 +187,7 @@ def without_private(text, limit=None, wanted=None, under_headings=False):
     empty, so it can never be shown. Without `wanted` every line is checked."""
     out, count, below, block, seen = [], 0, False, False, 0
     if (
-        labels
+        under_headings
     ):  # the blunt rule for headings and labels (`labelled`): whatever stands under one goes, before any line is judged
         marked = labelled(text)
         count, text = marked.count(LEFT_OUT) - text.count(LEFT_OUT), marked
