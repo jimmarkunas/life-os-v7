@@ -4,7 +4,12 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 from lifeos.platform import jim_context, memory_honcho
-from lifeos.platform.graph import graph_proactive as gp, graph_workspace as gw, graph_workspace_read as gwr
+from lifeos.platform.graph import (
+    graph_life_key,
+    graph_proactive as gp,
+    graph_workspace as gw,
+    graph_workspace_read as gwr,
+)
 from tests.platform import test_memory_honcho as memory
 from tools.graph_workspace import made_up_access
 
@@ -400,11 +405,30 @@ class DailyPicture(unittest.TestCase):
         state = {"people_table": lambda since: [], "signals": signals, "now": lambda: now}
         return jim_context.run("jim_context", {"_client": client} if client else {}, state)
 
-    def test_at_most_three_nearest_due_date_first_each_with_evidence_timing_and_effort(self):
+    def test_new_signals_come_first_and_one_repeated_date_fills_a_place_that_is_left(self):
         got = self.pack()["signals"]
-        self.assertEqual((got["status"], len(got["items"])), ("ok", 3))
-        self.assertEqual(got["items"], sorted(got["items"], key=lambda s: gp._due_rank(s, TODAY)))
-        self.assertTrue(all(s["evidence"] and s["due"] and s["effort"] for s in got["items"]))
+        said = [s["title"] for s in got["items"]]
+        self.assertEqual((got["status"], len(said)), ("ok", 3))
+        self.assertIn("No open task moves", said[0])
+        self.assertIn("You met Bob Example", said[1])
+        self.assertTrue(all(s["evidence"] and s["effort"] == "unknown" for s in got["items"]))
+
+    def test_three_new_ones_leave_no_place_and_nothing_at_all_is_an_answer(self):
+        new = [{**s, "key": f"n{i}"} for i in range(3) for s in found().values() if s["kind"] == "connection"]
+        dated = [s for s in found().values() if s["repeats"]]
+        self.assertGreater(len(dated), 1)
+        self.assertEqual([s["key"] for s in gp.pick([*dated, *new], TODAY)], ["n0", "n1", "n2"])
+        self.assertEqual((len(gp.pick(dated, TODAY)), gp.pick([], TODAY)), (1, []))
+
+    def test_evidence_names_the_ticket_or_what_the_record_is_and_never_its_own_key(self):
+        ticket = {**node("Goal", "x", source="jira:jfm"), "key": graph_life_key.id_key("goal", "JFM-12")}
+        for record, said in (
+            (ticket, "JFM-12"),
+            ({**ticket, "key": key("not a ticket")}, "goal"),
+            ({**ticket, "source": "notion:vision-master"}, "goal"),
+            (link("WORKS_AT", ticket, ticket), "works at link"),
+        ):
+            self.assertEqual(gp._evidence(record)[0]["ref"], said)
 
     def test_a_dismissed_one_stays_away_until_that_is_taken_back(self):
         first = self.pack()["signals"]["items"][0]["code"]
