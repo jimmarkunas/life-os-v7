@@ -10,6 +10,7 @@ from lifeos.platform.graph import (
     graph_life_key,
     graph_proactive as gp,
     graph_workspace as gw,
+    graph_workspace_sources as gws,
 )
 
 
@@ -111,6 +112,53 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.assertIn("Sample company", item["sentence"])
         self.assertIn("review whether to reconnect", item["sentence"])
         self.assertIn("LinkedIn employment fact is 118 days old", item["sentence"])
+
+    def test_target_company_source_wins_in_both_orders_and_keeps_linkedin_evidence(self):
+        person = self.node("Person", "target-contact", source="contacts:linkedin-2026-09")
+        company = self.node("Company", "target-company", source="contacts:linkedin-2026-09")
+        linkedin_company = self.nodes[-1]
+        target_company = {**linkedin_company, "source": "notion:target-companies", "source_version": "2026-12-20"}
+        self.edge("WORKS_AT", person, company, "contacts:linkedin-2026-09", "2026-12-22")
+        person_row = self.nodes[-2]
+        link_rows = list(self.links)
+
+        for batches in (
+            [([target_company], [], []), ([person_row, linkedin_company], link_rows, [])],
+            [([person_row, linkedin_company], link_rows, []), ([target_company], [], [])],
+        ):
+            records, links, rejected, _ = gws.combine(batches)
+            self.assertEqual(rejected, [])
+            [merged_company] = [row for row in records if row["kind"] == "Company"]
+            self.assertEqual(merged_company["source"], "notion:target-companies")
+            self.assertEqual(merged_company["source_version"], "2026-12-20")
+            findings = ga.analyze(records, links, ["Personal"], date(2026, 12, 28), enabled=True)
+            [finding] = [row for row in findings if row["finding_kind"] == "person_at_target"]
+            self.assertEqual(finding["sources"], ["contacts", "target-companies"])
+            self.assertIn(
+                {
+                    "source": "contacts:linkedin-2026-09",
+                    "source_version": "fixture-v1",
+                    "date": "2026-12-22",
+                    "seen": "2026-12-22",
+                },
+                finding["evidence"],
+            )
+
+        ordinary_person = {**person_row, "key": graph_life_key.key("person", "ordinary-contact")}
+        ordinary_company = {**linkedin_company, "key": graph_life_key.key("company", "ordinary-company")}
+        ordinary_link = {
+            **link_rows[0],
+            "src": gw.record_id(ordinary_person),
+            "dst": gw.record_id(ordinary_company),
+        }
+        records, links, rejected, _ = gws.combine([([ordinary_person, ordinary_company], [ordinary_link], [])])
+        self.assertEqual(rejected, [])
+        self.assertFalse(
+            any(
+                row["finding_kind"] == "person_at_target"
+                for row in ga.analyze(records, links, ["Personal"], date(2026, 12, 28), enabled=True)
+            )
+        )
 
     def test_career_employer_link_does_not_make_a_company_a_target(self):
         person = self.node("Person", "ordinary-person")
