@@ -306,6 +306,10 @@ class Pages(unittest.TestCase):
             search = self.search()
         self.notion.read.clear()
         self.notion.blocks[RULES] = [block("paragraph", "A kite needs three people.")]  # the same minute
+        with mock.patch.object(canon.time, "time", lambda: edited + 20):
+            search.refresh()
+            self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
+        self.notion.read.clear()
         search.refresh()
         self.assertIn("A kite needs three people.", self.said(search, "how many people for a kite")[0])
         self.notion.read.clear()
@@ -361,19 +365,55 @@ class Pages(unittest.TestCase):
         search = self.search()
         read = search._rows
         changed = [False]
+        snapshot = {}
+        question = "kite launch people"
+        asked = canon._known(canon.small(self.embed(question, True)))
 
         def during_question(db, where, values):
             rows = read(db, where, values)
             if where == "id" and not changed[0]:
                 changed[0] = True
-                self.notion.edit(RULES, block("table", "Kite launch 99 | new version"))
+                snapshot.update(
+                    db.execute("SELECT p.id, p.vector FROM passage p WHERE p.page = ?", (RULES,)).fetchall()
+                )
+                self.notion.edit(RULES, block("table", "Frame green | new version"))
                 search._read(RULES)
             return rows
 
+        complete = search._complete
+
+        def same_snapshot(db, text, shown, rows, near, measure):
+            for ident, row in rows.items():
+                if row[0] == RULES and ident in snapshot:
+                    expected = canon._close(asked, canon._known(snapshot[ident]))
+                    self.assertAlmostEqual(measure(ident), expected)
+            return complete(db, text, shown, rows, near, measure)
+
         search._rows = during_question
-        facts = search.ask("kite launch people", {})["facts"]
-        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 3))
+        search._complete = same_snapshot
+        facts = search.ask(question, {})["facts"]
+        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 5))
+        self.assertTrue(
+            all("Kite launch " in f["value"] for f in facts if f["title"] == "Launching")
+        )  # one SQLite snapshot pairs old text with old vectors
         self.assertTrue(any("Kite launch 0 | people" in fact["value"] for fact in facts))
+        self.assertFalse(any("Frame green | new version" in fact["value"] for fact in facts))
+
+        excluded = self.search()
+        old_rows = excluded._rows
+        removed = [False]
+
+        def remove_page_during_question(db, where, values):
+            rows = old_rows(db, where, values)
+            if where == "id" and not removed[0]:
+                removed[0] = True
+                self.notion.edit(RULES, block("table", "Questions | Right answers"))
+                excluded._read(RULES)
+            return rows
+
+        excluded._rows = remove_page_during_question
+        facts = excluded.ask(question, {})["facts"]
+        self.assertFalse(any(f["title"] == "Launching" for f in facts))
 
         other = "9" * 32
         self.notion.nodes[OUTSIDE] = ["Other root", None]
@@ -442,6 +482,47 @@ class Pages(unittest.TestCase):
             held = db.execute("SELECT id, vector FROM passage WHERE page = ?", (page,)).fetchall()
         self.assertIn((last, None), held)
         self.assertNotIn(last, search._vectors)
+
+    def test_lazy_vector_reads_keep_made_up_answers_and_order(self):
+        search = self.search()
+
+        class Reference(canon.CanonSearch):
+            def _by_meaning(self, db, question):
+                asked = canon._known(canon.small(self._embed(question, True)))
+                held = {
+                    ident: (page, canon._known(vector), canon._known(vector[: canon.SHORT]))
+                    for ident, page, vector in db.execute(
+                        "SELECT id, page, vector FROM passage WHERE vector IS NOT NULL ORDER BY id"
+                    )
+                }
+                quick = canon._known(asked[0][: canon.SHORT])
+                first = canon.heapq.nlargest(
+                    2 * canon.CANDIDATES,
+                    ((canon._close(quick, vector[2]), ident) for ident, vector in held.items()),
+                )
+                near = sorted(
+                    ((canon._close(asked, held[ident][1]), ident) for _, ident in first if ident in held),
+                    reverse=True,
+                )
+                return (
+                    [ident for _, ident in near[: canon.CANDIDATES]],
+                    near[0][0] if near else 0.0,
+                    asked,
+                    {ident: vector[1] for ident, vector in held.items()},
+                )
+
+        reference = Reference(self.notion, self.path, self.embed)
+        questions = (
+            "how many people fly a kite",
+            "what color is the tail",
+            "what color is the frame",
+        )
+        for question in questions:
+            expected_note, actual_note = {}, {}
+            expected = reference.ask(question, expected_note)
+            actual = search.ask(question, actual_note)
+            self.assertEqual(actual, expected)
+            self.assertEqual(actual_note, expected_note)
 
     def test_the_file_is_free_while_notion_is_asked_where_a_page_hangs(self):
         call, asked = self.notion.call, []
