@@ -108,11 +108,20 @@ class FreeText(unittest.TestCase):
         self.assertEqual([r["reason"] for r in rejected], ["NAME_IS_CONTACT_DATA"] * 5)
 
     def test_a_support_group_is_not_a_company(self):
-        names = ("Xx-Anon", "Widgets Anonymous", "Example Support Group", "Canon Example", "Anona Example")
+        names = (
+            "Xx-Anon",
+            "Widgets Anonymous",
+            "Example Support Group",
+            "Canon Example",
+            "Anona Example",
+            "Example Software Support Group",
+        )
         rows = [{"kind": "Company", "co": f"{i}" * 16, "name": n} for i, n in enumerate(names)]
         rows.append({"kind": "Person", "person": "a" * 16, "name": "Jo Anon"})
         out, _, rejected = self.made(rows, "contacts:people2")
-        self.assertEqual([r["name"] for r in out], ["Canon Example", "Anona Example", "Jo Anon"])
+        self.assertEqual(
+            [r["name"] for r in out], ["Canon Example", "Anona Example", "Example Software Support Group", "Jo Anon"]
+        )
         self.assertEqual([r["reason"] for r in rejected], ["SUPPORT_GROUP_LEFT_OUT"] * 3)
 
     def test_no_jira_issue_or_no_quarter_page_is_unavailable_not_empty(self):

@@ -235,12 +235,17 @@ _PHONE = re.compile(r"^\s*\+?[\d\s().\-/]{7,}\s*$")
 
 # A support group kept as a company (a contact's "works at"): the membership is health, so the name makes no record. Only a
 # company's name is screened, so a title that speaks of health is still kept (Jim, Dec 26 2026).
+# A vendor's support desk ("Software Support Group") is an ordinary company.
 _SUPPORT_GROUP = re.compile(_WORD.format(r"anon|anonymous|support group|(?:12|twelve)[ -]step"), re.IGNORECASE)
+_VENDOR_SUPPORT = re.compile(
+    r"\b(?:software|tech|technical|technology|customer|it|product|business|sales|network|systems|data|cloud)\s+support group\b",
+    re.IGNORECASE,
+)
 
 
 def support_group(text):
     """True when a company's name is that of a support or recovery group."""
-    return isinstance(text, str) and bool(_SUPPORT_GROUP.search(text))
+    return isinstance(text, str) and bool(_SUPPORT_GROUP.search(_VENDOR_SUPPORT.sub(" ", text)))
 
 
 def contact_data(text):
