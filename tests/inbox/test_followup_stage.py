@@ -319,5 +319,15 @@ class Projection(unittest.TestCase):
         self.assertEqual(result.states, {"a": "upcoming", "b": "waiting_aging"})
 
 
+class SeenDay(unittest.TestCase):
+    def test_a_row_carries_the_earliest_day_its_evidence_was_seen(self):
+        def ev(link, observed):
+            return {"kind": "promise", "link": link, "owner": "jim", "checkpoint": None, "observed_at": observed}
+
+        group = [ev(f"{BASE}/2", "2026-11-12T09:00:00-06:00"), ev(f"{BASE}/1", "2026-11-10T19:30:00-06:00")]
+        self.assertEqual(S._row("k", group, "needs_action_today")["seen_at"], "2026-11-11T01:30:00Z")
+        self.assertNotIn("seen_at", S._row("k", [ev(f"{BASE}/1", "")], "needs_action_today"))
+
+
 if __name__ == "__main__":
     unittest.main()

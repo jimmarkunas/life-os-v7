@@ -71,6 +71,14 @@ def _utc(text):
     return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if parsed else ""
 
 
+def _seen(item):
+    """-> the UTC time an evidence item was seen, or "" when it carries none that can be read (never a failed run)."""
+    try:
+        return _utc(item.get("observed_at")) if item.get("observed_at") else ""
+    except (TypeError, ValueError):
+        return ""
+
+
 def _stored_evidence(thread):
     override = thread["checkpoint_basis_effective"] == "override"
     return {
@@ -112,6 +120,7 @@ def _row(key, group, state):
     links = sorted({i["link"] for i in group})[:5]
     owner = lead.get("owner") if lead.get("owner") in ("jim", "external", "ambiguous") else "ambiguous"
     confidence = "high" if dated else "medium" if kind != "implied_promise" else "low"
+    seen = sorted(t for t in map(_seen, group) if t)  # the meeting day, or the item's own date
     return {
         "identity_key": key,
         "outcome": key,
@@ -123,6 +132,7 @@ def _row(key, group, state):
         "confidence": confidence,
         "source_refs": links,
         "evidence_fp": digest(json.dumps([links, _utc(stamped) if stamped else "", KLASS_OF[kind]], sort_keys=True)),
+        **({"seen_at": seen[0]} if seen else {}),
     }
 
 

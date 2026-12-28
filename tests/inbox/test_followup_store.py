@@ -66,6 +66,26 @@ class Replay(unittest.TestCase):
         self.assertEqual(db.count("v7_followup_threads"), 1)
 
 
+class SeenDay(unittest.TestCase):
+    def test_first_seen_is_the_day_the_evidence_was_seen_and_a_later_one_is_moved_back(self):
+        store, _ = make()
+        accept(store, [item()])  # no seen day: this run's time, as before
+        (thread,) = store.threads("personal", ACCOUNT)
+        self.assertEqual(thread["first_seen"], "2026-11-14T20:00:00Z")
+        accept(store, [item(seen_at="2026-11-02T15:00:00Z")], now=NOW + timedelta(hours=1))
+        (thread,) = store.threads("personal", ACCOUNT)
+        self.assertEqual((thread["first_seen"], thread["version"]), ("2026-11-02T15:00:00Z", 1))
+        accept(store, [item(seen_at="2026-11-10T15:00:00Z")], now=NOW + timedelta(hours=2))
+        self.assertEqual(store.threads("personal", ACCOUNT)[0]["first_seen"], "2026-11-02T15:00:00Z")  # never later
+        accept(store, [item("loop-2", seen_at="2026-11-01T09:00:00Z")])
+        self.assertEqual(
+            sorted(t["first_seen"] for t in store.threads("personal", ACCOUNT)),
+            ["2026-11-01T09:00:00Z", "2026-11-02T15:00:00Z"],
+        )
+        with self.assertRaises(S.FollowupRejected):
+            accept(store, [item(seen_at="2026-11-01")])
+
+
 class Suppression(unittest.TestCase):
     def test_a_dismissed_thread_is_not_resurrected_by_the_same_evidence(self):
         store, _ = make()
