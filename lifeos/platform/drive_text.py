@@ -192,6 +192,126 @@ def without_private(text, limit=None):
     return "\n".join(out), count
 
 
+_LABEL_NAME = re.compile(
+    rf"^\W*(?:[\w&/'-]+ ){{0,3}}(?:{_NAMES}|{_IDS}|tokens?|cards?)(?: {_NUMBER})?\W*(?:\([^)]*\))?$", re.I
+)  # a line that is only the name of a secret, with up to three words before it
+# The blunt rule (ours to choose): a heading, a table title or a short line that is no sentence is a label when it holds one
+# of these anywhere, in any case, in the plural or with words around it. "credential", "secret", "restricted" alone are none.
+_HOLDS = re.compile(
+    r"pass(?:words?|wd|codes?|phrases?)|\bpins?\b|(?:api|secret|private|access|ssh)[ _-]?keys?|tokens?|bearer|"
+    r"recovery[ _-]?codes?|seed[ _-]?phrases?|(?:account|routing|card)[ _-]?numbers?|\biban|\bssn",
+    re.I,
+)
+_FENCE = re.compile(r"^\s*(?:```|~~~)")
+_CELLS = re.compile(r"(?<!\\)\|")
+_HEADING = re.compile(r"^\s{0,3}(#+)\s")
+
+
+def _names(text):
+    plain = re.sub(r"[*_`]", " ", text).strip()
+    return bool(_HOLDS.search(plain) or _LABEL_NAME.match(plain))
+
+
+_NOT_VALUE = re.compile(
+    r"\b[A-Z][A-Z0-9]*-\d+\b|#\d+|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}(?::\d{2})?\s?(?:[AP]M)?\b|\b(?:19|20)\d{2}\b"
+    r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b|`[^`\n]*(?:[/.()])[^`\n]*`",
+    re.I,
+)  # a ticket key, a PR number, a date, a time, a file path or a function name
+_VALUE_LIKE = re.compile(
+    r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{6,}(?![A-Za-z0-9])|\d{4,}"
+    r"|(?:\b(?:is|was|equals?)\b|[:=])\s*[\"'`\u201c\u2018][^\"'`\u201d\u2019\n]+[\"'`\u201d\u2019]",
+    re.I,
+)  # a word with letters and digits of 6 or more, 4 digits in a row, or something in quotes after is, was, equals, ':' or '='
+
+
+def _valued(line):
+    """True when a line holds the name of a secret and something that looks like its value."""
+    plain = re.sub(r"[*_]", " ", line)
+    return bool(_HOLDS.search(plain)) and bool(_VALUE_LIKE.search(_NOT_VALUE.sub(" ", plain)))
+
+
+def _label(line):
+    """A heading, or a line of at most 80 characters that ends with ':' or has no end point, that holds the name of a secret."""
+    bare = line.strip()
+    if not bare or bare.startswith("|"):
+        return False
+    if _HEADING.match(line):
+        return _names(re.sub(r"^#+", " ", bare))
+    plain = re.sub(r"[#>*`]", " ", bare).strip()
+    return len(bare) <= 80 and (bare.endswith(":") or not bare.endswith((".", "!", "?"))) and _names(plain)
+
+
+def _table(rows):
+    """One table of '|' rows: a column whose title holds the name of a secret is left out under that title."""
+    cells = [[c.strip() for c in _CELLS.split(r.strip())[1:-1]] or [r] for r in rows]
+    secret = {n for n, c in enumerate(cells[0]) if _names(c)}
+    out = [rows[0]]
+    for row, parts in zip(rows[1:], cells[1:]):
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in parts if c):
+            out.append(row)
+            continue
+        out.append("| " + " | ".join("[left out]" if n in secret else c for n, c in enumerate(parts)) + " |")
+    return out
+
+
+def _block(lines, start, hidden):
+    """Hide the code block that begins at `start` (its fence); -> the line after it."""
+    end = start + 1
+    while end < len(lines) and not _FENCE.match(lines[end]):
+        end += 1
+    hidden.update(range(start, min(end + 1, len(lines))))
+    return end + 1
+
+
+def labelled(text):
+    """The text with every value that stands under its label left out with it. A label is a heading, a table title, or a short
+    line that is no sentence, that holds the name of a secret (password, PIN, API key, token, card number...). Left out: the
+    table column; for a heading, everything up to the next heading of its level or above (sentences too); for a line,
+    the lines up to the next blank line; and any code block. Anywhere, a line with a name and a value on it. A sentence that only uses the word (credential,
+    secret, restricted) is no label and stays."""
+    lines, rows, i = text.split("\n"), [], 0
+    while i < len(lines):  # tables first: the column under a title that names a secret
+        if lines[i].lstrip().startswith("|"):
+            j = i
+            while j < len(lines) and lines[j].lstrip().startswith("|"):
+                j += 1
+            rows += _table(lines[i:j])
+            i = j
+        else:
+            rows.append(lines[i])
+            i += 1
+    lines, i = rows, 0
+    hidden = {n for n, line in enumerate(lines) if _valued(line)}  # a name with a value on one line, sentence or not
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if i - 1 in hidden or not _label(line):
+            continue
+        level = _HEADING.match(line)
+        j = i
+        if level:
+            while j < len(lines):
+                head = _HEADING.match(lines[j])
+                if head and len(head[1]) <= len(level[1]):
+                    break
+                if _FENCE.match(lines[j]):
+                    j = _block(lines, j, hidden)
+                    continue
+                if lines[j].strip() and not head:
+                    hidden.add(j)
+                j += 1
+            continue
+        while j < len(lines) and not lines[j].strip() and j - i < 1:
+            j += 1
+        if j < len(lines) and _FENCE.match(lines[j]):
+            _block(lines, j, hidden)
+            continue
+        while j < len(lines) and lines[j].strip() and not _HEADING.match(lines[j]):
+            hidden.add(j)
+            j += 1
+    return "\n".join(LEFT_OUT if n in hidden else line for n, line in enumerate(lines))
+
+
 def safe(value):
     """Any answer with the private lines of every text in it left out."""
     if isinstance(value, str):

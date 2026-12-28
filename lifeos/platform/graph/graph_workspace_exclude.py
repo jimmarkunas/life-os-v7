@@ -14,8 +14,8 @@ import re
 _WORD = r"(?<![A-Za-z0-9])(?:{})(?![A-Za-z0-9])"
 
 TGP = re.compile(
-    r"tgp|tpg|(?<![a-z0-9])t\.\s?(?:g\.\s?p|p\.\s?g)(?![a-z0-9])", re.IGNORECASE
-)  # also written TPG, T.G.P.
+    r"(?<!cha)tgp|tpg|(?<![a-z0-9])t\.\s?(?:g\.\s?p|p\.\s?g)(?![a-z0-9])", re.IGNORECASE
+)  # also written TPG, T.G.P.; not the "tgp" inside ChatGPT (ChatGPT, ChatGPT1), which is a product, not a client
 
 # Records a client asked to keep closed.
 CLIENT = re.compile(
@@ -166,3 +166,21 @@ def contact_data(text):
         or (_PHONE.match(text) and sum(c.isdigit() for c in text) >= 7)
         or _STREET.search(text)
     )
+
+
+_SECRET_VALUE = re.compile(SECRET_VALUE, re.IGNORECASE)
+_MAIL_HEAD = re.compile(r"^\s*(?:from|sent|to|cc)\s*:.*@", re.IGNORECASE)
+
+
+def shown_left_out(title, passage):
+    """-> the code of the first G2 rule that a ticket's shown words (its title and the passage shown of it) meet, else None.
+    For our own tickets (Jira), where the graph's broad words (credential, secret, restricted) only talk about work: out are
+    only TGP or TPG, email text, and a line that holds a secret value, a card number or an account number."""
+    if TGP.search(title) or TGP.search(passage):
+        return "TGP_LEFT_OUT"
+    lines = [title, *passage.split("\n")]
+    if any(_SUBJECT.match(line) or _MAIL_HEAD.match(line) for line in lines):
+        return "EMAIL_TEXT_LEFT_OUT"
+    if any(_SECRET_VALUE.search(line) or _card(line) for line in lines):
+        return "SECRET_LEFT_OUT"
+    return None
