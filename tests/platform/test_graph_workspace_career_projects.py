@@ -60,17 +60,21 @@ def task(key, parent, summary="Made-up task", due="2027-01-10"):
 
 
 class Jira:
-    def __init__(self, epics, tasks):
-        self.epics, self.tasks = epics, tasks
+    def __init__(self, epics, tasks, subtasks=()):
+        self.epics, self.tasks, self.subtasks = epics, tasks, list(subtasks)
         self.fields = []
+        self.queries = []
 
     def get(self, _path, params):
         self.fields.append(params["fields"])
         jql = params["jql"]
+        self.queries.append(jql)
         if "issuetype = Epic" in jql:
             rows = self.epics
-        else:
+        elif any(row["key"] in jql for row in self.epics):
             rows = self.tasks
+        else:
+            rows = self.subtasks
         return {"issues": rows, "isLast": True}
 
 
@@ -97,6 +101,8 @@ class CareerReader(unittest.TestCase):
                 ("LED_TO", "Experience", "Outcome"),
             }.issubset(pairs)
         )
+        supports = next(edge for edge in links if edge["type"] == "SUPPORTS")
+        self.assertEqual((supports["basis"], supports["confidence"]), ("inferred", "medium"))
         gw.validate_all(made, links)
         again, again_links, again_rejected = career.records([career_row()], TODAY)
         self.assertEqual(
@@ -208,6 +214,22 @@ class CareerReader(unittest.TestCase):
         evidence = next(record for record in made if record["kind"] == "Evidence")
         self.assertEqual(evidence["name"], "Made-up employer")
 
+    def test_company_keys_join_legal_suffix_punctuation_and_spacing_but_keep_different_firms(self):
+        first = career_row(
+            "made-up-company-1", **{"Employer or client": {"title": [{"plain_text": "Made-up Harbor LLC"}]}}
+        )
+        same = career_row(
+            "made-up-company-2", **{"Employer or client": {"title": [{"plain_text": "Made Up Harbor, L.L.C."}]}}
+        )
+        distinct = career_row(
+            "made-up-company-3", **{"Employer or client": {"title": [{"plain_text": "Made Up Harbor Group, L.L.C."}]}}
+        )
+        made, _, rejected = career.records([first, same, distinct], TODAY)
+        companies = [record for record in made if record["kind"] == "Company"]
+        self.assertEqual(rejected, [])
+        self.assertEqual(len(companies), 2)
+        self.assertEqual(len({record["key"] for record in companies}), 2)
+
     def test_notion_line_breaks_fold_and_rich_text_parts_join_without_added_space(self):
         row = career_row(
             **{
@@ -269,6 +291,25 @@ class ProjectReader(unittest.TestCase):
         self.assertIn(("PART_OF", task_id, project_id), {(e["type"], e["src"], e["dst"]) for e in links})
         gw.validate_all(rows, links)
 
+    def test_subtasks_are_tasks_linked_to_their_task_and_keep_the_same_project(self):
+        epic_row = epic("JFM-101", "Made-up project")
+        parent = task("JFM-201", "JFM-101", "Made-up parent task")
+        child = task("JFM-202", "JFM-201", "Made-up subtask")
+        rejected_child = task("JFM-203", "JFM-201", "Made-up excluded subtask")
+        rejected_child["fields"]["description"] = "TGP excluded text"
+        jira = Jira([epic_row], [parent], [child, rejected_child])
+        rows, links, rejected = projects.records(jira, TODAY)
+        project_id = gw.record_id(next(row for row in rows if row["kind"] == "Project"))
+        parent_id = gw.record_id(next(row for row in rows if row.get("key") == id_key("task", "JFM-201")))
+        child_id = gw.record_id(next(row for row in rows if row.get("key") == id_key("task", "JFM-202")))
+        relations = {(edge["type"], edge["src"], edge["dst"]) for edge in links}
+        self.assertIn(("PART_OF", parent_id, project_id), relations)
+        self.assertIn(("PART_OF", child_id, parent_id), relations)
+        self.assertEqual([item["reason"] for item in rejected], ["TGP_LEFT_OUT"])
+        self.assertTrue(any("parent in (JFM-201)" in query for query in jira.queries))
+        self.assertFalse(any(row.get("key") == id_key("task", "JFM-203") for row in rows))
+        gw.validate_all(rows, links)
+
     def test_only_explicit_jira_epic_links_make_project_to_goal_links(self):
         explicit = {
             "type": {"name": "Relates", "outward": "relates to", "inward": "relates to"},
@@ -295,7 +336,7 @@ class ProjectReader(unittest.TestCase):
     def test_raw_exclusion_scan_requests_labels_for_epics_and_tasks(self):
         jira = Jira([epic("JFM-101", "Made-up epic")], [task("JFM-201", "JFM-101")])
         projects.records(jira, TODAY)
-        self.assertEqual(len(jira.fields), 2)
+        self.assertEqual(len(jira.fields), 3)
         self.assertTrue(all("labels" in fields.split(",") for fields in jira.fields))
 
     def test_raw_epic_exclusions_precede_project_creation(self):

@@ -3,13 +3,21 @@
 import hashlib
 import re
 
-_SUFFIX = re.compile(r"\b(inc|llc|ltd|corp|corporation|co|company|plc|gmbh|the)\b")
+_SUFFIX = re.compile(
+    r"\s+(?:incorporated|inc|limited|ltd|corporation|corp|company|co|gmbh|l\s*l\s*c|l\s*l\s*p|l\s*p|p\s*l\s*c|p\s*l\s*l\s*c)$"
+)
+_ARTICLE = re.compile(r"^the\s+")
 
 
 def norm(text):
-    """Lower-case words only: punctuation, a corporate suffix and spacing do not make a different company or person."""
+    """Lower-case words; punctuation, spacing, and a trailing legal ending do not change identity."""
     words = re.sub(r"[^a-z0-9]+", " ", str(text or "").lower())
-    return " ".join(_SUFFIX.sub(" ", words).split())
+    words = _ARTICLE.sub("", " ".join(words.split()))
+    while True:
+        stripped = _SUFFIX.sub("", words).strip()
+        if stripped == words:
+            return words
+        words = stripped
 
 
 def key(kind, text):

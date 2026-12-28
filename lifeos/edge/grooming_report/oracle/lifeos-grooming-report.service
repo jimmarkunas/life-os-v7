@@ -1,4 +1,4 @@
-# Step two of the weekly grooming report (Production Contract, "Grooming report"): a zero-LLM, read-only script. It reads Aura through the read-only
+# Step two of the weekly grooming report (V8 Production Contract, platform part, "Grooming report"): a zero-LLM, read-only script. It reads Aura through the read-only
 # driver, joins the Honcho reading from step one, and writes one Agent Inbox item a week at most (nothing on a clean week). It changes no store.
 # It runs as the user that reads the Bitwarden project. One retry after ten minutes; a failure runs lifeos-grooming-report-failed.service.
 [Unit]

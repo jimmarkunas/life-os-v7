@@ -114,7 +114,7 @@ The real Notion page permission is outside the repo (UNVERIFIED until the LIFE-1
 |---|---|---|
 | Ordinary reference pages under LIFE OS / Product & Development | Approved: the Librarian may maintain them (verify the source, one correction with provenance and read-back, change-log line) | Jim, Dec 14 2026, LIFE-1146 comment 18522 |
 | Medical, Therapy, IDs, finance and personal pages | Protected: propose only, write nothing | same |
-| Policy, contract and canon pages (Development Policy, Production Contract) | Protected: propose only, write nothing | LIFE-1146 role text, Nov 29 2026 |
+| Policy, contract and canon pages (Development Policy, V8 Production Contract) | Protected: propose only, write nothing | LIFE-1146 role text, Nov 29 2026 |
 | Any page not listed as approved | Protected: propose only, write nothing | same, comment 18522 |
 | New knowledge (a page that does not exist yet) | New page, proposal-only: a deduplicated proposal; created only on a `JIM APPROVED:` line with Jim's own words | LIFE-1146 role text (PR 1889) |
 

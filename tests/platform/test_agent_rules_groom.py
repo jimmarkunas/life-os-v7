@@ -8,6 +8,11 @@ from lifeos.platform import agent_rules_groom as groom
 
 
 class AgentRulesGroom(unittest.TestCase):
+    def setUp(self):  # between midnight and 1 AM CT the daily generator would run for real
+        hour = patch.object(groom, "GENERATOR_HOUR", -1)
+        hour.start()
+        self.addCleanup(hour.stop)
+
     def test_switch_off_does_not_scan_or_contact_github(self):
         output = StringIO()
         with patch.object(groom.rule_groom, "find") as scan, patch.object(groom, "_finding_pr") as make_pr:
