@@ -535,8 +535,14 @@ class OnePerson(unittest.TestCase):
         state["people_table"] = lambda _since: {"contacts": rows, "others": [], "fresh": {}}
         got = jim_context.person("Pat Sample", state)["people"]
         self.assertEqual([p["last_contact"] for p in got], ["2026-12-12"])  # never the client address's later day
-        state["fetch"] = lambda _page: {"text": PAGE.replace("former colleague", "client contact at TGP")}
-        self.assertEqual(jim_context.person("Pat Sample", state)["people"], [])
+        rows.append(("calendar", "", "Pat Sample", day + timedelta(days=9), 1))  # the same meeting, listed with no address
+        rows.append(("granola", at("pat", "sample.invalid"), "Pat Sample", day + timedelta(days=9), 1))
+        got = jim_context.person("Pat Sample", state)["people"]
+        self.assertEqual([p["last_contact"] for p in got], ["2026-12-12"])
+        long = "former colleague, " * 8 + "now a client contact at TGP"  # the client is named past the cut shown
+        for words in ("client contact at TGP", long):
+            state["fetch"] = lambda _page, words=words: {"text": PAGE.replace("former colleague", words)}
+            self.assertEqual(jim_context.person("Pat Sample", state)["people"], [])
 
 
 if __name__ == "__main__":
