@@ -2,7 +2,9 @@
 """Granola transcript helper on Oracle: one process per connection as `grans` (socket activation, stdin/stdout); the
 only caller is lifeos/imessage/alerts_endpoint.py. Request `gran1 <len>\\n` + a JSON object of 1..4096 bytes; reply
 `gran1 <len>\\n` + `{"ok", "code", "nonce", ...}`. Operations, no shell: sync (`grans sync documents`, then
-`transcripts`), list (live meetings {"id", "start", "title", "attendees"} plus "caps"), show ({"id"}: `grans show
+`transcripts`, then `panels`, Granola's AI summaries, for the last two weeks with `--retry` and `--limit`, all inside
+one SYNC_BUDGET under the endpoint's 90 seconds; a panels sync that fails, times out or has no time left does not fail
+the sync: the reply says so in "panels" and counts "summaries", the live meetings that hold a summary), list (live meetings {"id", "start", "title", "attendees"} plus "caps"), show ({"id"}: `grans show
 --transcript --json` stdout in "json", at most 25,000,000 bytes, plus "notes" and "summary" of at most 60,000
 characters each) and purge ({"id", "content_sha256"} deletes the meeting's transcript utterances only if the hash
 equals the one computed here with lifeos/interview/transcript.py over a fresh show; with "scope": "all" it deletes
@@ -18,6 +20,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 
 GRANS = "/home/grans/bin/grans"
 DB = "/home/grans/.local/share/grans/grans.db"
@@ -25,7 +28,9 @@ CONTRACT_DIR = "/opt/lifeos-gran"
 MAX_FRAME = 4096
 MAX_SHOW = 25_000_000
 MAX_REPLY = MAX_SHOW + 4096
-SYNC_EACH, SHOW_WAIT, SHORT_WAIT = 35, 50, 20  # seconds; the endpoint's hard limit is 90 for the whole connection
+SYNC_EACH, SHOW_WAIT, SHORT_WAIT = 35, 50, 20  # seconds; 82 at most in all: then the endpoint hangs up (GRAN_WAIT)
+SYNC_BUDGET, PANELS_WAIT, PANELS_MIN = 76, 25, 5  # the whole sync, the panels share of it, and the least worth starting
+PANELS = ["sync", "panels", "--since", "2w", "--retry", "--limit", "8"]  # one request per meeting, 1.5 s apart
 ID = re.compile(r"^[0-9A-Za-z_-]{8,64}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 MAX_TEXT = 60_000
@@ -76,8 +81,8 @@ def good(nonce, **fields):
 
 
 class Context:
-    def __init__(self, run=subprocess.run, grans=GRANS, db=DB, contract=None):
-        self.run, self.grans, self.db, self._contract = run, grans, db, contract
+    def __init__(self, run=subprocess.run, grans=GRANS, db=DB, contract=None, clock=time.monotonic):
+        self.run, self.grans, self.db, self._contract, self.clock = run, grans, db, contract, clock
 
     def contract(self):
         if self._contract is None:
@@ -104,23 +109,53 @@ def signed_in(ctx):
 
 
 def op_sync(req, ctx, nonce):
+    end = ctx.clock() + SYNC_BUDGET
     for part in ("documents", "transcripts"):
         try:
-            done = ctx.grans_run(["sync", part], SYNC_EACH)
+            done = ctx.grans_run(["sync", part], max(1, min(SYNC_EACH, end - ctx.clock())))
         except subprocess.TimeoutExpired:
             return fail("GRAN_TIMEOUT", nonce)
         except (OSError, subprocess.SubprocessError):
             return fail("GRAN_SYNC_FAILED", nonce)
         if done.returncode != 0:
             return fail("GRAN_SYNC_FAILED" if signed_in(ctx) else "GRAN_AUTH_EXPIRED", nonce)
+    panels = _sync_panels(ctx, min(PANELS_WAIT, end - ctx.clock()))
     try:
         db = ctx.database()
         documents = db.execute("select count(*) from documents where deleted_at is null").fetchone()[0]
         transcripts = db.execute("select count(distinct document_id) from transcript_utterances").fetchone()[0]
+        summaries = _summaries(db)
         db.close()
     except sqlite3.Error:
         return fail("GRAN_SYNC_FAILED", nonce)
-    return good(nonce, documents=documents, transcripts=transcripts, exit=0)
+    return good(nonce, documents=documents, transcripts=transcripts, panels=panels, summaries=summaries, exit=0)
+
+
+def _sync_panels(ctx, wait):
+    """-> "ok", "failed", "timeout" or "skipped" (too little time left); never fails the sync it is part of."""
+    if wait < PANELS_MIN:
+        return "skipped"
+    try:
+        done = ctx.grans_run(PANELS, wait)
+    except subprocess.TimeoutExpired:
+        return "timeout"
+    except (OSError, subprocess.SubprocessError):
+        return "failed"
+    return "ok" if done.returncode == 0 else "failed"
+
+
+def _summaries(db):
+    """-> how many live meetings hold an AI summary, in the document or as a live panel (a count, never the text)."""
+    try:
+        return db.execute(
+            "select count(*) from documents d where d.deleted_at is null and (trim(coalesce(d.summary, '')) != ''"
+            " or exists (select 1 from panels p where p.document_id = d.id and p.deleted_at is null"
+            " and trim(coalesce(p.content_markdown, '')) != ''))"
+        ).fetchone()[0]
+    except sqlite3.Error:  # no panels table yet: the documents' own summaries only
+        return db.execute(
+            "select count(*) from documents where deleted_at is null and trim(coalesce(summary, '')) != ''"
+        ).fetchone()[0]
 
 
 def _calendar_start(raw):
