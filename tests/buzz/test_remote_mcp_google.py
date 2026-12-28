@@ -162,6 +162,27 @@ class CredentialCases(Credentials):
             status, out = self.tool(hermes, "buzz_read", operation="calendar_list", arguments={"account": "personal"})
             self.assertEqual((out["ok"], out["data"]["account"]), (True, "personal"))
 
+    def test_the_graph_loader_finds_the_one_approved_workbook_through_the_gateway_and_no_other_file(self):
+        """The gateway itself must say who asks: without that the loader's Drive search is not reduced (Dec 27 2026)."""
+        from unittest import mock
+        from lifeos.platform import google_read
+        from tests.platform.test_google_read import FakeGoogle, SYNTHETIC_OWNER_SHA256
+
+        self.start(access=self.access(no_identity=True))
+        creds = lambda account, service: {"client_id": "c", "client_secret": "s" * 10, "refresh_token": account}
+        ask = lambda who: self.tool(
+            self.tok(who), "buzz_read", operation="drive_search", arguments={"account": "personal", "query": "q"}
+        )[1]
+        with (
+            mock.patch.dict(google_read.OWNER_SHA256, SYNTHETIC_OWNER_SHA256),
+            mock.patch.dict(buzz_mcp.GOOGLE, {"creds": creds, "opener": FakeGoogle()}),
+        ):
+            found = ask("hermes-librarian")["data"]["results"]
+            self.assertTrue(found)
+            self.assertEqual(ask("graph-refresh")["data"]["results"], [])
+            with mock.patch.object(google_read, "SPONSOR_WORKBOOK", google_read.file_mark(found[0]["id"])):
+                self.assertEqual([f["id"] for f in ask("graph-refresh")["data"]["results"]], [found[0]["id"]])
+
     def test_hermes_main_sees_its_granted_google_and_granola_reads_as_first_class_tools(self):
         """The dedicated Hermes identity gets only the specifically granted read tools, routed through existing gates."""
         from unittest import mock
