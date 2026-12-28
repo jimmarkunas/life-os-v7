@@ -98,7 +98,7 @@ class JiraIndex:
     def _back(since):
         if not since:
             return None
-        return (datetime.strptime(since, "%Y-%m-%d %H:%M") - timedelta(seconds=MARGIN)).strftime("%Y-%m-%d %H:%M")
+        return (datetime.fromisoformat(since) - timedelta(seconds=MARGIN)).isoformat(" ", "minutes")
 
     def _keep(self, db, row):
         kept = screened(row)

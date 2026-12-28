@@ -89,7 +89,7 @@ TICKETS = [
         "LOS8-6",
         "Tidy notes",
         "To Do",
-        text="Organize records.\nThe password is hunter2hunter2.\nFrom: a@example.org\nKeep the red folder.",
+        text="Organize records.\nThe password is hunter2hunter2.\nFrom: a@example.com\nKeep the red folder.",
     ),
 ]
 
