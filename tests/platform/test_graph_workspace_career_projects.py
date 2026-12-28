@@ -116,6 +116,7 @@ class CareerReader(unittest.TestCase):
             "The lantern demo is confidential by design",
             "the sample job asks id-token: read",
             "re:Madeup training",
+            "re:MADEUP training",
         )
         for value in both + ("A lesson on good passwords", "The lantern demo holds no secret"):
             with self.subTest(value=value):

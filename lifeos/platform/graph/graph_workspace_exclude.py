@@ -163,7 +163,7 @@ _TICKET_SECRET = re.compile(
     re.IGNORECASE,
 )
 _PERMISSION = re.compile(r"(?<![A-Za-z0-9])id-token\s*:\s*(?:write|read|none)(?![\w-])", re.IGNORECASE)  # a workflow's
-_RE_NAME = re.compile(r"^\s*re:(?=[A-Z][a-z])")  # "re:Name" with no space: mail programs write "Re: "
+_RE_NAME = re.compile(r"^\s*re:(?=[A-Z])")  # "re:Name" with no space: mail programs write "Re: "
 
 
 def _own_mail(value):
