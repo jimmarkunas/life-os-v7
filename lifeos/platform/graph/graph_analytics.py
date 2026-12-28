@@ -92,7 +92,7 @@ def _evidence(edge):
 
 
 def _finding(workspace, kind, facts, evidence, count, sentence, today):
-    """Build one actionable, adapter-shaped finding from dated assertions only."""
+    """Build an actionable finding and rank its rule weight, source breadth, recency, and corroboration."""
     unique = {(row["source"], row["date"]): row for row in evidence if row["date"] != gw.UNKNOWN}
     rows = sorted(unique.values(), key=lambda row: (row["source"], row["date"]))
     groups = {_source_group(row["source"]) for row in rows}
