@@ -56,9 +56,9 @@ TEXT_TYPES = ("text/", "application/json")
 GOOGLE_DOC = "application/vnd.google-apps.document"
 GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet"  # exported as a workbook, so every tab is read
 FIND_BYTES, WORKBOOK_BYTES = 2_000_000, 8_000_000  # the most read of one text file for a question, and of one workbook
-# the most of a workbook a question downloads: measured, a workbook parses at about 10 ms of processor per KB, so this is what
-# half a processor parses in the one second a question gives a file; a larger one is named unread (see drive_read)
-QUESTION_BOOK_BYTES = 64_000
+# the most of a workbook a question downloads. The work on it is limited by time (drive_text.QUESTION_WORK: what is not
+# reached is counted as unread rows); this only stops a file that could never be worked on (about 10 ms of processor per KB)
+QUESTION_BOOK_BYTES = 256_000
 # One file is parsed at a time in the whole service: downloads may overlap (the gateway allows three), parsing does not.
 PARSE = threading.Lock()
 SMALL_TEXT = 100_000  # a text file shorter than this may be searched while a better-ranked file is still on its way
