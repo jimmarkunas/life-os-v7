@@ -33,6 +33,7 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 # page: courses, saved libraries and design files of others hang there.
 # Below those, added Dec 2026: single safe pages from beside and below the roots, never a branch that holds anything
 # doubtful: brand and design, how posts are written, Bytalos design, and two operations notes.
+# Last: the Saturn OS doctrine and its sections (Jim, Dec 28 2026). It hangs on the page above, so no root held it.
 ROOTS = (
     "ea9c199fb5ea9986",
     "4edeae72df22ed16",
@@ -70,6 +71,7 @@ ROOTS = (
     "e261bc6fb7483834",
     "8ba741346d8bdc1a",
     "3627cef02b0e4c53",
+    "cd11904c7accec47",
 )
 # A table of job adverts. The listing leaves out most of its older rows; they are counted and not read.
 ADVERTS = ("33d643ff4fa4edb4",)
