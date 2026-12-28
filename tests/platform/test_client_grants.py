@@ -1,6 +1,13 @@
 from tests.platform.test_mcp_access import *
 
-OWN_GOOGLE = ("graph-refresh", "chatgpt-chat-bytalos", "muse-chat-bytalos", "duet-chat", "duet-chat-bytalos")
+OWN_GOOGLE = (
+    "graph-refresh",
+    "graph-refresh-bytalos",
+    "chatgpt-chat-bytalos",
+    "muse-chat-bytalos",
+    "duet-chat",
+    "duet-chat-bytalos",
+)
 
 
 class SeededGrants(unittest.TestCase):
@@ -245,7 +252,7 @@ class SeededGrants(unittest.TestCase):
                     g.expires.date().isoformat(),
                 )
                 for g in google
-                if g.principal == "graph-refresh"
+                if g.principal.startswith("graph-refresh")
             ],
             [
                 (
@@ -256,9 +263,28 @@ class SeededGrants(unittest.TestCase):
                     ("read",),
                     "google-rw-personal",
                     "2027-11-28",
-                )
+                ),
+                (
+                    "personal",
+                    "personal",
+                    "drive_search",
+                    "governed-google-read",
+                    ("read",),
+                    "google-read-personal-drive",
+                    "2027-11-28",
+                ),
+                (
+                    "bytalos",
+                    "bytalos",
+                    "calendar_events",
+                    "governed-google-read",
+                    ("read",),
+                    "google-rw-bytalos",
+                    "2027-11-28",
+                ),
             ],
-        )  # the graph refresh job (Jim, Nov 30 2026: "Yes, create it"): one read of the personal calendar's events, nothing else
+        )  # the graph refresh job (Jim, Nov 30 2026: "Yes, create it"; Dec 27 2026, 11:20 PM CT: the sponsor workbook and
+        # the Bytalos work calendar, read-only): these three reads, nothing else
         catalog = {
             (c["principal"], c["tool"], c["action"])
             for c in CATALOG["capabilities"]
@@ -613,6 +639,7 @@ class SeededGrants(unittest.TestCase):
                 "muse-chat-bytalos",  # Bytalos Drive reads for Muse (Jim, Dec 16 2026)
                 *("duet-chat", "duet-chat-bytalos"),  # Drive reads for Duet (Jim, Dec 17 2026)
                 "graph-refresh",
+                "graph-refresh-bytalos",
             },
         )  # Google belongs to claude-chat, Duet (Drive reads only), the three local clients, and the graph refresh job (calendar_events only)
         self.assertEqual(
@@ -712,6 +739,16 @@ class SeededGrants(unittest.TestCase):
                     False,
                 ),
                 (
+                    "drive_search",
+                    ("read",),
+                    "personal",
+                    "personal",
+                    "governed-google-read",
+                    "google-read-personal-drive",
+                    "2027-11-28",
+                    False,
+                ),
+                (
                     "gmail_headers",
                     ("read",),
                     "personal",
@@ -755,7 +792,7 @@ class SeededGrants(unittest.TestCase):
         )
         self.assertEqual(
             sorted(c["tool"] for c in CATALOG["capabilities"] if c["principal"] == "graph-refresh"),
-            ["calendar_events", "gmail_headers", "granola_read", "granola_search", "memory_recall"],
+            ["calendar_events", "drive_search", "gmail_headers", "granola_read", "granola_search", "memory_recall"],
         )
         self.assertEqual(
             {

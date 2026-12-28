@@ -42,6 +42,8 @@ READ_SCOPES = {
     },
 }
 MAX_TEXT, MAX_HITS = 4000, 10
+# The one file the graph loader may find by a Drive search, as sha256(id)[:16]: the sponsor workbook (G2 list).
+SPONSOR_WORKBOOK = "cbf3c9b9932d3eb2"
 MAX_EVENTS, MAX_CALENDARS, MAX_WINDOW_DAYS = 25, 50, 62
 CENTRAL = CT  # the one Central-time setting (lifeos/platform/clock.py), never a copy of the zone
 ID = re.compile(r"^[A-Za-z0-9_-]{6,128}$")
@@ -516,7 +518,7 @@ class Google:
             raise GoogleError("bad_id")
         fields = (
             "nextPageToken,items(id,start,attendees(email,displayName,self))"
-            if include_attendees
+            if include_attendees is True
             else "nextPageToken,items(id,summary,status,start,end,location,description,organizer/email,attendees(email,displayName,self))"
         )
         query = {
@@ -548,6 +550,10 @@ class Google:
         )
 
 
+def file_mark(ident):
+    return hashlib.sha256(str(ident).encode()).hexdigest()[:16]  # a Drive id: capitals and dashes count
+
+
 def _quote(value):
     return str(value).replace("\\", "\\\\").replace("'", "\\'")[:200]
 
@@ -574,7 +580,7 @@ def _window(time_min, time_max):
 def _event(item, include_attendees=False):
     """One event, reduced: the organizer's email domain only and a count of attendees (never an address)."""
     start, end = item.get("start") or {}, item.get("end") or {}
-    if include_attendees:
+    if include_attendees is True:
         return {
             "id": item.get("id"),
             "start": start.get("dateTime") or start.get("date"),
@@ -777,12 +783,21 @@ def run(op, args, state):
         raise GoogleError("not_configured")
     given = dict(args)
     client = given.pop("_client", None)
-    if op == "calendar_events":
-        given["include_attendees"] = client == "graph-refresh"
     account = given.pop("account")
+    loader = client == "graph-refresh"
+    if op == "calendar_events":
+        given["include_attendees"] = loader
+        if (
+            loader and account == "bytalos"
+        ):  # the work calendar reader needs titles as well as people, one calendar only
+            if given.get("calendar_id", "primary") != "primary":
+                raise GoogleError("bad_id")
+            given["include_attendees"] = "with_words"
     result = getattr(Google(state["creds"], **({"opener": state["opener"]} if state.get("opener") else {})), op)(
         account, **given
     )
+    if loader and op == "drive_search":  # whatever it asks for, the graph loader sees the approved workbook or nothing
+        result["results"] = [f for f in result["results"] if file_mark(f.get("id")) == SPONSOR_WORKBOOK]
     now = state["now"]() if state.get("now") else None
     return {**result, "fetched_at": ct_stamp.stamp(now), "freshness": "fresh"}
 

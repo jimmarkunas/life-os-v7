@@ -6211,6 +6211,34 @@
    "revoked": false
   },
   {
+   "id": "g-graph-refresh-personal-drive_search",
+   "principal": "graph-refresh",
+   "tenant": "personal",
+   "account": "personal",
+   "tool": "drive_search",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-read-personal-drive",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
+   "id": "g-graph-refresh-bytalos-calendar_events",
+   "principal": "graph-refresh-bytalos",
+   "tenant": "bytalos",
+   "account": "bytalos",
+   "tool": "calendar_events",
+   "purpose": "governed-google-read",
+   "actions": [
+    "read"
+   ],
+   "credential_ref": "google-rw-bytalos",
+   "expires": "2027-11-28",
+   "revoked": false
+  },
+  {
    "id": "g-graph-refresh-personal-granola_search",
    "principal": "graph-refresh",
    "tenant": "personal",

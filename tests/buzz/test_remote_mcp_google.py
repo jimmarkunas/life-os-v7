@@ -359,6 +359,9 @@ class CredentialCases(Credentials):
             extra = (
                 ["graph-refresh"] if tool == "calendar_events" else []
             )  # the graph refresh job reads Calendar events (personal) only
+            extra += (
+                ["graph-refresh-bytalos"] if tool == "calendar_events" else []
+            )  # and the work calendar (Dec 27 2026)
             self.assertEqual(
                 sorted(g["principal"] for g in rows), sorted([*principals, *extra, *bytalos_reads]), tool
             )  # not the Librarian
@@ -380,7 +383,12 @@ class CredentialCases(Credentials):
                 )
         self.assertEqual(  # no write-capable grant to anyone else, whatever the tool
             {g["principal"] for g in doc["grants"] if g["tool"] in writes or g["tool"].startswith("calendar_")},
-            {*principals, *bytalos_reads, "graph-refresh"},  # plus the graph refresh job: one personal Calendar read
+            {
+                *principals,
+                *bytalos_reads,
+                "graph-refresh",
+                "graph-refresh-bytalos",
+            },  # plus the graph refresh job's two reads
         )
 
     def test_a_revoked_google_consent_and_an_unwired_service_have_fixed_reasons(self):
