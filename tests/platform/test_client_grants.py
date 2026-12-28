@@ -1,12 +1,8 @@
 from tests.platform.test_mcp_access import *
 
-OWN_GOOGLE = (
-    "graph-refresh",
-    "graph-refresh-bytalos",
+OWN_GOOGLE = ("graph-refresh", "graph-refresh-bytalos", "duet-chat", "duet-chat-bytalos") + (
     "chatgpt-chat-bytalos",
     "muse-chat-bytalos",
-    "duet-chat",
-    "duet-chat-bytalos",
 )
 
 
@@ -255,33 +251,12 @@ class SeededGrants(unittest.TestCase):
                 if g.principal.startswith("graph-refresh")
             ],
             [
-                (
-                    "personal",
-                    "personal",
-                    "calendar_events",
-                    "governed-google-read",
-                    ("read",),
-                    "google-rw-personal",
-                    "2027-11-28",
-                ),
-                (
-                    "personal",
-                    "personal",
-                    "drive_search",
-                    "governed-google-read",
-                    ("read",),
-                    "google-read-personal-drive",
-                    "2027-11-28",
-                ),
-                (
-                    "bytalos",
-                    "bytalos",
-                    "calendar_events",
-                    "governed-google-read",
-                    ("read",),
-                    "google-rw-bytalos",
-                    "2027-11-28",
-                ),
+                (who, who, tool, "governed-google-read", ("read",), ref, "2027-11-28")
+                for who, tool, ref in (
+                    ("personal", "calendar_events", "google-rw-personal"),
+                    ("personal", "drive_search", "google-read-personal-drive"),
+                    ("bytalos", "calendar_events", "google-rw-bytalos"),
+                )
             ],
         )  # the graph refresh job (Jim, Nov 30 2026: "Yes, create it"; Dec 27 2026, 11:20 PM CT: the sponsor workbook and
         # the Bytalos work calendar, read-only): these three reads, nothing else
@@ -728,25 +703,12 @@ class SeededGrants(unittest.TestCase):
                 for g in mine
             ),
             [
-                (
-                    "calendar_events",
-                    ("read",),
-                    "personal",
-                    "personal",
-                    "governed-google-read",
-                    "google-rw-personal",
-                    "2027-11-28",
-                    False,
-                ),
-                (
-                    "drive_search",
-                    ("read",),
-                    "personal",
-                    "personal",
-                    "governed-google-read",
-                    "google-read-personal-drive",
-                    "2027-11-28",
-                    False,
+                *(
+                    (tool, ("read",), "personal", "personal", "governed-google-read", ref, "2027-11-28", False)
+                    for tool, ref in (
+                        ("calendar_events", "google-rw-personal"),
+                        ("drive_search", "google-read-personal-drive"),
+                    )
                 ),
                 (
                     "gmail_headers",
