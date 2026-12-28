@@ -135,7 +135,8 @@ def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
     return search
 
 
-TEXT_PROJECTS = "LIFE, LOS8"  # the projects `jira_ticket` may read (TICKET above): nothing wider
+TEXT_PROJECTS = "LIFE, LOS8, JFM"  # the projects the question tool searches; JFM read-only (Jim, Dec 27 2026)
+TEXT_KEY = re.compile(r"^(?:LIFE|LOS8|JFM)-[0-9]{1,6}$")  # `jira_ticket` itself still reads TICKET keys only
 TEXT_FIELDS = "summary,status,updated,description,comment"
 LIGHT_FIELDS = "summary,status,updated"  # the first round: no bodies, so 25 candidates stay a few KB
 TEXT_DEADLINE = (
@@ -215,7 +216,7 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
         rows = []
         for item in (data.get("issues") if isinstance(data, dict) else None) or []:
             key, fields = item.get("key"), item.get("fields") or {}
-            if not isinstance(key, str) or not TICKET.match(key):  # a key outside LIFE and LOS8 is never shown
+            if not isinstance(key, str) or not TEXT_KEY.match(key):  # a key outside TEXT_PROJECTS is never shown
                 continue
             parts = ["".join(_plain(fields.get("description"), []))]
             comments = ((fields.get("comment") or {}).get("comments")) or []
