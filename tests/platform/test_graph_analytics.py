@@ -112,6 +112,15 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.assertIn("review whether to reconnect", item["sentence"])
         self.assertIn("LinkedIn employment fact is 118 days old", item["sentence"])
 
+    def test_career_employer_link_does_not_make_a_company_a_target(self):
+        person = self.node("Person", "ordinary-person")
+        company = self.node("Company", "ordinary-employer")
+        role = self.node("Role", "past-role")
+        person_id = person
+        self.edge("WORKS_AT", person, company, "contacts:people2")
+        self.edge("AT", role, company, "notion:career-evidence")
+        self.assertFalse(any(person_id in row["facts"] for row in self.analyze()))
+
     def test_industry_target_keeps_the_company_edge_proof(self):
         person = self.node("Person", "person")
         company = self.node("Company", "company")
@@ -120,7 +129,7 @@ class GraphAnalyticsTests(unittest.TestCase):
         meetings = [self.node("Meeting", f"meeting-{n}") for n in range(2)]
         self.edge("WORKS_AT", person, company, "contacts:employment")
         company_edge = self.edge("IN_INDUSTRY", company, industry, "contacts:industry")
-        self.edge("IN_INDUSTRY", role, industry, "notion:target-industries")
+        self.edge("IN_INDUSTRY", role, industry, "notion:target-companies")
         self.edge("ATTENDED", person, meetings[0], "calendar:personal")
         self.edge("ATTENDED", person, meetings[1], "calendar:work", "2026-12-02")
         [item] = [row for row in self.analyze() if row["finding_kind"] == "person_at_target"]
@@ -233,6 +242,28 @@ class GraphAnalyticsTests(unittest.TestCase):
         [item] = [row for row in self.analyze() if row["finding_kind"] == "goal_no_open_task_no_recent_activity"]
         self.assertIn("no open task", item["sentence"])
         self.assertIn("2026-10-02", item["sentence"])
+
+    def test_project_derived_goal_finding_keeps_the_dated_supports_link(self):
+        goal = self.node("Goal", "project-goal", status="In Progress")
+        project = self.node("Project", "project")
+        support = self.edge("SUPPORTS", project, goal, "jira:jfm", "2026-10-01")
+        for number, source in enumerate(("calendar:meetings", "notion:projects", "calendar:meetings")):
+            meeting = self.node("Meeting", f"project-meeting-{number}")
+            self.edge("ABOUT", meeting, project, source, f"2026-10-0{number + 1}")
+        [finding] = [
+            row
+            for row in self.analyze()
+            if row["finding_kind"] == "goal_activity_without_open_task" and goal in row["facts"]
+        ]
+        self.assertIn(
+            {
+                "source": support["source"],
+                "source_version": support["source_version"],
+                "date": support["seen_on"],
+                "seen": support["seen_on"],
+            },
+            finding["evidence"],
+        )
 
     def test_target_person_goal_employer_and_unused_experience_findings_use_only_explicit_links(self):
         person = self.node("Person", "contact", source="contacts:people2", name="Ada Sample")

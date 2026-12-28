@@ -22,6 +22,8 @@ import hashlib
 import re
 from datetime import date, timedelta
 
+from lifeos.platform.graph import graph_workspace as gw
+
 LIFE, BUILD = ("Personal", "Bytalos", "TGP"), "Build"
 MAX_SHOWN, SOON, GOAL_WINDOW, MET = 3, 7, 60, 90
 DISPOSITIONS = ("pursue", "dismiss", "snooze", "known", "incorrect")
@@ -109,7 +111,11 @@ def _name(n):
 
 
 def _opens(n):
-    return n["kind"] == "Task" and str(n.get("status") or "").strip().casefold() not in DONE
+    status = n.get("status")
+    if n["kind"] != "Task" or not isinstance(status, str) or not status.strip():
+        return False
+    normalized = status.strip().casefold()
+    return normalized != gw.UNKNOWN.casefold() and normalized not in DONE
 
 
 def detect(nodes, links, allowed, today):

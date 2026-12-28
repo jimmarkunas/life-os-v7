@@ -178,6 +178,16 @@ class Proactive(unittest.TestCase):
         self.assertNotIn("Made-up done task", " ".join(titles()))
         self.assertNotIn("Made-up later task", " ".join(titles()))
 
+    def test_missing_or_unknown_task_status_never_creates_a_due_task_risk(self):
+        project = node("Project", "status-project", source="jira:jfm", name="Made-up project")
+        unknown = node("Task", "unknown-status", source="jira:jfm", name="Unknown status", status=gw.UNKNOWN, due=d(1))
+        missing = node("Task", "missing-status", source="jira:jfm", name="Missing status", due=d(1))
+        nodes = [project, unknown, missing]
+        links = [link("PART_OF", unknown, project), link("PART_OF", missing, project)]
+        gw.validate_all(nodes, links)
+        signals = gp.detect(nodes, links, ["Personal"], TODAY)
+        self.assertFalse(any(signal["kind"] == "risk" for signal in signals))
+
     def test_a_goal_with_a_date_and_no_open_task_moving_it(self):
         got = {s["title"]: s for s in found().values() if s["kind"] == "neglected"}
         self.assertEqual(set(got), {"No open task moves Made-up goal one"})

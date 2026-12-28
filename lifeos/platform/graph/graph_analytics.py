@@ -99,6 +99,12 @@ def _finding(workspace, kind, facts, evidence, count, sentence, today):
     if len(groups) < 2:
         return None
     dates = sorted({row["date"] for row in rows if row["date"] != gw.UNKNOWN})
+    source_names = ", ".join(sorted(groups))
+    date_text = dates[0] if dates[0] == dates[-1] else f"{dates[0]} to {dates[-1]}"
+    sentence = (
+        sentence.rstrip(".")
+        + f"; {count} items supported by {len(rows)} dated assertions from {source_names} on {date_text}"
+    )
     key_text = "|".join((workspace, kind, *sorted(facts), *sorted(groups), *dates))
     key = hashlib.sha256(key_text.encode()).hexdigest()[:16]
     evidence_rows = [dict(row, seen=row["date"]) for row in rows]
@@ -121,7 +127,7 @@ def _finding(workspace, kind, facts, evidence, count, sentence, today):
         "workspaces": [workspace],
         "title": sentence,
         "sentence": sentence,
-        "why_now": f"dated evidence from {', '.join(sorted(groups))} ({dates[0]} to {dates[-1]})",
+        "why_now": f"dated evidence from {source_names} ({date_text})",
         "next": _NEXT[kind],
         "effort": "low",
         "due": None,
@@ -181,9 +187,17 @@ def _cross_source_findings(records, edges, workspace, today):
     attended = defaultdict(list)
     for edge, proof in edges:
         pair = (by_id[edge["src"]]["kind"], by_id[edge["dst"]]["kind"])
-        if edge["type"] == "AT" and pair == ("Role", "Company"):
+        if (
+            edge["type"] == "AT"
+            and pair == ("Role", "Company")
+            and edge.get("source", "").casefold() in {"notion:target-companies", "drive:target-companies"}
+        ):
             target_companies[edge["dst"]].append((edge, proof))
-        elif edge["type"] == "IN_INDUSTRY" and pair == ("Role", "Industry"):
+        elif (
+            edge["type"] == "IN_INDUSTRY"
+            and pair == ("Role", "Industry")
+            and edge.get("source", "").casefold() in {"notion:target-companies", "drive:target-companies"}
+        ):
             target_industries[edge["dst"]].append((edge, proof, edge["src"]))
         elif edge["type"] == "IN_INDUSTRY" and pair == ("Company", "Industry"):
             company_industries[edge["src"]].append((edge, proof))
@@ -199,10 +213,10 @@ def _cross_source_findings(records, edges, workspace, today):
             target_rows = target_companies.get(company, ())
             industry_rows = []
             for company_edge, company_proof in company_industries.get(company, ()):
-                industry_rows.extend(
-                    (edge, proof) for edge, proof, _role in target_industries.get(company_edge["dst"], ())
-                )
-                industry_rows.append((company_edge, company_proof))
+                target_rows_for_industry = target_industries.get(company_edge["dst"], ())
+                if target_rows_for_industry:
+                    industry_rows.extend((edge, proof) for edge, proof, _role in target_rows_for_industry)
+                    industry_rows.append((company_edge, company_proof))
             targets = target_rows or industry_rows
             if not targets:
                 continue
@@ -362,6 +376,7 @@ def _cross_source_findings(records, edges, workspace, today):
     project_activity = defaultdict(list)
     goal_tasks = defaultdict(list)
     projects_for_goal = defaultdict(list)
+    goal_path_evidence = defaultdict(list)
     for edge, proof in edges:
         pair = (by_id[edge["src"]]["kind"], by_id[edge["dst"]]["kind"])
         if edge["type"] == "ABOUT" and pair in (("Meeting", "Goal"), ("Page", "Goal")):
@@ -382,9 +397,11 @@ def _cross_source_findings(records, edges, workspace, today):
             for goal, supports_proof in projects_for_goal.get(edge["dst"], ()):
                 goal_tasks[goal].append((edge["src"], proof))
                 goal_activity[goal].append((edge["src"], proof))
+                goal_path_evidence[goal].append(supports_proof)
     for project, rows in project_activity.items():
-        for goal, _supports_proof in projects_for_goal.get(project, ()):
+        for goal, supports_proof in projects_for_goal.get(project, ()):
             goal_activity[goal].extend(rows)
+            goal_path_evidence[goal].append(supports_proof)
     for goal in sorted(set(goal_activity) | set(goal_tasks)):
         activities = goal_activity.get(goal, ())
         activity_ids = {ident for ident, _ in activities}
@@ -396,7 +413,7 @@ def _cross_source_findings(records, edges, workspace, today):
                 workspace,
                 "goal_activity_without_open_task",
                 [goal, *activity_ids],
-                [proof for _, proof in activities],
+                [proof for _, proof in activities] + goal_path_evidence[goal],
                 len(activity_ids),
                 f"Goal {_name(by_id[goal])} has {len(activity_ids)} dated activities and no open task; add a next task",
                 today,
@@ -410,7 +427,7 @@ def _cross_source_findings(records, edges, workspace, today):
                     workspace,
                     "goal_no_open_task_no_recent_activity",
                     [goal, *activity_ids],
-                    [proof for _, proof in activities],
+                    [proof for _, proof in activities] + goal_path_evidence[goal],
                     len(activity_ids),
                     f"Goal {_name(by_id[goal])} has no open task and no linked activity in the last {STALE_DAYS} days; last dated activity was {latest.isoformat()}",
                     today,
