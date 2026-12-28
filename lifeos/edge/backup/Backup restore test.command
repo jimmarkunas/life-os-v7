@@ -20,11 +20,16 @@ FILE_COUNT=0
 CHECKED=0
 MATCHES=0
 FINISHED=0
+KEY_ASKED=0
 
 cleanup() {
     local clean=1
+    # Cancel or an interrupt can come after the key was copied: empty the clipboard on every way out.
+    if [[ "$KEY_ASKED" == '1' ]]; then
+        pbcopy </dev/null 2>/dev/null || clean=0
+    fi
     if [[ -n "$GNUPGHOME" && -d "$GNUPGHOME" ]]; then
-        gpgconf --homedir "$GNUPGHOME" --kill gpg-agent >/dev/null 2>&1 || clean=0
+        gpgconf --homedir "$GNUPGHOME" --kill all >/dev/null 2>&1 || clean=0
     fi
     if [[ -n "$WORK" && -d "$WORK" ]]; then
         rm -rf -- "$WORK" || clean=0
@@ -122,7 +127,7 @@ done
 [[ -f "$SSH_KEY" ]] || fail 'the existing Mac backup connection key is missing.'
 [[ -f "$SOURCE_FILE" && ! -L "$SOURCE_FILE" ]] || fail 'the unchanged comparison file is missing.'
 
-listing=$(printf 'cd in\nls -1\n' | sftp -q -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes \
+listing=$(printf 'cd in\nls -1\n' | sftp -q -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o UpdateHostKeys=no \
     -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -b - "$REMOTE" 2>/dev/null) ||
     fail 'the encrypted backup list could not be read.'
 names=()
@@ -144,12 +149,13 @@ mkdir -m 700 "$GNUPGHOME" || fail 'temporary GnuPG storage could not be protecte
 encrypted="$WORK/latest.tar.gz.gpg"
 plain="$WORK/opened.tar.gz"
 printf 'cd in\nget %s %s\n' "$newest" "$encrypted" |
-    sftp -q -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
+    sftp -q -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o UpdateHostKeys=no -o ConnectTimeout=20 \
         -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -b - "$REMOTE" >/dev/null 2>&1 ||
     fail 'the newest encrypted backup could not be downloaded.'
 unset newest
 [[ -s "$encrypted" ]] || fail 'the newest encrypted backup was empty.'
 
+KEY_ASKED=1
 private_key=$(ask_key) || fail 'private key entry was cancelled.'
 [[ "$private_key" == *'-----BEGIN PGP PRIVATE KEY BLOCK-----'* ]] || {
     unset private_key
@@ -164,11 +170,20 @@ unset private_key
 status=$(gpg --homedir "$GNUPGHOME" --batch --pinentry-mode error --status-fd 1 \
     --output "$plain" --decrypt "$encrypted" 2>/dev/null)
 if [[ $? -ne 0 ]]; then
-    if [[ "$status" == *'NEED_PASSPHRASE'* || "$status" == *'BAD_PASSPHRASE'* ]]; then
+    # A locked key and a wrong key can fail alike, so compare the key ids: ask for a phrase only when this key fits.
+    wanted=$(printf '%s\n' "$status" | awk '$2 == "ENC_TO" { print $3 }')
+    held=$(gpg --homedir "$GNUPGHOME" --batch --list-secret-keys --with-colons 2>/dev/null |
+        awk -F: '$1 == "sec" || $1 == "ssb" { print $5 }')
+    fits=0
+    for id in $wanted; do
+        [[ $'\n'"$held"$'\n' == *$'\n'"$id"$'\n'* ]] && fits=1
+    done
+    unset wanted held
+    if [[ "$fits" == '1' ]]; then
         unset status
         passphrase=$(ask_passphrase) || fail 'passphrase entry was cancelled.'
         printf '%s' "$passphrase" | gpg --homedir "$GNUPGHOME" --batch --pinentry-mode loopback \
-            --passphrase-fd 0 --output "$plain" --decrypt "$encrypted" >/dev/null 2>&1 || {
+            --passphrase-fd 0 --yes --output "$plain" --decrypt "$encrypted" >/dev/null 2>&1 || {
             unset passphrase
             fail 'the backup could not be opened with that key.'
         }
