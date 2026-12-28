@@ -31,6 +31,7 @@ from lifeos.platform.graph import (
     graph_canonical,
     graph_connected,
     graph_index,
+    graph_jira_index,
     graph_life_key,
     graph_memory_statement,
     graph_workspace_exclude,
@@ -766,7 +767,58 @@ def _jira_words(question):
     return asked, sorted((written.get(w, w) for w in asked), key=lambda w: (-len(w), w.casefold()))
 
 
+MEANING = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="jira-meaning")
+MEANING_WAIT = 2.5  # seconds an answer waits for the meaning of a question to be measured; later it goes without it
+
+
 def _jira_text(args, state, now):
+    """Jira asked for an ordinary question both ways: by its words (`_jira_by_words`) and by meaning (tickets kept in the
+    page index file, see graph_jira_index). The best three tickets show; one found by meaning alone has passed the index's
+    floor and holds every name, number and "not" of the question. The meaning is asked beside the words and never waited for
+    past MEANING_WAIT. -> facts (possibly none) or None."""
+    ask = state.get("jira_meaning")
+    question = args["question"]
+    pending = (
+        MEANING.submit(ask, question)
+        if callable(ask) and _canonical_allowed(args, state, SOURCE_TOOL["jira"])
+        else None
+    )
+    out = _jira_by_words(args, state, now)
+    if pending is None:
+        return out
+    try:
+        found = pending.result(timeout=MEANING_WAIT)
+    except Exception:  # noqa: BLE001  late or silent: the words answer alone
+        found = []
+    if not found or not _canonical_allowed(args, state, SOURCE_TOOL["jira"]):
+        return out
+    out = out or {
+        "facts": [],
+        "freshness": "fresh",
+        "provenance": {"source": "jira", "fetched_at": ct_stamp.stamp(now)},
+    }
+    shown = {f["ref"] for f in out["facts"]}
+    for row in found:
+        if len(out["facts"]) >= JIRA_SHOWN:
+            break
+        if row["key"] in shown or graph_workspace_exclude.TGP.search(row["title"]):
+            continue
+        if graph_workspace_exclude.shown_left_out(row["title"], row["passage"]):
+            continue
+        due = f", due {row['due']}" if row["due"] else ""
+        out["facts"].append(
+            {
+                "subject": f"Jira {row['key']}",
+                "value": f"{row['status']}{due}, last changed {row['updated']}\n{row['title']}. {row['passage']}",
+                "revised": row["updated"],
+                "ref": row["key"],
+                "by_meaning": True,
+            }
+        )
+    return out
+
+
+def _jira_by_words(args, state, now):
     """Jira asked for an ordinary question, by the question's own words: one read-only text search over title, description
     and comments (LIFE, LOS8 and JFM, with the login of `jira_ticket`, nothing wider), the best few tickets, and for each the
     passage that answers with its key, status and day. Client matter (TGP, TPG) and private lines never leave. The grant
@@ -815,7 +867,7 @@ def _jira_text(args, state, now):
         "facts": [
             {
                 "subject": f"Jira {row['key']}",
-                "value": f"{row['status']}, last changed {row['updated']}\n{part}",
+                "value": f"{row['status']}{', due ' + row['due'] if row.get('due') else ''}, last changed {row['updated']}\n{part}",
                 "revised": row["updated"],
                 "ref": row["key"],
             }
@@ -2863,6 +2915,8 @@ def wire(environ, state):
     source_lookup.wire(environ, lookup)
     state["lookup"] = lambda target: source_lookup.read_source(target, lookup["fetchers"], datetime.now(timezone.utc))
     state["canon_search"] = graph_canon_search.wire(environ)  # it starts to load now, in a thread of its own
+    meaning = graph_jira_index.attach(state["canon_search"], jira.get("list"))  # tickets by meaning, in the same file
+    state["jira_meaning"] = meaning.ask if meaning else None
     from lifeos.platform import memory_honcho  # noqa: PLC0415  (only the recall path, with the service's own client)
 
     honcho = memory_honcho.client_from_env(environ)

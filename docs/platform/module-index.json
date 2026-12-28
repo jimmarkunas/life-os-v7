@@ -339,6 +339,7 @@
 "lifeos/platform/graph/graph_finance.py":"The finance structure of the workspace graph (step 64), with made-up data only. No gateway tool uses it yet.",
 "lifeos/platform/graph/graph_index.py":"GI-1: the deterministic loader for the derived AuraDB relationship index.",
 "lifeos/platform/graph/graph_jfm_sources.py":"JFM goals and tasks as one additive source of the personal graph.",
+"lifeos/platform/graph/graph_jira_index.py":"Jira tickets (LIFE, LOS8, JFM) searched by meaning, beside the Notion pages in the same private file.",
 "lifeos/platform/graph/graph_life_key.py":"The hashed node key of the personal graph: kind plus a normalized name or id, never the name itself.",
 "lifeos/platform/graph/graph_life_live.py":"Reads the live sources of the personal graph: Job Ledger, Recruiter Outreach (read-only Notion) and the personal calendar (the gateway read).",
 "lifeos/platform/graph/graph_life_sources.py":"Jim's job search reduced to hashed keys: Job Ledger, Recruiter Outreach and calendar rows in, graph nodes and edges out.",

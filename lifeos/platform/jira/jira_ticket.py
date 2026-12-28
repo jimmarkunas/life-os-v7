@@ -137,8 +137,8 @@ def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
 
 TEXT_PROJECTS = "LIFE, LOS8, JFM"  # the projects the question tool searches; JFM read-only (Jim, Dec 27 2026)
 TEXT_KEY = re.compile(r"^(?:LIFE|LOS8|JFM)-[0-9]{1,6}$")  # `jira_ticket` itself still reads TICKET keys only
-TEXT_FIELDS = "summary,status,updated,description,comment"
-LIGHT_FIELDS = "summary,status,updated"  # the first round: no bodies, so 25 candidates stay a few KB
+TEXT_FIELDS = "summary,status,updated,duedate,description,comment"
+LIGHT_FIELDS = "summary,status,updated,duedate"  # the first round: no bodies, so 25 candidates stay a few KB
 TEXT_DEADLINE = (
     3.0  # seconds for everything Jira does for one question (both rounds), inside the 4.8 an answer is given
 )
@@ -168,7 +168,7 @@ def _plain(node, out):
 
 LOW = frozenset(
     "out left run day days week time set get got make made use used new old one two also each ticket tickets covers see "
-    "says find found often every gets".split()
+    "says find found often every gets ever turn turned already currently actually going".split()
 )
 CLAUSES, TERMS = 15, 6  # the word groups one search may ask for, and the 6 longest words they are made of
 RETRY_WORDS = 3  # words one ticket must hold in the second search, asked only when the first one found nothing
@@ -231,6 +231,7 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
                     "summary": str(fields.get("summary") or "")[:SUMMARY_MAX],
                     "status": ((fields.get("status") or {}).get("name")) or "",
                     "updated": str(fields.get("updated") or "")[:10],
+                    "due": str(fields.get("duedate") or "")[:10],
                     "text": "\n".join(p for p in parts if p.strip())[:TEXT_MAX],
                 }
             )
@@ -355,6 +356,61 @@ def _admission(args, state):
     return {**verdict, "provenance": {"source": "jira", "query": "ticket_check", "fetched_at": ct_stamp.stamp(now)}}
 
 
+LIST_PAGE, LIST_KEYS, LIST_FIELDS = 50, 1000, "summary,status,updated,duedate,description,comment"
+
+
+def lister(base, email, token, opener=urllib.request.urlopen):
+    """-> list_(since, token, keys): one read-only page of the tickets of TEXT_PROJECTS changed since `since` ("yyyy-MM-dd
+    HH:mm", or None for all), oldest change first, with the login of `reader`. -> (rows, next token); a row is the same as a
+    text search gives (key, summary, status, updated, due, text) with `issue`, the ticket as Jira sent it, for the caller's
+    screening. With `keys` only the keys are asked, to see which tickets are gone. Never writes."""
+    auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
+
+    def list_(since=None, page=None, keys=False):
+        where = f"project in ({TEXT_PROJECTS})" + (f' AND updated >= "{since}"' if since else "")
+        args = {
+            "jql": f"{where} ORDER BY updated ASC",
+            "fields": "summary" if keys else LIST_FIELDS,
+            "maxResults": LIST_KEYS if keys else LIST_PAGE,
+        }
+        if page:
+            args["nextPageToken"] = page
+        request = urllib.request.Request(
+            f"{base.rstrip('/')}/rest/api/3/search/jql?{urllib.parse.urlencode(args)}",
+            headers={"Authorization": auth, "Accept": "application/json"},
+            method="GET",
+        )
+        with opener(request, timeout=TIMEOUT * 3) as reply:
+            data = json.loads(reply.read(8_000_000))
+        rows = []
+        for item in (data.get("issues") if isinstance(data, dict) else None) or []:
+            key, fields = item.get("key"), item.get("fields") or {}
+            if not isinstance(key, str) or not TEXT_KEY.match(key):
+                continue
+            if keys:
+                rows.append({"key": key})
+                continue
+            parts = ["".join(_plain(fields.get("description"), []))]
+            for c in sorted(
+                ((fields.get("comment") or {}).get("comments")) or [], key=lambda c: str(c.get("created")), reverse=True
+            ):
+                parts.append(f"[comment {str(c.get('created'))[:10]}] " + "".join(_plain(c.get("body"), [])))
+            rows.append(
+                {
+                    "key": key,
+                    "summary": str(fields.get("summary") or "")[:SUMMARY_MAX],
+                    "status": ((fields.get("status") or {}).get("name")) or "",
+                    "updated": str(fields.get("updated") or "")[:16].replace("T", " "),
+                    "due": str(fields.get("duedate") or "")[:10],
+                    "text": "\n".join(p for p in parts if p.strip())[:TEXT_MAX],
+                    "issue": item,
+                }
+            )
+        return rows, (data.get("nextPageToken") if isinstance(data, dict) else None)
+
+    return list_
+
+
 def wire(environ, state):
     """Fill the state from JIRA_BASE_URL (https), JIRA_EMAIL and JIRA_API_TOKEN; any missing leaves it unset."""
     base = (environ.get("JIRA_BASE_URL") or "").strip()
@@ -364,5 +420,6 @@ def wire(environ, state):
         state["read"] = reader(base, email, token)
         state["search"] = searcher(base, email, token)
         state["search_text"] = text_searcher(base, email, token)
+        state["list"] = lister(base, email, token)
         state["search_active"] = searcher(base, email, token, jql=ACTIVE_JQL)
         state["check_get"] = ticket_check.getter(base, email, token)
