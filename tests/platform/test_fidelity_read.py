@@ -104,8 +104,8 @@ class Denial(unittest.TestCase):
             F.FidelityReader(fake, SECRETS.get).read(consent(A), now=NOW),
             {"status": "unavailable", "reason": "disabled"},
         )
-        self.assertEqual(F.APPROVED_REFERENCES, frozenset())
-        out = F.FidelityReader(fake, SECRETS.get, enabled=True).read(consent(A), now=NOW)
+        self.assertEqual(F.APPROVED_REFERENCES, frozenset(F.REFERENCES))
+        out = F.FidelityReader(fake, SECRETS.get, enabled=True, approved=frozenset()).read(consent(A), now=NOW)
         self.assertEqual(out, {"status": "unavailable", "reason": "reference_missing:PLAID_CLIENT_ID"})
         self.assertEqual(fake.calls, [])
 

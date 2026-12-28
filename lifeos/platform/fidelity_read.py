@@ -1,7 +1,7 @@
 """Fidelity production reader through Plaid: read-only, one Item, off by default (LOS8-31, Jim Dec 27 2026 2:41 AM CT).
 
 It reads only investment holdings, balances and investment transactions of the Fidelity accounts Jim consented to, one by one.
-Nothing here is live: `enabled` is False by default, APPROVED_REFERENCES is empty until Jim approves the exact Doppler names,
+Nothing here is live: `enabled` is False by default, APPROVED_REFERENCES holds exactly the three names Jim approved (gate 47G, Dec 28 2026),
 no gateway tool calls this module and no client is granted one. Canon (Finance OS, Dec 25 2026): "No new production bank stack
 or live connection is authorized yet"; production stays behind gate 47G, so this is prepared code only.
 
@@ -30,7 +30,7 @@ HOST = "https://production.plaid.com"
 READS = ("/accounts/balance/get", "/investments/holdings/get", "/investments/transactions/get")
 # Proposed Doppler reference names (LOS8-31); none is approved, so the reader cannot run until Jim approves them here.
 REFERENCES = ("PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET", "PLAID_FIDELITY_ACCESS_TOKEN")
-APPROVED_REFERENCES = frozenset()
+APPROVED_REFERENCES = frozenset(REFERENCES)  # exactly the three names Jim approved (gate 47G, Dec 28 2026)
 FIDELITY = "ins_12"  # Plaid's institution id for Fidelity; Jim checks it in the Plaid Dashboard before go-live
 PAGE = 500  # Plaid's largest page of investment transactions
 MAX_PAGES = 40

@@ -1,0 +1,177 @@
+"""Gate 47G wiring on made-up data only: the sign-in step and the gateway tool. No network, no real account, no secret."""
+
+import json
+import os
+import tempfile
+import unittest
+
+from lifeos.buzz import gateway_ops
+from lifeos.platform import fidelity_link as L, fidelity_read as F, fidelity_tool as T
+from tests.platform.test_fidelity_read import A, B, NOW, SECRETS, Fake
+
+TOKEN = "made-up-access-token"
+
+
+class Sink:
+    def __init__(self, has=False, fail=False):
+        self.stored, self._has, self._fail = {}, has, fail
+
+    def has(self, name):
+        return self._has
+
+    def put(self, name, value):
+        if self._fail:
+            raise RuntimeError(value)  # a sink error may carry the value: it must never come out
+        self.stored[name] = value
+
+
+class Plaid:
+    """A made-up Plaid for the sign-in step."""
+
+    def __init__(self, institution="ins_12", items=1, finished=True):
+        self.calls, self.institution, self.items, self.finished = [], institution, items, finished
+
+    def __call__(self, path, body):
+        self.calls.append(path)
+        if path == "/link/token/create":
+            return {"hosted_link_url": "https://secure.example.com/hl/made-up", "link_token": "link-made-up"}
+        if path == "/link/token/get":
+            rows = [
+                {"public_token": "public-made-up", "institution": {"institution_id": self.institution}}
+            ] * self.items
+            return {"link_sessions": [{"results": {"item_add_results": rows if self.finished else []}}]}
+        if path == "/item/public_token/exchange":
+            return {"access_token": TOKEN, "item_id": "item-made-up"}
+        return {}
+
+
+class SignIn(unittest.TestCase):
+    def test_no_sink_means_no_plaid_call_at_all(self):
+        plaid = Plaid()
+        self.assertEqual(L.run(plaid, SECRETS.get, None, "jim", lambda url: None), {"status": "no_secret_store"})
+        self.assertEqual(plaid.calls, [])
+
+    def test_the_token_goes_only_to_the_sink_and_every_answer_is_a_word(self):
+        plaid, sink, seen = Plaid(), Sink(), []
+        session, word = L.start(plaid, SECRETS.get, sink, "jim")
+        self.assertIsNone(word)
+        self.assertNotIn("link-made-up", repr(session))
+        out = L.finish(plaid, SECRETS.get, sink, session)
+        self.assertEqual(out, {"status": "linked"})
+        self.assertEqual(sink.stored, {L.TOKEN: TOKEN})
+        self.assertNotIn(TOKEN, json.dumps(out))
+        self.assertEqual(
+            L.run(Plaid(), SECRETS.get, Sink(), "jim", seen.append, sleep=lambda s: None)["status"], "linked"
+        )
+        self.assertEqual(seen, ["https://secure.example.com/hl/made-up"])
+
+    def test_waits_until_jim_has_finished_and_gives_up_after_the_link_expires(self):
+        clock = iter(range(0, 10000, 700))
+        out = L.run(
+            Plaid(finished=False),
+            SECRETS.get,
+            Sink(),
+            "j",
+            lambda url: None,
+            sleep=lambda s: None,
+            clock=lambda: next(clock),
+        )
+        self.assertEqual(out, {"status": "timed_out"})
+
+    def test_another_bank_or_a_second_item_is_never_exchanged(self):
+        for plaid, word in ((Plaid(institution="ins_other"), "not_fidelity"), (Plaid(items=2), "one_item_only")):
+            session, _ = L.start(plaid, SECRETS.get, Sink(), "jim")
+            self.assertEqual(L.finish(plaid, SECRETS.get, Sink(), session), {"status": word})
+            self.assertNotIn("/item/public_token/exchange", plaid.calls)
+
+    def test_an_existing_token_or_a_failing_sink_leaves_nothing_behind(self):
+        self.assertEqual(L.start(Plaid(), SECRETS.get, Sink(has=True), "j"), (None, "already_linked"))
+        plaid = Plaid()
+        session, _ = L.start(plaid, SECRETS.get, Sink(fail=True), "j")
+        out = L.finish(plaid, SECRETS.get, Sink(fail=True), session)
+        self.assertEqual(out, {"status": "store_failed"})
+        self.assertEqual(plaid.calls[-1], "/item/remove")
+        self.assertNotIn(TOKEN, json.dumps(out))
+
+    def test_only_the_approved_names_are_ever_asked_for(self):
+        self.assertEqual(
+            F.APPROVED_REFERENCES,
+            frozenset(("PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET", "PLAID_FIDELITY_ACCESS_TOKEN")),
+        )
+        asked = []
+        L.start(Plaid(), lambda n: asked.append(n) or "x", Sink(), "j")
+        self.assertEqual(sorted(asked), ["PLAID_CLIENT_ID", "PLAID_PRODUCTION_SECRET"])
+
+
+class Tool(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = os.path.join(self.dir.name, "fidelity.json")
+
+    def state(self, fake, on=True):
+        state = {}
+        T.wire({"FIDELITY_READ": "on" if on else "", "FIDELITY_STATE": self.path, **SECRETS}, state)
+        state["transport"], state["now"] = fake, lambda: __import__("datetime").datetime.fromisoformat(NOW)
+        return state
+
+    def test_off_by_default_touches_nothing(self):
+        fake = Fake()
+        for action in ("read", "sync", "accounts", "remove"):
+            out = T.run("fidelity_read", {"action": action, "account": "account_1"}, self.state(fake, on=False))
+            self.assertEqual(out, {"status": "unavailable", "reason": "disabled"})
+        self.assertEqual(fake.calls, [])
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_the_list_is_kept_and_a_removal_reaches_the_reader_at_once(self):
+        fake, state = Fake(accounts=(A, B)), None
+        state = self.state(fake)
+        shown = T.run("fidelity_read", {"action": "sync"}, state)
+        self.assertEqual([a["account"] for a in shown["accounts"]], ["account_1", "account_2"])
+        self.assertNotIn(A, json.dumps(shown))  # a provider id is never shown
+        out = T.run("fidelity_read", {}, state)
+        self.assertEqual((out["status"], out["accounts"]), ("ok", 2))
+        self.assertEqual(sorted({b["account"] for b in out["balances"]}), ["account_1", "account_2"])
+        T.run("fidelity_read", {"action": "remove", "account": "account_2"}, state)
+        self.assertEqual(
+            sorted(state["reader"].held([F.AccountConsent(A, True)])), ["account_1"]
+        )  # B's data is gone now
+        fake.calls.clear()
+        again = self.state(fake)  # a restart: the list comes back from the file, and the removal with it
+        out = T.run("fidelity_read", {}, again)
+        self.assertEqual([b["account"] for b in out["balances"]], ["account_1"])
+        self.assertTrue(all(body["options"]["account_ids"] == [A] for _, body in fake.calls))
+        self.assertEqual(oct(os.stat(self.path).st_mode)[-3:], "600")
+        with open(self.path) as f:
+            self.assertEqual(set(json.load(f)[0]), {"id", "alias", "granted", "revoked"})  # no amount is kept
+
+    def test_a_removed_account_is_not_brought_back_by_a_later_sync(self):
+        state = self.state(Fake(accounts=(A, B)))
+        T.run("fidelity_read", {"action": "sync"}, state)
+        T.run("fidelity_read", {"action": "remove", "account": "account_1"}, state)
+        shown = T.run("fidelity_read", {"action": "sync"}, state)
+        self.assertEqual([a["state"] for a in shown["accounts"]], ["removed", "agreed"])
+
+    def test_another_bank_or_a_bad_request_is_refused_in_fixed_words(self):
+        with self.assertRaises(T.FidelityToolError) as caught:
+            T.run("fidelity_read", {"action": "sync"}, self.state(Fake(institution="ins_other")))
+        self.assertEqual(caught.exception.reason, "not_fidelity")
+        for args in ({"action": "move_money"}, {"extra": 1}, {"action": "remove", "account": "account_9"}):
+            with self.assertRaises(T.FidelityToolError):
+                T.run("fidelity_read", args, self.state(Fake()))
+
+    def test_only_the_two_chats_hold_the_grant_and_both_get_the_same_answer(self):
+        grants = [g for g in gateway_ops.load()["grants"] if g["tool"] == "fidelity_read"]
+        self.assertEqual(sorted(g["principal"] for g in grants), ["chatgpt-chat", "claude-chat"])
+        self.assertTrue(all(g["actions"] == ["read"] and g["tenant"] == "personal" for g in grants))
+        state = self.state(Fake())
+        T.run("fidelity_read", {"action": "sync"}, state)
+        first = T.run("fidelity_read", {"_client": "claude-chat"}, state)
+        second = T.run("fidelity_read", {"_client": "chatgpt-chat"}, state)
+        for part in (first, second):
+            part.pop("transaction_counts")  # what is new differs between two reads of one reader; the answer does not
+        self.assertEqual(first, second)
+
+
+if __name__ == "__main__":
+    unittest.main()

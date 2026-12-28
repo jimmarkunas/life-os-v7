@@ -46,6 +46,7 @@ class SeededGrants(unittest.TestCase):
                     "buzz_read",
                     *GOOGLE_TOOLS,
                     *FIGMA_TOOLS,
+                    "fidelity_read",
                     "gmail_headers",
                     "followup_threads",
                     "granola_read",
@@ -564,34 +565,37 @@ class SeededGrants(unittest.TestCase):
         22 2027
         """
         access = M.load()
-        shape = lambda principal: sorted(
-            (
-                g.tenant,
-                g.tool,
-                g.purpose,
-                tuple(g.actions),
-                g.credential_ref,
-                g.expires.date().isoformat(),
-                g.revoked,
+        shape = (
+            lambda principal: sorted(
+                (
+                    g.tenant,
+                    g.tool,
+                    g.purpose,
+                    tuple(g.actions),
+                    g.credential_ref,
+                    g.expires.date().isoformat(),
+                    g.revoked,
+                )
+                for g in access.grants
+                if g.principal.startswith(principal)
+                and g.tool
+                not in ORCHESTRATOR_TOOLS
+                + TODOIST_TOOLS
+                + (GOOGLE_TOOLS + FIGMA_TOOLS)
+                + (
+                    "source_read",
+                    "notion_rows",
+                    "agent_native",
+                    "notion_block_parent",
+                    "notion_write",
+                    "notion_search",
+                    "granola_search",
+                    "granola_read",
+                    "followup_threads",
+                    "fidelity_read",
+                )
             )
-            for g in access.grants
-            if g.principal.startswith(principal)
-            and g.tool
-            not in ORCHESTRATOR_TOOLS
-            + TODOIST_TOOLS
-            + (GOOGLE_TOOLS + FIGMA_TOOLS)
-            + (
-                "source_read",
-                "notion_rows",
-                "agent_native",
-                "notion_block_parent",
-                "notion_write",
-                "notion_search",
-                "granola_search",
-                "granola_read",
-                "followup_threads",
-            )
-        )  # notion_write: not Duet; source_read: Jim granted it to Duet too (Dec 14 2026, 12:32 PM CT)
+        )  # notion_write: not Duet; fidelity_read: only the Claude and ChatGPT chats; source_read: Jim granted it to Duet too (Dec 14 2026, 12:32 PM CT)
         self.assertEqual(shape("duet-chat"), shape("claude-chat"))  # the same rows, the same scope, no widening
         self.assertEqual(
             {g.principal for g in access.grants if g.tool == "followup_threads"},
