@@ -38,6 +38,7 @@ def barred(name):
 LEFT_OUT = "[left out: this line looks like a password, a key or an ID number]"
 
 SECONDS_MAX, ROWS_MAX = 3.0, 5_000  # the work on one file
+QUESTION_WORK = 1.0  # what a question gives the work on one file: it ends there, or sooner where the question ends
 
 
 class _TimeUp(Exception):
@@ -47,10 +48,19 @@ class _TimeUp(Exception):
 class Limit:
     """What the work on one file may take. The work itself looks at it and stops; `unread` counts the rows it left."""
 
-    def __init__(self):
+    def __init__(self, seconds=None, end=None, stop=None):
         now = time.monotonic()
-        self.parse_by, self.check_by, self.due = (now + SECONDS_MAX * part for part in (0.5, 0.85, 1))
+        span = SECONDS_MAX if seconds is None else seconds
+        span = span if end is None else max(0.0, min(span, end - now))
+        self._by, self._stop = tuple(now + span * part for part in (0.5, 0.85, 1)), stop
         self.rows, self.unread = ROWS_MAX, 0
+
+    def _at(self, n):  # once the question has stopped waiting for the file, every time is already past
+        return 0.0 if self._stop is not None and self._stop() else self._by[n]
+
+    parse_by = property(lambda self: self._at(0))
+    check_by = property(lambda self: self._at(1))
+    due = property(lambda self: self._at(2))
 
 
 # ---------------------------------------------------------------------------------------------------- private lines
