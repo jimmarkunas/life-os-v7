@@ -3,10 +3,11 @@
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
-from lifeos.accountability import promotion, quarter
+from lifeos.accountability import promotion, quarter, quarter_due
+from lifeos.platform import alert_registry
 
 TODAY = date(2026, 12, 27)
 
@@ -119,6 +120,19 @@ class Quarter(unittest.TestCase):
         result = quarter.check(jira, 2027, 1, TODAY, manifest)
         self.assertTrue(result["ready"], result)
         self.assertIn("publish the 2026-q4 figures", result["boards"]["JFM"]["later"][0])
+
+    def test_the_daily_job_alerts_only_in_the_window_and_only_counts_reach_the_log(self):
+        sent = []
+        alert = lambda subject, details, key, once: sent.append((key, once))  # noqa: E731
+        outside = datetime(2026, 12, 29, 9, tzinfo=promotion.CENTRAL)
+        inside = datetime(2026, 12, 30, 9, tzinfo=promotion.CENTRAL)
+        self.assertIsNone(quarter_due.run(outside, True, alert, Jira()))
+        self.assertEqual(sorted(quarter_due.run(inside, False, alert, Jira())), ["gaps", "quarter", "ready"])
+        self.assertEqual(sent, [])
+        self.assertFalse(quarter_due.run(inside, True, alert, Jira())["ready"])
+        self.assertEqual(sent, [(quarter_due.ALERT_KEY, True)])
+        self.assertEqual(quarter_due.run(inside, True, alert, None)["status"], "error")
+        self.assertIsNotNone(alert_registry.lookup(quarter_due.ALERT_KEY))
 
     def test_every_quarter_has_its_week_and_the_promotion_moves_on(self):
         self.assertEqual(quarter.due_for_check(date(2026, 12, 30)), (2027, 1))

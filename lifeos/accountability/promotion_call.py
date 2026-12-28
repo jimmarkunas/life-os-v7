@@ -1,8 +1,9 @@
-"""The daily reconcile's promotion call site (off unless V2_PROMOTION is on); lifeos.run hands it to the Jira stage as `after`.
+"""The daily reconcile's accountability call site: lifeos.run hands `daily` to the Jira stage as `after`. It runs the
+quarter readiness check (in a quarter's last week) and then the promotion (off unless V2_PROMOTION is on).
 
 It lives here because the Jira package may not import the promotion package."""
 
-from lifeos.accountability import common, official_setter, promotion as check, promotion_inputs, switches
+from lifeos.accountability import common, official_setter, promotion as check, promotion_inputs, quarter_due, switches
 
 PROMOTION_ALERT_KEY = "v2_promotion_failed"
 
@@ -29,3 +30,10 @@ def promotion(environ, now, live, alert, client=None, stability=None, client_fac
         send,
         stability,
     )
+
+
+def daily(environ, now, live, alert, client=None, stability=None):
+    """The readiness check runs first, so a failing promotion never silences it."""
+    due = quarter_due.run(now, live, alert, client)
+    result = promotion(environ, now, live, alert, client=client, stability=stability)
+    return dict(result, quarter_check=due) if due else result

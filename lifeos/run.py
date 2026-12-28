@@ -62,7 +62,7 @@ def _reconcile_daily(limit, live):
     from lifeos.accountability import promotion_call
     from lifeos.jira import reconcile_stage
 
-    return reconcile_stage.run(limit, live, after=promotion_call.promotion)
+    return reconcile_stage.run(limit, live, after=promotion_call.daily)
 
 
 def _outlook_auth(limit, live):
