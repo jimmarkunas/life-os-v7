@@ -83,10 +83,11 @@ def steps(text, meeting_day, owner_names=OWNER_NAMES):
         else:
             continue  # no named owner: skipped
         what, due = _due(found["what"], meeting_day)
-        outcome = followup.outcome_of(what[:1].upper() + what[1:])
+        mine = found["who"].split()[0].casefold() in owner_names
+        # The store keeps the words only, so another person's name stays in them, as "Waiting on Pat: review the draft" does
+        outcome = followup.outcome_of(what[:1].upper() + what[1:] if mine else f"{found['who']}: {what}")
         if outcome is None:
             continue
-        mine = found["who"].split()[0].casefold() in owner_names
         out.append({"owner": "jim" if mine else "external", "who": found["who"], "outcome": outcome, "due": due})
     return out[:MAX_STEPS]
 

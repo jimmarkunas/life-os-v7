@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from unittest import mock
 
 from lifeos.inbox import followup, meeting_steps as ms
-from lifeos.platform import granola_read, jim_context, socket_exchange
+from lifeos.platform import followup_threads, granola_read, jim_context, socket_exchange
 from lifeos.platform.graph import graph_tools as gt
 
 DAY = date(2026, 12, 14)  # a Monday
@@ -32,8 +32,13 @@ class Parse(unittest.TestCase):
             got["Send the sample deck to Pat"],
             {"owner": "jim", "who": "Jim", "outcome": "Send the sample deck to Pat", "due": "2026-12-18"},
         )
-        self.assertEqual((got["Review the draft"]["owner"], got["Review the draft"]["due"]), ("external", "2026-12-18"))
-        self.assertEqual((got["Book the room"]["who"], got["Book the room"]["due"]), ("Lee Example", "2026-12-20"))
+        pat, lee = got["Pat Sample: review the draft"], got["Lee Example: book the room"]
+        self.assertEqual((pat["owner"], pat["due"]), ("external", "2026-12-18"))
+        self.assertEqual((lee["who"], lee["due"]), ("Lee Example", "2026-12-20"))
+
+    def test_the_reader_names_who_owes_jim_not_who_else_the_step_names(self):
+        (step,) = ms.steps("## Next steps\n- Pat Sample: send the notes to Lee Example", DAY)
+        self.assertEqual(followup_threads.person_in(step["outcome"]), "Pat Sample")
 
     def test_no_named_owner_and_other_headings_are_skipped(self):
         outcomes = {s["outcome"] for s in ms.steps(NOTES, DAY)}
@@ -57,7 +62,7 @@ class Evidence(unittest.TestCase):
     def test_rows_have_the_intake_shape_and_directions(self):
         rows = ms.evidence(meeting(), NOTES)
         by = {r["outcome_key"]: r for r in rows}
-        mine, theirs = by["Send the sample deck to Pat"], by["Review the draft"]
+        mine, theirs = by["Send the sample deck to Pat"], by["Pat Sample: review the draft"]
         self.assertEqual(
             (mine["kind"], mine["owner"], mine["checkpoint"], mine["checkpoint_source"]),
             ("promise", "jim", "2026-12-18", "source"),
@@ -76,6 +81,10 @@ class Evidence(unittest.TestCase):
         projection = followup.project(steps + [other], datetime(2026, 12, 15, tzinfo=timezone.utc))
         self.assertEqual(len(projection.native), 1)
         self.assertIn("evidence 2", projection.native[0]["notes"])
+        owed = ms.evidence(meeting(), "## Next steps\n- Pat Sample to review the draft by 2026-12-18")
+        task = {"source": "todoist", "title": "Waiting on: Pat Sample: review the draft", "link": "https://example.com/2"}
+        same = {**followup.classify({**task, "observed_at": owed[0]["observed_at"]}), "workspace": "personal"}
+        self.assertEqual(len(followup.project(owed + [same], datetime(2026, 12, 15, tzinfo=timezone.utc)).native), 1)
 
 
 class Reader(unittest.TestCase):
