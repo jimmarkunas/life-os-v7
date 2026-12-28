@@ -18,6 +18,7 @@ from lifeos.platform.graph import graph_workspace_exclude as exclude
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+WORD_MAX = 6_000_000  # bytes of a Word file's text part: a bigger one would hold the one parsing place for seconds
 UNPACKED_MAX = 20_000_000  # bytes read from one workbook, all parts together: a small zip can unpack to gigabytes
 PARTS_MAX, CELLS_MAX, COLUMNS_MAX = 2_000, 200_000, 500
 # Files that are never opened, quoted or named: the sheet that holds credentials in plain text. Only the hash of its
@@ -551,29 +552,36 @@ def _each(data, name):
                 del stack[-1][-1]
 
 
-def document(data):
+def document(data, size=2_000_000):
     """The text of a Word file: a line per paragraph. A table goes through `table`, so a column that names a secret is judged
-    as in a workbook, and a row stays one line."""
-    out = []
+    as in a workbook, and a row stays one line. It ends at `size` characters, as a Google Doc does."""
+    out, parts = [], _Parts(data)
+    parts.left, left = WORD_MAX, [size]
+
+    def add(lines):
+        out.extend(lines)
+        left[0] -= sum(map(len, lines)) + len(lines)
 
     def said(node):
         return "".join(n.text or "" if _tag(n) == "t" else " " for n in node.iter() if _tag(n) in ("t", "tab", "br"))
 
     def walk(node):
         for child in node:
+            if left[0] <= 0:
+                return
             if _tag(child) == "p":
-                out.append(said(child))
+                add([said(child)])
             elif _tag(child) == "tbl":
                 rows = [
                     [" ".join(said(p) for p in cell.iter() if _tag(p) == "p") for cell in row if _tag(cell) == "tc"]
                     for row in child
                     if _tag(row) == "tr"
                 ]
-                out.extend(table(list(enumerate(rows, 1)), "table")[0].split("\n"))
+                add(table(list(enumerate(rows, 1)), "table")[0].split("\n"))
             else:
                 walk(child)
 
-    walk(ElementTree.fromstring(_Parts(data).read("word/document.xml")))  # noqa: S314  no DOCTYPE or ENTITY passes _Parts
+    walk(ElementTree.fromstring(parts.read("word/document.xml")))  # noqa: S314  no DOCTYPE or ENTITY passes _Parts
     return "\n".join(x for x in out if x.strip())
 
 

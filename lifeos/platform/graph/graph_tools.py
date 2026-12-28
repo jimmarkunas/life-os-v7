@@ -1064,7 +1064,8 @@ def _asked(source, args, state, now):
             }
         if source == "drive":
             account = "bytalos" if re.search(r"\bbytalos\b", args["question"], re.I) else "personal"
-            search, read = state.get("drive_search"), state.get("drive_read")
+            # a question opens what it finds, so it asks only for files that can be opened; a summary names any file
+            search, read = state.get("drive_find") or state.get("drive_search"), state.get("drive_read")
             if not callable(search) or not callable(read) or not _drive_allowed(args, state, account, "drive_search"):
                 return None
             quiet = bool(args.get("_quiet"))  # an ordinary question: a file that does not fit is no fact and no failure

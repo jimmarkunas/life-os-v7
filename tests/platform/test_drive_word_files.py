@@ -1,6 +1,7 @@
 """A question's Drive search asks only for files that can be opened, and a Word file is read. Every text is made up."""
 
 import io
+import time
 import unittest
 import urllib.parse
 import zipfile
@@ -40,6 +41,14 @@ class Word(unittest.TestCase):
         self.assertNotIn("tulip", drive_text.document(word(rows(["Shed", "Password"], ["North", "tulip"]))))
         with self.assertRaises(ValueError):
             drive_text.document(word("<!DOCTYPE x>"))
+
+    def test_a_big_word_file_ends_at_the_limit_and_takes_no_long_time(self):
+        began = time.monotonic()
+        text = drive_text.document(word(line("The kite has a tail. " * 20) * 9_000))
+        self.assertTrue(1_900_000 < len(text) < 2_100_000, len(text))
+        self.assertLess(time.monotonic() - began, 1.5)
+        with self.assertRaisesRegex(ValueError, "too_large"):
+            drive_text.document(word(line("The kite has a tail. " * 20) * 20_000))
 
     def test_a_word_file_is_opened_and_a_broken_one_says_so(self):
         hit = {"id": "ID123456", "name": "Kite", "mimeType": drive_text.DOCX, "modifiedTime": "x", "webViewLink": "y"}
