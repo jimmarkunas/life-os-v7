@@ -696,7 +696,7 @@ def _jira_words(question):
 
 def _jira_text(args, state, now):
     """Jira asked for an ordinary question, by the question's own words: one read-only text search over title, description
-    and comments (the projects and the login `jira_ticket` reads, nothing wider), the best few tickets, and for each the
+    and comments (LIFE, LOS8 and JFM, with the login of `jira_ticket`, nothing wider), the best few tickets, and for each the
     passage that answers with its key, status and day. Client matter (TGP, TPG) and private lines never leave. The grant
     is checked before and after the read, as for `jira_ticket`. -> facts (possibly none: nothing fits) or None."""
     search = state.get("jira_text")
