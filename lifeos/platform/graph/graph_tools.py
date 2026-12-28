@@ -672,10 +672,10 @@ def _drive_fewer(question, query):
     """The second Drive search for a question whose first one (`query`) found nothing: at most three of its most telling
     words, never a time or filler (ids first, then names, then the longest), one fewer than before at least; "" when that
     leaves fewer than two."""
-    untimed = re.sub(r"\d{1,2}:\d{2}|\b\d{1,2} ?[ap]m\b", " ", question, flags=re.I)
-    tokens = re.findall(r"[A-Za-z0-9]+", untimed)
-    names = {t.casefold() for t in tokens[1:] if t[0].isupper()}
-    words = jira_ticket.telling(dict.fromkeys(t.casefold() for t in tokens if _drive_words(t)))
+    untimed = re.sub(r"\d{1,2}:\d{2}(?: ?[ap]m\b)?|\b\d{1,2} ?[ap]m\b", " ", question, flags=re.I)
+    tokens = drive_text.cased(untimed)
+    names = {t.casefold() for t in tokens if t[0].isupper()}
+    words = list(dict.fromkeys(t.casefold() for t in drive_text.telling(tokens) if _drive_words(t)))
     words.sort(key=lambda w: (w.isalpha() or w.isdigit(), w not in names, -len(w)))
     size = min(jira_ticket.RETRY_WORDS, len(query.split()) - 1, len(words))
     return " ".join(words[:size]) if size >= 2 else ""
@@ -684,10 +684,12 @@ def _drive_fewer(question, query):
 def _drive_fits(name, part, question, retried=False):
     """True when the file name and the passage together hold as much of the question as Jira's rule asks of a ticket: a short
     question needs all its words, a longer one three fifths of them (two at least). For a file found by the second search,
-    filler words are not counted."""
+    filler words are not counted, and every name, number and time of the question must be there."""
     asked = _drive_words(question)
     if retried:
-        asked = jira_ticket.fit_words(asked)
+        if not drive_text.holds_named(f"{name}\n{part}", question):
+            return False
+        asked = drive_text.fit_words(question, asked)
     said = drive_text._held(f"{name} {part}".casefold(), asked)
     return bool(asked) and (
         asked <= said if len(asked) <= SHORT else len(said) >= min(len(asked), max(2, -(-len(asked) * 3 // 5)))
@@ -705,10 +707,10 @@ def _jira_words(question):
     asked = drive_text.asked_words(question)
     asked = (asked - jira_ticket.LOW) or asked
     written = {}
-    for word in re.findall(r"[A-Za-z0-9]+", question):
+    for word in drive_text.cased(question):
         for stem in drive_text.asked_words(word):
-            written.setdefault(stem, word.casefold())
-    return asked, sorted((written.get(w, w) for w in asked), key=lambda w: (-len(w), w))
+            written.setdefault(stem, word)
+    return asked, sorted((written.get(w, w) for w in asked), key=lambda w: (-len(w), w.casefold()))
 
 
 def _jira_text(args, state, now):
@@ -733,8 +735,9 @@ def _jira_text(args, state, now):
     # a ticket whose title names TGP or TPG stays out whole; for the rest only what would be shown is checked (below)
     rows = [r for r in rows if not graph_workspace_exclude.TGP.search(r["summary"])]
     retried = any(r.get("retried") for r in rows)
-    if retried:  # found by fewer words: filler is not counted, and a short question needs every other word
-        asked = jira_ticket.fit_words(asked)
+    # found by fewer words: only filler is not counted ("new" and "old" are), a short question needs the rest
+    if retried:
+        asked = drive_text.fit_words(question, drive_text.asked_words(question))
     held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
     rare = (
         {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2}
@@ -750,6 +753,8 @@ def _jira_text(args, state, now):
         part = drive_text.passage(text, question, None, FACT_MAX)
         if part and graph_workspace_exclude.shown_left_out(row["summary"], part):  # still a doubt: nothing is shown
             part = ""
+        if retried and not drive_text.holds_named(f"{row['summary']}\n{part}", question):
+            part = ""  # a record that lacks a name, number or time of the question may say the opposite
         said = drive_text._held(f"{row['summary']} {part}".casefold(), asked)
         if part and (rare <= said if len(asked) <= SHORT else len(said) >= need and said & rare):
             facts.append((len(said), row["updated"], row, part))

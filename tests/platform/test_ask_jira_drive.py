@@ -233,6 +233,19 @@ class AskJiraAndDrive(unittest.TestCase):
         asked, facts = self.drive_retry("The zorblat feeder is painted blue.")  # related, not the answer
         self.assertEqual((len(asked), facts), (2, []))
 
+    def test_after_a_second_search_names_numbers_times_and_meaning_words_must_all_be_there(self):
+        for question, text in (
+            ("Does the Zorblat crate go to Lima on the next boat?", "The zorblat crate goes on the next boat to Oslo."),
+            ("Is the zorblat crate with Tim on the boat?", "Priya has the zorblat crate on the boat for some time."),
+            ("Is the zorblat crate due in May by boat?", "The zorblat crate may be due by boat in June."),
+            ("What is the new zorblat crate price?", "The old zorblat crate price is low."),
+            ("Who opens the zorblat crate at 3am in Oslo?", "Priya opens the zorblat crate."),
+        ):
+            self.assertFalse(gt._drive_fits("Notes", text, question, True), question)
+        self.assertTrue(
+            gt._drive_fits("Notes", "Tim has the zorblat crate on the boat.", "Can Tim get the zorblat crate?", True)
+        )
+
 
 LIMITS = {}
 
@@ -313,6 +326,8 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
         self.assertNotIn("happens", again)
         self.assertNotIn("1430", again)
         self.assertEqual(sum(f != "full" for f, _, _ in seen), 3)  # once more, not again and again
+        unread = _search({"summary": [], "text": texts, "full": OSError("down")}, [])
+        self.assertEqual(unread(words, 8), [])  # as empty as before the second search, not "Jira is down"
 
     def test_25_candidates_come_by_title_only_and_the_whole_text_is_read_for_the_best_few_in_one_request(self):
         titled = _issue("LOS8-7", "Weekly Mac backup", "the weekly Mac backup ran")

@@ -680,6 +680,58 @@ def asked_words(question):
     return (_words(question) - _ASKING) | set(times)
 
 
+# For a search made again with fewer words. Only words that change nothing about what is asked: matched exactly as written,
+# never by stem ("time" is not the name Tim). "new", "old", "one", "left" or "week" change the meaning and are not here.
+FILLER = frozenset(
+    "many much should shall must need needs will would can could may might there here any some very just happen happens "
+    "also each every get gets got make made see says find found ticket tickets covers".split()
+)
+_CALENDAR = frozenset(  # "may" is not here: written "May" inside a question it is a name like any other
+    "january february march april june july august september october november december monday tuesday wednesday "
+    "thursday friday saturday sunday".split()
+)
+_STAMP = re.compile(r"\[(?:comment [\d-]+|[^\]\n]*, (?:header|row \d+))\]")  # our own marks, not the record's words
+
+
+def _tokens(text):
+    text = re.sub(r"(\d) ?([ap])(?:m\b|\.m\.)", r"\1\2m", text, flags=re.I)  # "3 a.m." and "3AM" are "3am"
+    return re.findall(r"\d{1,2}:\d{2}(?:[ap]m)?|[A-Za-z0-9]+", text, flags=re.I)
+
+
+def cased(question):
+    """The question's words, casefolded but for a capitalised one after the first: a name, which is never filler."""
+    return [t if n and t[0].isupper() else t.casefold() for n, t in enumerate(_tokens(question))]
+
+
+def telling(words):
+    return [w for w in words if w not in FILLER]
+
+
+def fit_words(question, asked):
+    """`asked` without the stems only filler words gave; with fewer than two left, all of `asked`."""
+    kept, dull = set(), set()
+    for word in cased(question):
+        (dull if word in FILLER else kept).update(asked_words(word))
+    left = set(asked) - (dull - kept)
+    return left if len(left) >= 2 else set(asked)
+
+
+def holds_named(text, question):
+    """True when a text holds, as whole words, every name, month, weekday, number, time and id the question has."""
+    need = set()
+    for n, token in enumerate(_tokens(question)):
+        low = token.casefold()
+        if any(c.isdigit() for c in token) or low in _CALENDAR:
+            need.add(low)
+        elif token[0].isupper() and len(token) > 1 and low not in ("jira", "drive", "google", "jim"):
+            if n:  # "May" or "Will" as a name must be capitalised in the text too
+                need.add(token if low in FILLER else low)
+            elif low not in FILLER and asked_words(low):  # the first word, unless it only asks
+                need.add(low)
+    have = {form for t in _tokens(_STAMP.sub(" ", text)) for form in (t, t.casefold())}
+    return need <= have
+
+
 def _held(text, asked):
     from lifeos.platform.memory_honcho import _words  # noqa: PLC0415
 

@@ -173,23 +173,6 @@ LOW = frozenset(
 CLAUSES, TERMS = 15, 6  # the word groups one search may ask for, and the 6 longest words they are made of
 RETRY_WORDS = 3  # words one ticket must hold in the second search, asked only when the first one found nothing
 RETRY_ROOM, RETRY_FULL = 1.5, 1.0  # seconds left to search again, and of those kept for the whole-text read
-FILLER = LOW | frozenset(  # they ask or fill but name no subject: not counted once a search is made with fewer words
-    "many much long far often soon should shall must need needs will would can could may might there here any some all "
-    "more most very just still happen happens".split()
-)
-
-
-def telling(words):
-    """The words that name a subject: the ones in FILLER, also with other word endings, are dropped."""
-    dull = drive_text.asked_words(" ".join(FILLER))
-    return [w for w in words if w.casefold() not in FILLER and not drive_text.asked_words(w) <= dull]
-
-
-def fit_words(asked):
-    """What a record found by the second search must be checked against: the question's words without filler (times stay).
-    With fewer than two left, every word counts as before."""
-    kept = set(telling(asked))
-    return kept if len(kept) >= 2 else set(asked)
 
 
 def needed(count):
@@ -259,7 +242,7 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
         if not terms:
             return []
         limit = min(max(limit, 1), 10)
-        fewer = [re.sub(r"[^\w-]", "", w) for w in telling(str(w) for w in words) if ":" not in w]
+        fewer = [re.sub(r"[^\w-]", "", w) for w in drive_text.telling(str(w) for w in words) if ":" not in w]
         fewer = sorted((w for w in fewer if len(w) >= 3), key=lambda w: w.isalpha() or w.isdigit())  # ids first
         until = (
             time.monotonic() + TEXT_DEADLINE
@@ -309,6 +292,8 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
             try:
                 got = full.result(timeout=max(until - time.monotonic(), 0))
             except Exception:  # noqa: BLE001  late, too long or failed: no ticket is shown without its whole text read
+                if retried:  # the first search did answer: nothing was found
+                    return []
                 raise TicketError("source_unavailable") from None
             if retried:
                 got = [{**r, "retried": True} for r in got]
