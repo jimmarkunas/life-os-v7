@@ -131,12 +131,12 @@ def texts(value):
             yield from texts(item)
 
 
-def left_out(row):
+def left_out(row, mail=_SUBJECT.match):
     """-> the code of the first G2 rule a row meets, else None. Pass the reader's own row, before anything is copied."""
     found = list(texts(row))
     for code, rule in RULES:
         if rule is _email_text:
-            if _email_text(row):
+            if _email_text(row, mail):
                 return code
         elif callable(rule) and not hasattr(rule, "search"):
             if any(rule(text) for text in found):
@@ -170,6 +170,11 @@ def _own_mail(value):
     """A subject line in an own row: as `_SUBJECT`, but a name after "re:" is one unless a mail prefix follows."""
     name = _RE_NAME.match(value)
     return _SUBJECT.match(value[name.end() :] if name else value)
+
+
+def record_left_out(row):
+    """`left_out` for one record a reader made; a career record keeps the name rule of the row it came from."""
+    return left_out(row, _own_mail) if row.get("source") == "notion:career-evidence" else left_out(row)
 
 
 def _own_left_out(row, secret, client):

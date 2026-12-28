@@ -169,6 +169,10 @@ class CareerReader(unittest.TestCase):
     def test_other_sources_keep_the_old_rules(self):
         self.assertEqual(exclude.left_out({"name": "re:Madeup training"}), "EMAIL_TEXT_LEFT_OUT")
         self.assertEqual(exclude.left_out({"name": "id-token: read"}), "SECRET_LEFT_OUT")
+        self.assertIsNone(exclude.record_left_out({"source": career.SOURCE, "name": "re:MADEUP training"}))
+        self.assertEqual(
+            exclude.record_left_out({"source": "made-up", "name": "re:MADEUP training"}), "EMAIL_TEXT_LEFT_OUT"
+        )
 
     def test_a_reviewed_row_with_no_job_title_keeps_its_job_and_skill(self):
         made, links, _ = career.records([career_row(**{"Role and level": rich("")})], TODAY)

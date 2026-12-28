@@ -44,7 +44,7 @@ def _excluded(row):
     """The G2 exclusion step, on the reader's own row before anything is made from it."""
     if row.get("ws") == "Personal" and gwx.names_bytalos(row):
         raise gi.Refused("WORKSPACE_UNCLEAR")
-    code = gwx.left_out(row)
+    code = gwx.record_left_out(row)
     if code:
         raise gi.Refused(code)
 
