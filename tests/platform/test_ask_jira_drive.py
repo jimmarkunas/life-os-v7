@@ -216,6 +216,23 @@ class AskJiraAndDrive(unittest.TestCase):
         )
         self.assertIn("Tuesday evening", next(f for f in out["facts"] if f["source"] == "drive")["value"])
 
+    def drive_retry(self, text):
+        asked = []
+        file = {"id": "file123456", "name": "Notes", "modified": "2026-12-20T00:00:00Z", "web_view_link": "https://x"}
+        out = self.ask(
+            "When does the Zorblat feeder happen to refill?",
+            drive_search=lambda account, query, n: asked.append(query) or {"results": [file] if len(asked) > 1 else []},
+            drive_read=lambda *a: {**file, "text": text},
+        )
+        return asked, [f for f in out["facts"] if f["source"] == "drive"]
+
+    def test_an_empty_drive_search_is_tried_once_with_fewer_words_and_only_a_file_holding_them_all_is_shown(self):
+        asked, facts = self.drive_retry("The zorblat feeder gets a refill on Tuesday.")
+        self.assertEqual(asked, ["zorblat feeder happen refill", "zorblat feeder refill"])
+        self.assertIn("Tuesday", facts[0]["value"])
+        asked, facts = self.drive_retry("The zorblat feeder is painted blue.")  # related, not the answer
+        self.assertEqual((len(asked), facts), (2, []))
+
 
 LIMITS = {}
 
@@ -274,7 +291,9 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
 
     def test_it_asks_for_tickets_holding_most_words_together_and_drops_words_that_say_little(self):
         seen = []
-        _search({"summary": [], "text": [], "full": []}, seen)(self.WORDS, 8)
+        one = _issue("LOS8-7", "Weekly Mac backup", "a")
+        _search({"summary": [one], "text": [], "full": _full([one])}, seen)(self.WORDS, 8)
+        seen = [s for s in seen if s[0] != "full"]
         self.assertEqual(sorted(f for f, _, _ in seen), ["summary", "text"])
         for _, jql, _ in seen:
             self.assertNotIn(" left", jql)  # a word that says little is not asked
@@ -282,6 +301,18 @@ class JiraAsksForTicketsThatFit(unittest.TestCase):
             self.assertTrue(all(len(c.split()) >= 3 for c in clauses), clauses)  # never one word alone
         text = next(j for f, j, _ in seen if f == "text")
         self.assertTrue(all(len(c.split('"')[1].split()) == 4 for c in text.split(" OR ")))  # 5 words: all but one
+
+    def test_a_search_that_finds_nothing_is_tried_once_more_with_fewer_words_and_no_time(self):
+        one = _issue("LOS8-7", "Zorblat feeder", "a")
+        seen = []
+        texts = lambda jql: [one] if jql.count(" OR ") < 4 else []  # noqa: E731  the first search asks five groups
+        words = ["zorblat", "feeder", "happens", "morning", "crate", "14:30"]
+        got = _search({"summary": [], "text": texts, "full": _full([one])}, seen)(words, 8)
+        self.assertEqual([(r["key"], r.get("retried")) for r in got], [("LOS8-7", True)])
+        again = [jql for field, jql, _ in seen if field == "text"][-1]
+        self.assertNotIn("happens", again)
+        self.assertNotIn("1430", again)
+        self.assertEqual(sum(f != "full" for f, _, _ in seen), 3)  # once more, not again and again
 
     def test_25_candidates_come_by_title_only_and_the_whole_text_is_read_for_the_best_few_in_one_request(self):
         titled = _issue("LOS8-7", "Weekly Mac backup", "the weekly Mac backup ran")

@@ -329,6 +329,7 @@ READ_BUDGET = (
 ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 4.8, 2.5, 0.6
 DRIVE_PLACES = threading.BoundedSemaphore(3)  # file reads at once, over every question in the service
 DRIVE_SECONDS = 4.2  # Drive's own limit for the search and every read together (the answer's `_due` ends it sooner); late is left out and named once
+DRIVE_RETRY_ROOM = 1.0  # seconds that must be left to search Drive once more, with fewer words
 DRIVE_SPARE = 0.4  # seconds kept to weigh the files that were read, when a better-ranked one is late
 DRIVE_WHY = collections.Counter()  # why a Drive step failed, for the gateway only: never shown, never a name or an id
 DEADLINE = contextvars.ContextVar("graph_tools_deadline", default=None)
@@ -667,10 +668,26 @@ def _drive_query(question):
     return " ".join(sorted(out, key=len, reverse=True)[:DRIVE_WORDS])[:300]
 
 
-def _drive_fits(name, part, question):
+def _drive_fewer(question, query):
+    """The second Drive search for a question whose first one (`query`) found nothing: at most three of its most telling
+    words, never a time or filler (ids first, then names, then the longest), one fewer than before at least; "" when that
+    leaves fewer than two."""
+    untimed = re.sub(r"\d{1,2}:\d{2}|\b\d{1,2} ?[ap]m\b", " ", question, flags=re.I)
+    tokens = re.findall(r"[A-Za-z0-9]+", untimed)
+    names = {t.casefold() for t in tokens[1:] if t[0].isupper()}
+    words = jira_ticket.telling(dict.fromkeys(t.casefold() for t in tokens if _drive_words(t)))
+    words.sort(key=lambda w: (w.isalpha() or w.isdigit(), w not in names, -len(w)))
+    size = min(jira_ticket.RETRY_WORDS, len(query.split()) - 1, len(words))
+    return " ".join(words[:size]) if size >= 2 else ""
+
+
+def _drive_fits(name, part, question, retried=False):
     """True when the file name and the passage together hold as much of the question as Jira's rule asks of a ticket: a short
-    question needs all its words, a longer one three fifths of them (two at least)."""
+    question needs all its words, a longer one three fifths of them (two at least). For a file found by the second search,
+    filler words are not counted."""
     asked = _drive_words(question)
+    if retried:
+        asked = jira_ticket.fit_words(asked)
     said = drive_text._held(f"{name} {part}".casefold(), asked)
     return bool(asked) and (
         asked <= said if len(asked) <= SHORT else len(said) >= min(len(asked), max(2, -(-len(asked) * 3 // 5)))
@@ -715,8 +732,15 @@ def _jira_text(args, state, now):
     facts = []
     # a ticket whose title names TGP or TPG stays out whole; for the rest only what would be shown is checked (below)
     rows = [r for r in rows if not graph_workspace_exclude.TGP.search(r["summary"])]
+    retried = any(r.get("retried") for r in rows)
+    if retried:  # found by fewer words: filler is not counted, and a short question needs every other word
+        asked = jira_ticket.fit_words(asked)
     held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
-    rare = {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2} if len(rows) >= 5 else set()
+    rare = (
+        {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2}
+        if len(rows) >= 5 and not retried
+        else set()
+    )
     rare = rare or set(asked)
     need = jira_ticket.needed(len(asked))
     for row in rows:
@@ -912,6 +936,16 @@ def _asked(source, args, state, now):
                 fetched = found.get("fetched_at") if isinstance(found, dict) else None
                 if not isinstance(rows, list):
                     return None
+                retried = False
+                if not rows and quiet and not args.get("_find") and limit - time.monotonic() >= DRIVE_RETRY_ROOM:
+                    fewer = _drive_fewer(args["question"], query)
+                    if fewer:  # Drive wants every word: it is asked once more for fewer of them, inside the same limit
+                        # late or failed: None
+                        _, again = _within_limit(pool.submit(search, account, fewer, DRIVE_FOUND))
+                        if not _drive_allowed(args, state, account, "drive_search") or _stopped(args):
+                            return None
+                        if isinstance(again, dict) and isinstance(again.get("results"), list):
+                            rows, fetched, retried = again["results"], again.get("fetched_at"), True
                 if not rows and quiet:
                     return _drive_none(args, account, now, fetched)
                 if not rows:
@@ -1012,7 +1046,7 @@ def _asked(source, args, state, now):
                                 ""  # client matter (TGP, TPG) in the file's name or the passage shown: it shows nothing
                             )
                         fits = (
-                            _drive_fits(name, part, args["question"])
+                            _drive_fits(name, part, args["question"], retried)
                             if quiet
                             else drive_text.answers(f"{name} {part}", args["question"])
                         )

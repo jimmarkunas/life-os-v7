@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import ct_stamp, drive_text
 from lifeos.platform.jira import ticket_check
 
 TICKET = re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$")
@@ -171,6 +171,25 @@ LOW = frozenset(
     "says find found often every gets".split()
 )
 CLAUSES, TERMS = 15, 6  # the word groups one search may ask for, and the 6 longest words they are made of
+RETRY_WORDS = 3  # words one ticket must hold in the second search, asked only when the first one found nothing
+RETRY_ROOM, RETRY_FULL = 1.5, 1.0  # seconds left to search again, and of those kept for the whole-text read
+FILLER = LOW | frozenset(  # they ask or fill but name no subject: not counted once a search is made with fewer words
+    "many much long far often soon should shall must need needs will would can could may might there here any some all "
+    "more most very just still happen happens".split()
+)
+
+
+def telling(words):
+    """The words that name a subject: the ones in FILLER, also with other word endings, are dropped."""
+    dull = drive_text.asked_words(" ".join(FILLER))
+    return [w for w in words if w.casefold() not in FILLER and not drive_text.asked_words(w) <= dull]
+
+
+def fit_words(asked):
+    """What a record found by the second search must be checked against: the question's words without filler (times stay).
+    With fewer than two left, every word counts as before."""
+    kept = set(telling(asked))
+    return kept if len(kept) >= 2 else set(asked)
 
 
 def needed(count):
@@ -188,7 +207,8 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
     """-> search(words, limit): read-only text searches over the tickets of TEXT_PROJECTS, with the same login as `reader`.
     Jira does not rank by fit, so it is asked for the tickets that hold as many of the words as an answer needs (not any
     one of them), twice at the same time: once by title, once by title, description and comments. Title hits come first (`limit` of them; the text request brings TEXT_HITS, all for the caller to rank);
-    one that is late or fails never costs the other its rows. Each row: key, summary, status, updated day, and `text`, the
+    one that is late or fails never costs the other its rows. When both find nothing and time is left, one more search asks
+    for fewer of the words (never a time or filler, never one word alone), and its rows carry `retried`. Each row: key, summary, status, updated day, and `text`, the
     ticket's own words (description, then comments newest first, each with its day). Never writes."""
     auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
 
@@ -239,6 +259,8 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
         if not terms:
             return []
         limit = min(max(limit, 1), 10)
+        fewer = [re.sub(r"[^\w-]", "", w) for w in telling(str(w) for w in words) if ":" not in w]
+        fewer = sorted((w for w in fewer if len(w) >= 3), key=lambda w: w.isalpha() or w.isdigit())  # ids first
         until = (
             time.monotonic() + TEXT_DEADLINE
         )  # one deadline for both rounds; a read still open after it stops itself
@@ -261,6 +283,17 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
             if all(r is None for r in found):
                 raise TicketError("source_unavailable")
             titled, body = (r or [] for r in found)
+            retried = False
+            # both answered and hold nothing: too many words were required. Any `size` of the most telling ones are asked
+            size = min(RETRY_WORDS, (n if n <= 4 else n - 1) - 1, len(fewer))
+            if found == [[], []] and size >= 2 and until - time.monotonic() >= RETRY_ROOM:
+                by = until - RETRY_FULL
+                jql = where + _clauses("text", fewer[: size + 1], size) + ")"
+                again = pool_.submit(get, jql, TEXT_HITS, LIGHT_FIELDS, by)
+                try:
+                    body, retried = again.result(timeout=max(by - time.monotonic(), 0)), True
+                except Exception:  # noqa: BLE001  the first search did answer: nothing was found
+                    return []
             half, rows, seen = limit // 2 + 1, [], set()
             for row in titled[:half] + body + titled[half:]:
                 if row["key"] not in seen:
@@ -277,6 +310,8 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
                 got = full.result(timeout=max(until - time.monotonic(), 0))
             except Exception:  # noqa: BLE001  late, too long or failed: no ticket is shown without its whole text read
                 raise TicketError("source_unavailable") from None
+            if retried:
+                got = [{**r, "retried": True} for r in got]
             order = {r["key"]: n for n, r in enumerate(best)}
             return sorted(got, key=lambda r: order.get(r["key"], 99))
         finally:
