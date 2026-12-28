@@ -145,6 +145,7 @@ class OpenWork(unittest.TestCase):
                         "priority": {"name": "Highest"},
                         "duedate": "2026-11-18",
                         "updated": "2026-11-29T10:00:00.000-0600",
+                        "statuscategorychangedate": "2026-11-20T09:00:00.000-0600",
                         "description": "never returned",
                     },
                 },
@@ -159,7 +160,10 @@ class OpenWork(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["key"], "JFM-186")
         self.assertEqual(len(rows[0]["summary"]), jt.SUMMARY_MAX)
-        self.assertEqual(set(rows[0]), {"key", "summary", "status", "priority", "due", "updated"})
+        self.assertEqual(set(rows[0]), {"key", "summary", "status", "priority", "due", "updated", "status_changed"})
+        self.assertEqual(
+            rows[0]["status_changed"], "2026-11-20T09:00:00.000-0600"
+        )  # the day it moved, not the last touch
 
     def test_a_down_site_is_a_fixed_refusal_and_bad_input_is_refused_before_any_call(self):
         with self.assertRaises(jt.TicketError) as raised:

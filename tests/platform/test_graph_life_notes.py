@@ -224,6 +224,17 @@ class Graph(unittest.TestCase):
         self.assertEqual(sum(1 for c in got if c[1].startswith("Role:") and c[2] == NOTES_REF), 1)
         self.assertEqual(excluded["notes_no_ledger_row"], 0)
 
+    def test_a_contact_from_a_page_carries_the_pages_own_day_not_the_load_day(self):
+        """Dec 28: a company's contact line said the day the graph was loaded, while its page was last edited weeks before."""
+        fake = make_notion().root().opportunity("p1", "Acme — Director", "KEY1", ["Dana Recruiter"])
+        next(b for b in fake.tree["act"] if b["id"] == "p1")["last_edited_time"] = "2026-12-09T15:00:00.000Z"
+        notes = pages.read_notes(fake, ROOT)
+        self.assertEqual(notes[0]["edited"], "2026-12-09")
+        _, edges, _ = self.build(notes)
+        self.assertEqual({e["evidence_at"] for e in edges if e["ref"] == NOTES_REF}, {"2026-12-09"})
+        _, edges, _ = self.build([{"job": "KEY1", "people": ["Dana Recruiter"], "rounds": []}])  # no day given
+        self.assertEqual({e["evidence_at"] for e in edges if e["ref"] == NOTES_REF}, {TODAY})
+
     def test_the_same_person_from_outreach_and_the_page_is_one_node_and_the_outreach_evidence_is_kept(self):
         nodes, edges, excluded = self.build(
             [{"job": "KEY1", "people": ["Dana Recruiter"], "rounds": []}], [outreach("Dana Recruiter", "Acme Robotics")]
