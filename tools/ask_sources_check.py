@@ -11,7 +11,10 @@
                                                               the one-off unit in docs/buzz-remote-mcp-deploy.md. Read only:
                                                               no loader and no port is started, and what could write is closed
 
-A page that quotes one of the questions holds the test itself: it is taken out of the copy that is asked, and counted.
+With --service the Jira tickets are first read into FOLDER/notion-search.db too (all of them the first time, minutes; then
+only what changed), so that a question finds them by meaning as in the gateway. Keep that file: it is the finished index.
+
+A page or ticket that quotes one of the questions holds the test itself: it is taken out of the copy that is asked, and counted.
 FOLDER is private to its owner (mode 0700). QUESTIONS is a JSON list of {"set", "question", "answer"}, `answer` being a
 pattern that a right passage holds; what came back goes to FOLDER/answers.json (mode 0600). Nothing is sent to the gateway,
 so without --service its memory is not asked, and nothing is written to Notion or AuraDB. Output is counts, never a text, title or id. Run
@@ -31,7 +34,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from lifeos.platform.graph import graph_canon_search as canon, graph_tools  # noqa: E402
+from lifeos.platform.graph import graph_canon_search as canon, graph_jira_index, graph_tools  # noqa: E402
 from lifeos.platform.notion.notion_adapter import Client  # noqa: E402
 from tools.graph_index_sync import NAMES, SOURCE_NAMES, load_secrets  # noqa: E402
 
@@ -62,7 +65,7 @@ def score(rows):
 
 
 def without_the_test(path, copy, questions):
-    """Copy the file of the search without the pages that quote a question. -> how many pages that were"""
+    """Copy the file of the search without the pages and tickets that quote a question. -> how many of each that were"""
     with contextlib.closing(sqlite3.connect(path)) as held, contextlib.closing(sqlite3.connect(copy)) as db:
         held.backup(db)
         find = "SELECT DISTINCT p.page FROM passage p JOIN words w ON w.rowid = p.id WHERE instr(lower(w.text), ?)"
@@ -70,8 +73,24 @@ def without_the_test(path, copy, questions):
         for page in pages:
             db.execute("DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE page = ?)", (page,))
             db.execute("DELETE FROM passage WHERE page = ?", (page,))
+        tickets = 0
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'ticket'").fetchone():
+            for q in questions:
+                quote = "DELETE FROM ticket WHERE instr(lower(title || ' ' || passage), ?)"
+                tickets += db.execute(quote, (q.casefold(),)).rowcount
         db.commit()
-    return len(pages)
+    return len(pages), tickets
+
+
+def tickets_without_the_test(search, questions):
+    """The live word search of Jira without the tickets that quote a question, in the title or in the text."""
+    asked = [q.casefold() for q in questions]
+
+    def found(words, limit):
+        kept = lambda row: not any(q in f"{row['summary']}\n{row['text']}".casefold() for q in asked)
+        return [row for row in search(words, limit) if kept(row)]
+
+    return found
 
 
 def ask(state, row):
@@ -126,7 +145,16 @@ def service_state(environ):
     sources = {"notion": look.get("client"), "fetch": look["fetchers"].get("notion"), "people": people}
     jim_context.wire(env, about, {**sources, "todoist": None, "followup": None, "jira": jira.get("search_active")})
     state["jim_context"] = lambda: jim_context.run("jim_context", {}, about)
+    state["jira_list"] = jira.get("list")
     return env, state
+
+
+def fill_tickets(client, path, lister):
+    """Read and measure the Jira tickets that changed into the search's file. -> {"tickets", "unmeasured", "ticket_seconds"}"""
+    began = time.monotonic()
+    index = graph_jira_index.JiraIndex(canon.CanonSearch(client, path), lister)
+    index.refresh()
+    return {**index.counts(), "ticket_seconds": round(time.monotonic() - began)}
 
 
 def main(argv=None):
@@ -151,10 +179,15 @@ def main(argv=None):
         allow_missing_source=True,
     )
     path, out, rows = str(args.folder / "notion-search.db"), {}, []
+    if args.service and state["jira_list"]:
+        out.update(fill_tickets(client, path, state["jira_list"]))
     if args.ask:
         rows, copy = json.loads(args.ask.read_text()), str(args.folder / "asked.db")
-        out["pages_that_hold_the_test"] = without_the_test(path, copy, [r["question"] for r in rows])
+        held = without_the_test(path, copy, [r["question"] for r in rows])
+        out["pages_that_hold_the_test"], out["tickets_that_hold_the_test"] = held
         path = copy
+        if args.service and state.get("jira_text"):
+            state["jira_text"] = tickets_without_the_test(state["jira_text"], [r["question"] for r in rows])
     began = time.monotonic()
     search = canon.CanonSearch(client, path)
     out["open_seconds"] = round(time.monotonic() - began, 2)
@@ -165,6 +198,8 @@ def main(argv=None):
         if not args.service:
             graph_tools.wire({AURA[k]: secrets[k] for k in AURA}, state)
         state["canon_search"] = search
+        if state.get("jira_list"):  # as the gateway wires it, but no thread: the tickets are read already
+            state["jira_meaning"] = graph_jira_index.JiraIndex(search, state["jira_list"]).ask
         state["held"].get()  # the service has it before the first question comes
         alone = [ask(state, row) for row in rows]
         with concurrent.futures.ThreadPoolExecutor(4) as pool:

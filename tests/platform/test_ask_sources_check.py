@@ -5,6 +5,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 from lifeos.platform import memory_honcho
 from tools import ask_sources_check as check
@@ -38,9 +39,36 @@ class Score(unittest.TestCase):
                     db.execute("INSERT INTO passage VALUES (?, ?)", (n, "rule" if n == 3 else "test"))
                     db.execute("INSERT INTO words (rowid, text) VALUES (?, ?)", (n, text))
                 db.commit()
-            self.assertEqual(check.without_the_test(path, copy, ["which tail?"]), 1)
+            self.assertEqual(check.without_the_test(path, copy, ["which tail?"]), (1, 0))
             with contextlib.closing(sqlite3.connect(copy)) as db:
                 self.assertEqual(db.execute("SELECT text FROM words").fetchall(), [("Tails are blue.",)])
+
+    def test_the_tickets_are_read_into_the_index_and_one_that_quotes_a_question_is_not_asked(self):
+        from functools import partial
+
+        from tests.platform.test_graph_jira_index import TICKETS, Lister, Model
+
+        with tempfile.TemporaryDirectory() as folder:
+            path, copy = os.path.join(folder, "notion-search.db"), os.path.join(folder, "asked.db")
+            made = partial(check.canon.CanonSearch, embed=Model())
+            with mock.patch.object(check.canon, "CanonSearch", made):
+                out = check.fill_tickets(None, path, Lister(TICKETS))
+                self.assertEqual((out["tickets"], out["unmeasured"]), (4, 0))
+                check.without_the_test(path, copy, ["No ticket says this?"])
+                index = check.graph_jira_index.JiraIndex(made(None, copy), None)
+                found = index.ask("Did we tidy the paperwork?")
+                self.assertEqual(found[0]["key"], "LOS8-1")
+                self.assertEqual(check.without_the_test(path, copy, [found[0]["title"]]), (0, 1))
+                index = check.graph_jira_index.JiraIndex(made(None, copy), None)
+                self.assertNotIn("LOS8-1", [r["key"] for r in index.ask("Did we tidy the paperwork?")])
+
+    def test_a_ticket_found_live_that_quotes_a_question_is_not_shown(self):
+        rows = [
+            {"summary": "Kites", "text": "Asked: Which Tail? Blue."},
+            {"summary": "Kites", "text": "Tails are blue."},
+        ]
+        search = check.tickets_without_the_test(lambda words, limit: rows, ["which tail?"])
+        self.assertEqual(search(["tail"], 5), rows[1:])
 
     def test_the_service_mode_can_read_every_source_and_write_none(self):
         with tempfile.TemporaryDirectory() as folder:

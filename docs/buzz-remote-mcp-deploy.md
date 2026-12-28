@@ -227,6 +227,7 @@ sudo systemd-run --unit=lifeos-ask-test --collect --wait --pipe -q "${CREDS[@]}"
   -p MemoryMax=512M -p CPUQuota=100% -p TasksMax=64 -p RuntimeMaxSec=1800 \
   /usr/bin/python3 -s -B tools/ask_sources_check.py $T/run --ask $T/run/questions.json --service
 sudo cat $T/run/answers.json > "$QUESTIONS.answers.json"   # private to its owner; then everything under $T is removed
+sudo cat $T/run/notion-search.db > "$INDEX.tickets" && mv "$INDEX.tickets" "$INDEX"   # now with the Jira tickets: the index the release takes along
 ```
 
 **The page index goes along (LOS8-29).** The search behind `ask_sources` keeps what it read of the Notion pages in `notion-search.db` in the service's state folder. Without a finished one the gateway reads and measures every page itself and says "some pages are still loading" for about two hours. So set `INDEX` when the live file is missing, unfinished or made by other rules (`RULES` in `graph_canon_search.py`); leave it empty otherwise. The step copies the index, checks the copy (sound, same rules, every page read, at most 1 passage in 100 not measured) and stages it as the service's own file with mode 0600. The switch swaps it in while the service is stopped, as a file that is in use must not be replaced; that adds a second or two. The service then reads only what changed since. The one before stays as `notion-search.before.db`, one copy only, until the next swap.
