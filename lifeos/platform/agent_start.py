@@ -58,6 +58,7 @@ REPLY_MAX = 6100  # the Mac cuts a reply at 6,000 characters and says so
 # The dispatch text carried to the Mac and to Concord: the caller's task (at most 4,000 characters, the published limit) after the
 # gateway's tool-order preface (under 2,000). 8,000 always holds both, and is what the Mac's hold keeps, so nothing on the way cuts the task.
 DISPATCH_TEXT_MAX = 8000
+TICKET_BUSY = re.compile(r"^refused ticket_busy ([a-z0-9][a-z0-9_.-]{0,39})$")  # the agent that holds the ticket
 STARTED = re.compile(r"^started ([a-z0-9][a-z0-9_.-]{0,39}) orca$")
 OFFLINE_SSH_ERROR = re.compile(
     r"(?:could not resolve hostname|connection timed out|operation timed out|no route to host|network is unreachable|connection refused)",
@@ -210,6 +211,9 @@ def make(environ, run=subprocess.run, sleep=time.sleep, now=ct_stamp.stamp, mono
                     "app": waiting.group(3),
                     "click": waiting.group(4),
                 }
+            holder = TICKET_BUSY.match(first) if code else None
+            if holder:  # no window can take it while that agent holds the ticket
+                return {"state": "refused", "reason": "ticket_busy", "held_by": holder.group(1)}
             if (
                 code
                 in (

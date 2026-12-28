@@ -200,6 +200,18 @@ class OneWindowPerTicket(unittest.TestCase):
         )
         self.assertEqual((out["answer"], len(free.started)), ("started", 1))
 
+    def test_a_ticket_another_agent_holds_is_refused_with_its_name_and_never_moved_or_parked(self):
+        held = {"state": "refused", "reason": "ticket_busy", "held_by": "app-cc2"}
+        say = "Ticket LIFE-987 is held by APP-CC2; wait for its answer or use another ticket."
+        for screen, asked in (("idle", "vsc-cc1"), ("working", "vsc-cc2")):  # a busy window's stand-in is told the same
+            mac = self.live(held, screen=screen)
+            self.sibling(mac)
+            mac.hold = mock.Mock()
+            out, _ = self.go(mac, spawn=mock.Mock(side_effect=AssertionError("parked")))
+            self.assertEqual((out["answer"], out["held_by"], out["say"]), ("refused:ticket_busy", "app-cc2", say))
+            self.assertEqual([a[0] for a in mac.started], [asked])
+            mac.hold.assert_not_called()
+
     def test_a_window_that_is_not_promptable_goes_to_the_next_idle_one(self):
         mac = self.live({"state": "refused", "reason": "window_not_promptable"})
         self.sibling(mac)

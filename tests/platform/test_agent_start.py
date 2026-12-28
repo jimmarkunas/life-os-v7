@@ -451,6 +451,15 @@ class SeeAndCancel(unittest.TestCase):
             out = O.run("agent_dispatch", {**ARGS, "_client": client, "agent": "app-cc2"}, st)
             self.assertEqual((out["answer"], out["delivered"]), ("refused window_busy", False), client)
 
+    def test_a_ticket_another_agent_holds_names_that_agent_and_leaves_no_inbox_item(self):
+        for agent in ("app-cc2", "claude"):
+            out = dispatch(wired(Ssh({"start": (19, "refused ticket_busy vsc-cx1")})), agent=agent)
+            self.assertEqual((out["answer"], out["held_by"]), ("refused ticket_busy", "vsc-cx1"))
+            self.assertEqual(
+                out["say"], "Ticket LIFE-987 is held by VSC-CX1; wait for its answer or use another ticket."
+            )
+            self.assertNotIn("start_item", out)
+
     def test_nothing_running_and_a_partly_unreadable_list_are_said_plainly(self):
         self.assertEqual(self.run_op("agent_sessions", Ssh({"list": (0, "none_live")}))["sessions"], [])
         out = self.run_op("agent_sessions", Ssh({"list": (10, ROW)}))
