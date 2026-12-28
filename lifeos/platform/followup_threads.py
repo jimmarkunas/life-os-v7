@@ -54,7 +54,7 @@ def switched_on(environ=None):
 
 def person_in(outcome):
     """-> the person the words of an item seem to name, else None. A guess, never a fact."""
-    for pattern in (_NAMED_LAST, _NAMED_AFTER_VERB, _NAMED_OWNER, _NAMED_FIRST):
+    for pattern in (_NAMED_OWNER, _NAMED_LAST, _NAMED_AFTER_VERB, _NAMED_FIRST):
         found = pattern.search(str(outcome or "").strip())
         if found and not set(found.group(1).split()) & _NOT_A_NAME:
             return found.group(1)
