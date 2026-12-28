@@ -524,6 +524,28 @@ class OnePerson(unittest.TestCase):
             self.assertEqual(jim_context.person(name, state)["people"], [])
         self.assertEqual(jim_context.person("Dana Friend", state)["people"][0]["last_contact"], "2026-12-20")
 
+    def test_a_person_on_the_key_people_page_is_read_without_their_client_addresses(self):
+        day, state = date(2026, 12, 10), people_state()
+        at = lambda user, domain: user + chr(64) + domain  # noqa: E731 - built here, so no address stands in this file
+        rows = [
+            ("calendar", at("pat", "sample.invalid"), "Pat Sample", day, 1),
+            ("granola", at("pat", "bytalos.invalid"), "Pat Sample", day + timedelta(days=2), 1),
+            ("granola", at("pat", "tgpsample.invalid"), "Pat Sample", day + timedelta(days=9), 1),
+        ]
+        state["people_table"] = lambda _since: {"contacts": rows, "others": [], "fresh": {}}
+        got = jim_context.person("Pat Sample", state)["people"]
+        self.assertEqual([p["last_contact"] for p in got], ["2026-12-12"])  # never the client address's later day
+        rows.append(
+            ("calendar", "", "Pat Sample", day + timedelta(days=9), 1)
+        )  # the same meeting, listed with no address
+        rows.append(("granola", at("pat", "sample.invalid"), "Pat Sample", day + timedelta(days=9), 1))
+        got = jim_context.person("Pat Sample", state)["people"]
+        self.assertEqual([p["last_contact"] for p in got], ["2026-12-12"])
+        long = "former colleague, " * 8 + "now a client contact at TGP"  # the client is named past the cut shown
+        for words in ("client contact at TGP", long):
+            state["fetch"] = lambda _page, words=words: {"text": PAGE.replace("former colleague", words)}
+            self.assertEqual(jim_context.person("Pat Sample", state)["people"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
