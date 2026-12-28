@@ -727,6 +727,11 @@ def _clusters(rows, counts):
     return list(groups.values()), joined
 
 
+def _basis(ref):
+    """The one place a people link gets its label: a link that rests on a name alone is inferred."""
+    return "inferred" if gi.name_only(ref) else "confirmed"
+
+
 def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, dated=()):
     """-> (nodes, edges, person ids). `excluded` receives counts only; `proposals` the low-confidence facts and `info` per person
     {name, links, last, upcoming} for the Inbox suggestions: both hold names and stay in the private run."""
@@ -771,12 +776,12 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, 
         nodes[who] = {"kind": kind, field: value, **({"name": name[: gi.TEXT_LIMIT]} if name else {}), **more}
         return who
 
-    def edge(etype, src, dst, ref, day, basis="confirmed"):
+    def edge(etype, src, dst, ref, day):
         held = edges.get((etype, src, dst))
         if etype == "WORKS_AT" and held and held["evidence_at"] > day:
             return  # an older source never replaces a newer word of the same employer
         edges[(etype, src, dst)] = dict(
-            type=etype, src=src, dst=dst, ws="Personal", evidence_at=day, basis=basis, ref=ref
+            type=etype, src=src, dst=dst, ws="Personal", evidence_at=day, basis=_basis(ref), ref=ref
         )
 
     owner_suppressed = set()
@@ -872,7 +877,7 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, 
 def carry(existing_nodes, existing_edges):
     """-> (nodes, edges) of the people records the graph already holds, so a refresh that has no private file keeps them."""
     edges = [
-        {k: v for k, v in e.items() if k != "suppressed"}
+        {k: v for k, v in e.items() if k != "suppressed"} | ({"basis": "inferred"} if gi.name_only(e["ref"]) else {})
         for e in existing_edges.values()
         if not e["suppressed"]
         and f":{RUN}-" in e.get("ref", "")

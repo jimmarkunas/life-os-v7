@@ -84,7 +84,7 @@ def plan_restore(client, snapshot):
         held, held_edges, foreign = client.read_namespace(ns)
         if foreign:
             raise gi.Refused("NAMESPACE_OCCUPIED")
-        nodes, edges = gi.validate_all(saved["nodes"], saved["edges"])
+        nodes, edges = gi.validate_all(saved["nodes"], saved["edges"], stored=True)
         missing_nodes = {k: v for k, v in nodes.items() if k not in held}
         missing_edges = {k: v for k, v in edges.items() if k not in held_edges}
         conflicts = sum(1 for k in set(nodes) & set(held) if held[k] != nodes[k]) + sum(

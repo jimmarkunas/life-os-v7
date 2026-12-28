@@ -10,7 +10,7 @@ from datetime import datetime
 from unittest import mock
 
 from lifeos.platform.graph import graph_aura, graph_index as gi, graph_workspace as gw, graph_workspace_read as gwr
-from lifeos.platform.graph import graph_career_sources, graph_jfm_sources, graph_people_sources
+from lifeos.platform.graph import graph_career_sources, graph_jfm_sources, graph_people_sources, graph_tools
 from lifeos.platform.graph import graph_workspace_exclude as gwx, graph_workspace_sources as gws
 from lifeos.platform.graph.graph_sources import SourceError
 from tools import graph_workspace as tool
@@ -464,6 +464,41 @@ class RealArea(unittest.TestCase):
         self.assertEqual(report["rejected_by_source"]["memory:people2"], {"REAL_DATA_NOT_APPROVED": 2})
         self.assertTrue(report["fits_area"])
         self.assertNotIn("Made-up", json.dumps(report))
+
+    def test_a_link_by_name_only_is_inferred_in_both_graphs_and_a_reload_corrects_the_stored_ones(self):
+        person = {"name": "Alex Example", "email": "", "day": DAY, "mid": "", "mtitle": ""}
+        rows = [
+            {**person, "s": "contacts", "company": "Samplecorp", "email": "alex@example.com"},
+            {**person, "s": "linkedin", "company": "Examplecorp"},  # joined to the first by the name alone
+        ]
+        nodes, edges, people = graph_people_sources.people_records(rows, DAY)
+        [who] = people
+        wrong = [{**e, "basis": "confirmed"} for e in edges]
+        with self.assertRaisesRegex(gi.Refused, "VALUE_NOT_ALLOWED:basis"):
+            gi.validate_all(nodes, wrong)
+        expected = {"Samplecorp": "confirmed", "Examplecorp": "inferred"}
+        # the older index, which the lookup tool reads: it holds the wrong label, and a refresh that builds no people
+        # carries the rows over and corrects them
+        client, now = gi.MemoryClient(), datetime(2026, 12, 25)
+        client.write(gi.NS_PROD, *gi.validate_all(nodes, wrong, stored=True))
+        kept = graph_people_sources.carry(*client.read_namespace(gi.NS_PROD)[:2])
+        for load in ((nodes, edges), kept):
+            gi.apply(client, gi.MemoryStore(), gi.NS_PROD, *load, now)
+            held = client.read_namespace(gi.NS_PROD)[:2]
+            related = graph_tools.answer("graph_related", who, *held)["related"]
+            self.assertEqual({r["name"]: r["basis"] for r in related if r["type"] == "WORKS_AT"}, expected)
+        # the workspace graph: the stored rows are still read, so the load is not stopped, and it rewrites them
+        made = dict(workspace="Personal", source="contacts:people2", source_version=DAY)
+        records, links, rejected = gws.from_reader_output(nodes, edges, **made)
+        self.assertEqual(rejected, [])
+        self.assertEqual(gws.from_reader_output(nodes, wrong, **made)[2][0]["reason"], "VALUE_NOT_ALLOWED")
+        gw.apply(self.area, gw.NS_REAL, records, links)
+        for link in self.aura.links.values():
+            link["p"]["basis"] = "confirmed"  # as an earlier load wrote them
+        gw.apply(self.area, gw.NS_REAL, records, links)
+        names = {gw.record_id(r): r["name"] for r in records}
+        works = [e for e in self.area.read_area(gw.NS_REAL)[1].values() if e["type"] == "WORKS_AT"]
+        self.assertEqual({names[e["dst"]]: e["basis"] for e in works}, expected)
 
     def test_a_record_two_sources_hold_is_kept_once(self):
         career = gws.from_reader_output(

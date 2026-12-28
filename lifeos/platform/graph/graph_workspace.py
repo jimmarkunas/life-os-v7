@@ -249,7 +249,8 @@ def validate_node(node):
     return node
 
 
-def validate_link(link, ids):
+def validate_link(link, ids, stored=False):
+    """`stored`: a row the area already holds, which may date from before the name-match rule. The next load rewrites it."""
     kind = link.get("type")
     if kind not in LINKS:
         _refuse("EDGE_NOT_ALLOWED")
@@ -268,6 +269,8 @@ def validate_link(link, ids):
         if link[name] != UNKNOWN:
             _text(link[name], _DAY, name)
     if link["basis"] not in ("confirmed", "inferred") or (kind == "MAY_RELATE_TO" and link["basis"] != "inferred"):
+        _refuse("VALUE_NOT_ALLOWED", "basis")
+    if not stored and link["basis"] == "confirmed" and gi.name_only(link["source"]):
         _refuse("VALUE_NOT_ALLOWED", "basis")
     if link["confidence"] not in ("high", "medium", "low"):
         _refuse("VALUE_NOT_ALLOWED", "confidence")
@@ -340,9 +343,9 @@ class AuraArea:
             link = {"type": row["t"], "src": row["src"], "dst": row["dst"]}
             link.update({k: v for k, v in row["p"].items() if k not in ("ns", "id")})
             try:
-                if {row["ans"], row["bns"], row["p"].get("ns")} != {ns} or link_id(validate_link(link, nodes)) != row[
-                    "p"
-                ]["id"]:
+                if {row["ans"], row["bns"], row["p"].get("ns")} != {ns} or link_id(
+                    validate_link(link, nodes, stored=True)
+                ) != row["p"]["id"]:
                     raise gi.Refused("FOREIGN")
                 links[row["p"]["id"]] = link
             except (gi.Refused, KeyError):
