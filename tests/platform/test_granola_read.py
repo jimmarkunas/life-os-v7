@@ -221,9 +221,9 @@ class MeetingsOfOneName(unittest.TestCase):
 
         rows = [
             meeting(24, "TGP review with Pat Sample"),
-            meeting(23, "Weekly call", "Pat Sample", "someone@tgp.example"),
+            meeting(23, "Weekly call", "Pat Sample", "TGP Kite Team"),
             meeting(22, "Bytalos plan with Pat Sample"),
-            meeting(21, "Weekly call", "Pat Sample", "owner@bytalos.example"),
+            meeting(21, "Weekly call", "Pat Sample", "Bytalos Kite Team"),
             meeting(20, "Coffee", "Pat Sample"),
         ]
         with mock.patch.object(G, "call", lambda state, op, *a, **k: {"meetings": rows}):
