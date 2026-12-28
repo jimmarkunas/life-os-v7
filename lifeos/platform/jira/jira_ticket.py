@@ -32,7 +32,10 @@ WORK_JQL = (
 )
 WORK_FIELDS = "summary,status,priority,duedate,updated,statuscategorychangedate"
 OWED_PROJECTS = ("LIFE", "JFM")  # Personal only: a dated ticket of any other project is not read as owed
-OWED_JQL = f"project in ({', '.join(OWED_PROJECTS)}) AND assignee = currentUser() AND statusCategory != Done AND issuetype != Epic AND duedate is not EMPTY ORDER BY duedate ASC"
+OWED_JQL = (  # JFM is Jim's own board: a ticket there that nobody holds is his too
+    "((project = LIFE AND assignee = currentUser()) OR (project = JFM AND (assignee = currentUser() OR assignee is EMPTY))) "
+    "AND statusCategory != Done AND issuetype != Epic AND duedate is not EMPTY ORDER BY duedate ASC"
+)
 ACTIVE_JQL = 'project = JFM AND status = "In Progress" ORDER BY priority DESC, updated DESC'
 # every JFM project not yet done, To Do too: a current summary names its status, whatever it is
 OPEN_JQL = "project = JFM AND statusCategory != Done ORDER BY updated DESC"
