@@ -165,6 +165,26 @@ class GraphAnalyticsTests(unittest.TestCase):
             all(row.get("kind") and row.get("score") and row.get("workspaces") and row.get("evidence") for row in found)
         )
 
+    def test_findings_carry_every_field_the_briefing_reads_and_a_missing_one_is_dropped(self):
+        person = self.node("Person", "person")
+        company = self.node("Company", "company")
+        role = self.node("Role", "role")
+        meetings = [self.node("Meeting", f"meeting-{n}") for n in range(2)]
+        self.edge("WORKS_AT", person, company, "contacts:employment")
+        self.edge("AT", role, company, "notion:target-companies")
+        self.edge("ATTENDED", person, meetings[0], "calendar:personal")
+        self.edge("ATTENDED", person, meetings[1], "calendar:work", "2026-12-02")
+        today = date(2026, 12, 28)
+        found = gp.hints(partial(ga.analyze, enabled=True), self.nodes, self.links, ["Personal"], today)
+        self.assertEqual(len(found), 1)
+        self.assertIn("Next:", gp.text(found))  # the briefing text reads the fields without a KeyError
+        raw = ga.analyze(self.nodes, self.links, ["Personal"], today, enabled=True)[0]
+        for name in ("confirmed", "why_now", "effort", "next"):
+            lacking = {k: v for k, v in raw.items() if k != name}
+            self.assertEqual(
+                gp.hints(lambda *a, row=lacking: [row], self.nodes, self.links, ["Personal"], today), [], name
+            )
+
     def test_goal_patterns_need_cross_source_activity_and_open_task_evidence(self):
         goal_a = self.node("Goal", "goal-a", status="In Progress")
         meetings = [self.node("Meeting", f"meeting-{n}") for n in range(3)]
