@@ -752,6 +752,12 @@ def _drive_open(question, args, state):
     )
 
 
+def _stopped(args):
+    """True once the question that began a Drive call has ended without using it."""
+    event = args.get("_stop")
+    return isinstance(event, threading.Event) and event.is_set()
+
+
 def _drive_none(args, account, now, fetched=None):
     """Drive was asked and holds nothing that fits an ordinary question: no fact, and no 'could not be read' either."""
     note = args.get("_note")
@@ -895,7 +901,7 @@ def _asked(source, args, state, now):
                         return memory_router._LATE  # late: the router names it once, as could_not_be_read
                 except Exception:  # noqa: BLE001
                     return None
-                if not _drive_allowed(args, state, account, "drive_search"):
+                if not _drive_allowed(args, state, account, "drive_search") or _stopped(args):
                     return None
                 rows = found.get("results") if isinstance(found, dict) else None
                 fetched = found.get("fetched_at") if isinstance(found, dict) else None
@@ -942,6 +948,8 @@ def _asked(source, args, state, now):
 
                     mark = drive_text.PARSE_TURN.set(wait_turn)
                     try:
+                        if _stopped(args):  # the question is over: no file is opened for it
+                            return None
                         return read(account, h["id"], find, args["question"])
                     finally:
                         drive_text.PARSE_TURN.reset(mark)
@@ -2019,6 +2027,30 @@ def ask_sources(args, state):
 
 
 def _ask_sources(args, state):
+    """The question's answer. Drive may be started at its very beginning (see `_start_drive`); when the question ends
+    without using that call, `stop` tells it not to open any file."""
+    stop = threading.Event()
+    try:
+        return _answer_sources(args, state, stop)
+    finally:
+        stop.set()
+
+
+def _start_drive(question, args, state, now, end, note, stop):
+    """-> a running Drive call for an ordinary question, or None when Drive is not asked at all for this caller.
+
+    It starts beside the target lookup and the pages, and is the one Drive call of the question: `reason` later waits for
+    it instead of starting a second. It writes its notes to a page of its own, which the answer takes over only when Drive
+    is used, so a question that does not use it shows no trace of it."""
+    if any(JIRA_KEY.match(i) for i in RECORD_ID.findall(question)) or not _drive_open(question, args, state):
+        return None  # Jira owns a ticket key; both Drive rights stand before the first call
+    ident = next((i for i in RECORD_ID.findall(question) if not JIRA_KEY.match(i)), None)
+    own = {}
+    early = {**args, "_note": own, "_find": ident, "_quiet": True, "_due": end - TAIL_SECONDS, "_stop": stop}
+    return memory_router._start(lambda _q: _asked("drive", early, state, now), question), own, note
+
+
+def _answer_sources(args, state, stop):
     question = args.get("question")
     if not isinstance(question, str) or not 3 <= len(question) <= 500:
         raise GraphError("invalid_argument")
@@ -2059,6 +2091,7 @@ def _ask_sources(args, state):
     if canon and _canonical_allowed(args, state, SOURCE_TOOL["notion"]):  # it runs beside all that follows
         passages = memory_router._start(lambda q: canon.ask(q, note), question)
     end, late = began + ANSWER_SECONDS, {}
+    drive_early = _start_drive(question, args, state, now, end, note, stop) if natural else None
 
     def pages():
         got = memory_router._finish(passages, end) if passages else None
@@ -2181,6 +2214,21 @@ def _ask_sources(args, state):
     ident = next((i for i in RECORD_ID.findall(question) if not JIRA_KEY.match(i)), None) if natural else None
     args = {**args, "_note": note, "_find": ident, "_quiet": natural, "_due": end - TAIL_SECONDS}
     providers = {s: (lambda _q, s=s: _asked(s, args, state, now)) for s in order}
+    if drive_early and "drive" in order:  # the call that began with the question is the one Drive call
+
+        def drive_provider(_q):
+            running, own, shared = drive_early
+            got = memory_router._finish(running, end - TAIL_SECONDS)
+            if got is memory_router._LATE:
+                return got
+            for key, value in own.items():
+                if isinstance(value, set):
+                    shared.setdefault(key, set()).update(value)
+                else:
+                    shared[key] = value
+            return got
+
+        providers["drive"] = drive_provider
     if canon:
         providers["notion"] = lambda _q: pages()
     on_demand = _graph_reads_canonical(args, state)
