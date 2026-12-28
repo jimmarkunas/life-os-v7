@@ -150,15 +150,18 @@ def _native(link):
 
 
 def _finished(wiring, workspace, account, threads, now):
-    """-> (outcomes whose source says they are finished, rows whose source could not be read). One status call per
-    source, for the open rows behind it, under the scope's own live grant; a row that cannot be read stays open."""
+    """-> (outcomes whose every source link reads as done, rows a link of which could not be read, links that read as
+    done). One status call per source, for the open rows behind it, under the scope's own live grant. A row closes only
+    when every link on it is a ticket or task that reads as done; a meeting link, an open one or one that cannot be read
+    keeps it open."""
     asked = {}
     for t in threads:
         for ref in t.get("source_refs") or ():
             source, native = _native(ref)
             if source:
-                asked.setdefault(source, {}).setdefault(native, set()).add(t["outcome"])
-    ended, unread = set(), set()
+                asked.setdefault(source, set()).add(native)
+    states = {}  # (source, id) -> "done" | "open"; a link that was asked and is missing could not be read
+    checked = set()
     for source, keys in sorted(asked.items()):
         check = (wiring.status or {}).get(source)
         grant = next(
@@ -170,18 +173,30 @@ def _finished(wiring, workspace, account, threads, now):
             None,
         )
         if check is None or grant is None:
-            continue  # not asked: the row stays as it is today
+            continue  # not asked: its rows stay as they are today
+        checked.add(source)
         try:
-            states = check(grant.credential_ref, sorted(keys))
+            got = check(grant.credential_ref, sorted(keys))
         except Exception:  # noqa: BLE001 - a connector failure is counted, never its message
-            states = {}
-        for native, outcomes in keys.items():
-            state = states.get(native) if isinstance(states, dict) else None
-            if state == "done":
-                ended |= outcomes
-            elif state != "open":
-                unread |= outcomes
-    return ended, unread - ended
+            got = {}
+        got = got if isinstance(got, dict) else {}
+        states.update({(source, k): got[k] for k in keys if got.get(k) in ("done", "open")})
+
+    def said(ref):  # "done", "open", "unread" (asked, not answered) or "other" (no ticket or task, or not asked)
+        key = _native(ref)
+        return states.get(key, "unread") if key[0] in checked else "other"
+
+    marks = {t["outcome"]: [said(ref) for ref in t.get("source_refs") or ()] for t in threads}
+    ended = {o for o, m in marks.items() if m and all(state == "done" for state in m)}
+    unread = {o for o, m in marks.items() if o not in ended and "unread" in m}
+    done = {ref for t in threads for ref in t.get("source_refs") or () if said(ref) == "done"}
+    return ended, unread, done
+
+
+def _engineering(refs):
+    """True when every link of a row is an engineering Jira ticket (followup.link_ok): such a row is no commitment."""
+    refs = list(refs or ())
+    return bool(refs) and not any(followup.link_ok(r) for r in refs)
 
 
 def _cursor(store, workspace, account, source):
@@ -260,12 +275,27 @@ def reconcile(wiring, scope, live, now):
     for line in source_lines(workspace, report):
         print(line)
     open_rows = [t for t in wiring.store.threads(workspace, account) if t["resolution"] == "open"]
-    # a thread read from an engineering Jira ticket is no commitment: it leaves the projection and is closed
-    engineering = [t for t in open_rows if not all(followup.link_ok(r) for r in t.get("source_refs") or ())]
-    stored = [t for t in open_rows if all(followup.link_ok(r) for r in t.get("source_refs") or ())]
-    finished, unread = _finished(wiring, workspace, account, stored, now)  # a ticket Done or a task completed
+    # a thread read only from engineering Jira tickets is no commitment: it leaves the projection and is closed
+    engineering = [t for t in open_rows if _engineering(t.get("source_refs"))]
+    stored = [t for t in open_rows if not _engineering(t.get("source_refs"))]
+    finished, unread, done = _finished(wiring, workspace, account, stored, now)  # every link Done or completed
     counts["not_readable"] = len(unread)
-    evidence = [e for e in evidence if e.get("outcome_key") not in finished]
+    # a finished ticket in this read ends a stored row only when every link on that row is finished too
+    ended_links = {}
+    for e in evidence:
+        if e.get("ticket_ended"):
+            ended_links.setdefault(e.get("outcome_key"), set()).add(e.get("link"))
+    refs_of = {t["outcome"]: set(t.get("source_refs") or ()) for t in stored}
+    evidence = [
+        e
+        for e in evidence
+        if e.get("outcome_key") not in finished
+        and not (
+            e.get("ticket_ended")
+            and e.get("outcome_key") in refs_of
+            and not refs_of[e["outcome_key"]] <= ended_links[e["outcome_key"]] | done
+        )
+    ]
     evidence += [_stored_evidence(t) for t in stored if t["outcome"] not in finished]
     evidence = [e for e in evidence if e.get("outcome_key") and len(e["outcome_key"]) <= 120]
     projection = followup.project(evidence, now, workspace)

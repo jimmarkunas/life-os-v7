@@ -14,9 +14,10 @@ from tests.platform.test_followup_fetchers import FakeTodoist, N, env, fake_jira
 
 OUTCOME = "Dana Lee: the signed lease"
 JFM = f"{BASE}/browse/JFM-1"
+JFM2, LIFE, MEETING = f"{BASE}/browse/JFM-2", f"{BASE}/browse/LIFE-5", "https://notes.example.test/d/meeting-1"
 
 
-def seed(rig, link=JFM, outcome=OUTCOME, source="jira"):
+def seed(rig, link=JFM, outcome=OUTCOME, source="jira", links=None):
     row = {
         "identity_key": outcome,
         "outcome": outcome,
@@ -26,8 +27,8 @@ def seed(rig, link=JFM, outcome=OUTCOME, source="jira"):
         "checkpoint_at": "",
         "checkpoint_basis": "",
         "confidence": "medium",
-        "source_refs": [link],
-        "evidence_fp": digest(link),
+        "source_refs": links or [link],
+        "evidence_fp": digest(json.dumps(links or [link])),
     }
     rig.store.accept("personal", ACCOUNT, source, [row], "", T0 - timedelta(days=1), complete=False)
 
@@ -112,6 +113,7 @@ class Finished(unittest.TestCase):
         rows = [
             ("acct", "a" * 64, "waiting", "external", "waiting", "open", json.dumps([JFM]), "", None),
             ("acct", "b" * 64, "owed", "jim", "needs_action", "open", json.dumps([f"{BASE}/browse/LIFE-5"]), "", None),
+            ("acct", "c" * 64, "owed", "jim", "needs_action", "open", json.dumps([LIFE, MEETING]), "", None),
         ]
         answers = iter(([("personal|acct", json.dumps(payload), payload["generated_at"], "PASS")], rows))
 
@@ -128,7 +130,7 @@ class Finished(unittest.TestCase):
 
         with mock.patch.object(followup_threads.db, "connect", connect):
             _, grouped = followup_threads._read_personal()
-        self.assertEqual([t["thread_id"] for t in grouped["acct"]], ["a" * 64])
+        self.assertEqual([t["thread_id"] for t in grouped["acct"]], ["a" * 64, "c" * 64])  # a meeting link keeps it
 
     def test_d_a_task_gone_from_the_complete_open_list_ends_its_row(self):
         checks = F.build_status(env(), factories={"todoist": lambda *a: FakeTodoist([{"id": "11"}])})
@@ -142,6 +144,52 @@ class Finished(unittest.TestCase):
         seed(made, link="https://app.todoist.com/app/task/12", outcome="the deck to Robin Hale", source="todoist")
         counts = made.run()
         self.assertEqual((counts["closed_status"], resolutions(made)), (1, ["closed"]))
+
+    def test_f_a_row_closes_only_when_every_link_on_it_reads_as_done(self):
+        for links, answer, left, unread in (
+            ([JFM, JFM2], {"JFM-1": "done", "JFM-2": "open"}, "open", 0),
+            ([JFM, JFM2], {"JFM-1": "done"}, "open", 1),  # JFM-2 cannot be read: counted, the row stays
+            ([JFM, MEETING], {"JFM-1": "done"}, "open", 0),  # a meeting link is no ticket: the row stays
+            ([JFM, JFM2], {"JFM-1": "done", "JFM-2": "done"}, "closed", 0),
+        ):
+            made = rig({"jira": lambda ref, keys, answer=answer: answer})
+            seed(made, links=links)
+            counts = made.run()
+            self.assertEqual((resolutions(made), counts["not_readable"]), ([left], unread), links)
+            self.assertEqual(counts["closed_status"], 1 if left == "closed" else 0)
+
+    def test_g_a_finished_ticket_ends_only_a_row_every_link_of_which_is_finished(self):
+        for links, left in (([MEETING], "open"), ([JFM, MEETING], "open"), ([JFM, JFM2], "open"), ([JFM], "closed")):
+            made = rig()
+            seed(made, links=links)  # the same words as the finished ticket
+            made.rows["jira"] = [ticket(status="ended")]
+            made.run()
+            self.assertEqual(resolutions(made), [left], links)
+
+    def test_h_only_a_row_whose_every_link_is_an_engineering_ticket_closes(self):
+        made = rig()
+        seed(made, links=[LIFE, MEETING], outcome="the release notes for Dana Lee")
+        counts = made.run()
+        self.assertEqual((counts["closed_engineering"], resolutions(made)), (0, ["open"]))
+        made = rig()
+        seed(made, links=[LIFE, f"{BASE}/browse/LIFE-6"], outcome="the release notes")
+        self.assertEqual((made.run()["closed_engineering"], resolutions(made)), (1, ["closed"]))
+
+    def test_i_the_person_is_read_from_to_or_with_at_the_end_before_a_verb(self):
+        self.assertEqual(
+            [
+                followup_threads.person_in(w)
+                for w in (
+                    "Send Resume to Pat",
+                    "Share Budget with Dana Lee",
+                    "Pay Rent",
+                    "Update Notes",
+                    "Email Pat Sample: plan detail",
+                    "Call Dana about the lease",
+                )
+            ],
+            ["Pat", "Dana Lee", None, None, "Pat Sample", "Dana"],
+        )
 
     def test_e_a_reopened_ticket_comes_back_as_open(self):
         made = rig({"jira": lambda ref, keys: {"JFM-1": "done"}})
