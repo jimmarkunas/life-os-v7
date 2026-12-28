@@ -236,6 +236,27 @@ class AskJiraAndDrive(unittest.TestCase):
         )
         return asked, [f for f in out["facts"] if f["source"] == "drive"]
 
+    def test_jira_and_drive_never_cost_a_memory_its_place(self):
+        """Before both were asked for every question an answer held three memories; it still does, beside them."""
+        said = [f"The staging window memory number {n} is kept." for n in range(3)]
+        out = gt._gate(
+            {
+                "facts": [
+                    {"subject": s, "value": v, "source": s.split()[0].casefold(), "authority": a, "cite": s}
+                    for s, v, a in (
+                        ("Jira LOS8-901", "Done", "canonical"),
+                        ("Drive file Plan", "Tuesday", "canonical"),
+                        *((f"Honcho {n}", v, "derived") for n, v in enumerate(said)),
+                    )
+                ]
+            },
+            {},
+            {"question": "When is the staging window?", "_client": "x"},
+            True,
+        )
+        self.assertEqual([f["value"] for f in out["facts"] if f["source"] == "honcho"], said)
+        self.assertEqual({f["source"] for f in out["facts"]}, {"jira", "drive", "honcho"})
+
     def test_an_empty_drive_search_is_tried_once_with_fewer_words_and_only_a_file_holding_them_all_is_shown(self):
         asked, facts = self.drive_retry("The zorblat feeder gets a refill on Tuesday.")
         self.assertEqual(asked, ["zorblat feeder happen refill", "zorblat feeder refill"])
@@ -255,6 +276,8 @@ class AskJiraAndDrive(unittest.TestCase):
             ("What is in the zorblat crate version 2.1?", "The zorblat crate version 1.2 holds bolts."),
             ("What is in zorblat crate B?", "The zorblat crate C holds bolts."),
             ("How many zorblat crates did Jim order?", "Priya made the order of four zorblat crates."),
+            ("did jim happen to pay the zorblat crate deposit?", "Priya did pay the zorblat crate deposit."),
+            ("Jim should get which zorblat crate paint?", "Priya should get the blue zorblat crate paint."),
             ("does the zorblat crate go to lima on the next boat?", "The zorblat crate goes on the next boat to oslo."),
             (
                 "is the zorblat crate on the staging boat for Quill?",

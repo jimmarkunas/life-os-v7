@@ -686,8 +686,8 @@ def _drive_fewer(question, query):
 
 def _by_name(rows, question, ident=None):
     """The found files an ordinary question may open, in the order they are tried: those whose name holds a word of the
-    question, the ones that hold more of them first (drive_text._held counts as _drive_fits does), then the best of the rest,
-    found by their content only, as the last."""
+    question, the ones that hold more of them first (drive_text._held counts as _drive_fits does), then the rest,
+    found by their content only. They are read one at a time, and only while time is left."""
     asked = _drive_words(question)
     if ident and not any(str(ident).casefold() in str(r.get("name") or "").casefold() for r in rows):
         return rows[
@@ -695,7 +695,7 @@ def _by_name(rows, question, ident=None):
         ]  # an id that no file name holds: only the content can tell, so the three best are tried
     held = [(len(drive_text._held(str(r.get("name") or "").casefold(), asked)), r) for r in rows]
     named = [r for _, r in sorted((x for x in held if x[0]), key=lambda x: -x[0])]
-    return (named + [r for n, r in held if not n][:1])[:DRIVE_HITS]
+    return (named + [r for n, r in held if not n])[:DRIVE_HITS]
 
 
 def _drive_fits(name, part, question, retried=False):
@@ -1729,7 +1729,7 @@ def _on_topic(question, out, args, near, seconds):
 
 
 def _gate(out, state, args, remember):
-    """WP4: at most three cited facts, canonical first; for a natural question nothing already shown to this client shows
+    """WP4: at most three cited facts and one place more each for Jira and Drive, canonical first; for a natural question nothing already shown to this client shows
     again but the canonical status and the memories that answer, and a memory that answers keeps a place."""
     shown = state.setdefault("shown", {}).setdefault(args.get("_client"), set()) if remember else set()
     before = set(shown)
@@ -1766,7 +1766,9 @@ def _gate(out, state, args, remember):
         ),
         None,
     )  # a repeated question still answers with its canonical status, once
-    room = context_gate.MAX_ITEMS - bool(status)
+    # Jira and Drive are asked for every ordinary question and bring a place of their own: they never cost a memory its place
+    brought = {i["fact"]["source"] for i in got["items"] if not i["subject"].startswith("status ")} & {"jira", "drive"}
+    room = context_gate.MAX_ITEMS - bool(status) + (len(brought) if remember else 0)
     kept = _keep_memory(got["items"], room) if remember else got["items"][:room]
     if remember:
         keys, later = [i["key"] for i in kept], SHOWN.get()

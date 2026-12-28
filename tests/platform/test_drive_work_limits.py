@@ -48,13 +48,13 @@ class OneFileAtATime(unittest.TestCase):
         self.ask(question, drive)
         self.assertEqual(len(drive.reads), 1)  # the best one answered: no other file is downloaded
 
-    def test_a_file_found_by_its_content_only_is_opened_last_and_only_one(self):
+    def test_files_found_by_their_content_only_are_opened_last_and_three_in_all(self):
         files = [(f"Unrelated list {n}", "The irrigation timer runs at six.") for n in range(4)]
         drive = Drive([*files, ("Timer settings", "Nothing here.")])
         self.ask("What does the irrigation schedule say about the timer?", drive)
         names = [drive.files[int(i[1:])][0] for i in drive.reads]
         self.assertEqual(names[0], "Timer settings")  # its name has a word of the question
-        self.assertLessEqual(sum(n.startswith("Unrelated") for n in names), 1)
+        self.assertLessEqual(len(names), 3)
 
     def test_a_workbook_over_the_size_half_a_processor_parses_is_not_downloaded_unless_its_name_answers(self):
         question = "What does the irrigation schedule say about the timer?"
@@ -180,7 +180,7 @@ class OneFileAtATime(unittest.TestCase):
 
     def test_an_id_that_no_file_name_holds_keeps_the_three_tries(self):
         rows = [{"id": f"f0000000{n}", "name": f"Unrelated list {n}"} for n in range(5)]
-        self.assertEqual(len(gt._by_name(rows, "What does the plan say about SAMPLE-42?")), 1)  # content only: one
+        self.assertEqual(len(gt._by_name(rows, "What does the plan say about SAMPLE-42?")), 3)
         self.assertEqual(
             [r["id"] for r in gt._by_name(rows, "What does the plan say about SAMPLE-42?", "SAMPLE-42")],
             [r["id"] for r in rows[:3]],

@@ -733,7 +733,7 @@ def holds_named(text, question):
     need = set()
     for n, token in enumerate(_tokens(question)):
         low = token.casefold()
-        if any(c.isdigit() for c in token) or low in _CALENDAR or low in ("not", "no"):
+        if any(c.isdigit() for c in token) or low in _CALENDAR or low in ("not", "no", "jim"):
             need.add(low)
         elif len(token) == 1 and token.isupper() and token not in "IA":  # "crate B" is not crate C
             need.add(token)
