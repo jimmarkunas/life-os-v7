@@ -166,7 +166,8 @@ class JiraOwed(unittest.TestCase):
         )  # a count, and only of what the rules hold back
         tasks = [{"id": r["key"], "content": r["summary"], "labels": ["owed-to-jim"]} for r in self.ROWS[1:4]]
         got = jim_context._todoist(
-            {"todoist": lambda: {"tasks": [*tasks, {"content": "TGP, no label"}]}}, datetime.now()
+            {"todoist": lambda: {"tasks": [*tasks, {"content": "TGP, no label"}]}},
+            datetime(2026, 12, 15, tzinfo=timezone.utc),
         )
         self.assertEqual(([i["text"] for i in got["owed_to_jim"]["items"]], got["left_out"]), (["No date here"], 2))
 
