@@ -214,6 +214,27 @@ class Proactive(unittest.TestCase):
         self.assertTrue(all(s["evidence"] and all(e["source"] and e["seen"] for e in s["evidence"]) for s in shown))
         self.assertEqual(text.count("Sources:"), 3)
 
+    def test_due_date_breaks_score_ties_so_old_overdue_items_do_not_crowd_out_soon_work(self):
+        def signal(name, offset):
+            due = TODAY + timedelta(days=offset)
+            return gp._signal(
+                "risk",
+                [name],
+                f"Made-up item {name}",
+                "It needs review",
+                [{"source": "fixture:tasks", "seen_on": TODAY.isoformat()}],
+                "low",
+                {"Personal"},
+                TODAY,
+                due=due,
+                next_step="Review the made-up item",
+                facts=[name, due.isoformat()],
+            )
+
+        candidates = [signal("old-overdue", -40), signal("soon-three", 3), signal("soon-two", 2), signal("soon-one", 1)]
+        shown, _, _ = gp.brief(candidates, {}, TODAY)
+        self.assertEqual([row["key"] for row in shown], ["risk:soon-one", "risk:soon-two", "risk:soon-three"])
+
     def test_dismissed_signals_stay_out_even_after_a_reload_that_only_moves_the_source_day(self):
         cands = list(found().values())
         shown, memory, _ = gp.brief(cands, {}, TODAY)

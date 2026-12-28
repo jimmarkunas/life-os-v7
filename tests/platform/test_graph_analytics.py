@@ -3,6 +3,7 @@
 import unittest
 from datetime import date
 from functools import partial
+from unittest import mock
 
 from lifeos.platform.graph import (
     graph_analytics as ga,
@@ -128,6 +129,17 @@ class GraphAnalyticsTests(unittest.TestCase):
         self.assertIn("Sample person", item["sentence"])
         self.assertIn("Sample company", item["sentence"])
 
+    def test_an_employer_is_not_a_target_without_target_list_evidence(self):
+        person = self.node("Person", "person")
+        company = self.node("Company", "employer")
+        role = self.node("Role", "past-role")
+        meetings = [self.node("Meeting", f"meeting-{n}") for n in range(2)]
+        self.edge("WORKS_AT", person, company, "contacts:employment")
+        self.edge("AT", role, company, "notion:career-evidence")
+        self.edge("ATTENDED", person, meetings[0], "calendar:personal")
+        self.edge("ATTENDED", person, meetings[1], "calendar:work", "2026-12-02")
+        self.assertFalse(any(row["finding_kind"] == "repeat_contact_at_target" for row in self.analyze()))
+
     def test_source_copies_and_calendar_accounts_do_not_count_as_separate_systems(self):
         person = self.node("Person", "person")
         company = self.node("Company", "company")
@@ -197,7 +209,7 @@ class GraphAnalyticsTests(unittest.TestCase):
         task = self.node("Task", "task-b", status="To Do")
         meeting = self.node("Meeting", "meeting-b")
         self.edge("PART_OF", task, goal_b, "jira:tasks")
-        self.edge("ABOUT", meeting, goal_b, "calendar:personal", "2026-12-02")
+        self.edge("ABOUT", meeting, goal_b, "calendar:personal", "2026-08-02")
         found = self.analyze()
         by_kind = {row["finding_kind"]: row for row in found}
         self.assertEqual(by_kind["goal_activity_without_open_task"]["count"], 4)
@@ -216,7 +228,7 @@ class GraphAnalyticsTests(unittest.TestCase):
         open_task = self.node("Task", "task-quiet", source="jira:tasks", status="To Do")
         dated_activity = self.node("Page", "goal-activity")
         self.edge("PART_OF", open_task, quiet_goal, "jira:tasks", "2026-12-03")
-        self.edge("ABOUT", dated_activity, quiet_goal, "notion:goals", "2026-12-04")
+        self.edge("ABOUT", dated_activity, quiet_goal, "notion:goals", "2026-08-04")
         [item] = [
             row
             for row in self.analyze()
@@ -224,6 +236,105 @@ class GraphAnalyticsTests(unittest.TestCase):
         ]
         self.assertEqual(item["score"], 2)
         self.assertEqual(item["sources"], ["jira", "notion"])
+
+    def test_goal_rule_stays_silent_when_an_open_ticket_is_moving(self):
+        goal = self.node("Goal", "moving-goal", status="In Progress")
+        task = self.node("Task", "moving-task", status="In Progress")
+        meeting = self.node("Meeting", "old-meeting")
+        self.edge("PART_OF", task, goal, "jira:jfm", "2026-08-01")
+        self.edge("ABOUT", meeting, goal, "calendar:personal", "2026-08-02")
+        self.assertFalse(any(row["finding_kind"] == "goal_task_without_activity" for row in self.analyze()))
+
+    def test_synthetic_bridge_cluster_and_unused_experience_patterns_are_actionable(self):
+        company_a = self.node("Company", "target-a")
+        company_b = self.node("Company", "target-b")
+        role_a = self.node("Role", "role-a")
+        role_b = self.node("Role", "role-b")
+        person = self.node("Person", "bridge-person")
+        self.edge("AT", role_a, company_a, "notion:target-companies")
+        self.edge("AT", role_b, company_b, "notion:target-companies")
+        self.edge("WORKS_AT", person, company_a, "drive:people2", "2026-11-01")
+        self.edge("WORKED_FOR", person, company_b, "drive:people2", "2026-10-01")
+
+        former_a = self.node("Person", "former-a")
+        former_b = self.node("Person", "former-b")
+        self.edge("WORKED_FOR", former_a, company_a, "drive:people2", "2026-09-01")
+        self.edge("WORKED_FOR", former_b, company_a, "drive:people2", "2026-10-01")
+
+        skill = self.node("Skill", "sample-skill")
+        unused_role = self.node("Role", "unused-role")
+        unused_company = self.node("Company", "unused-target")
+        experience = self.node("Experience", "sample-experience")
+        outcome = self.node("Outcome", "sample-outcome")
+        evidence = self.node("Evidence", "sample-evidence")
+        work_evidence = self.node("Evidence", "work-evidence")
+        self.edge("AT", unused_role, unused_company, "notion:target-companies")
+        self.edge("REQUIRES", unused_role, skill, "notion:career-evidence")
+        self.edge("DEMONSTRATES", experience, skill, "drive:people2", "2026-11-02")
+        self.edge("LED_TO", experience, outcome, "drive:people2", "2026-11-03")
+        self.edge("SUPPORTED_BY", outcome, evidence, "notion:career-evidence", "2026-11-04")
+        self.edge("SUPPORTED_BY", experience, work_evidence, "notion:career-evidence", "2026-11-04")
+
+        found = self.analyze()
+        kinds = {row["finding_kind"] for row in found}
+        self.assertTrue({"person_bridges_targets", "former_colleague_cluster", "unused_experience_fit"} <= kinds)
+        for row in found:
+            self.assertGreaterEqual(row["score"], 2)
+            self.assertIn("dated assertions", row["sentence"])
+            self.assertTrue(row["sources"] and row["dates"])
+
+    def test_usefulness_ranking_caps_each_rule_at_six_of_twenty(self):
+        rows = [
+            {
+                "key": f"skill-{n}",
+                "finding_kind": "multi_job_skill_match",
+                "priority": 40 - n,
+                "score": 3,
+                "count": 2,
+                "dates": ["2026-12-01"],
+            }
+            for n in range(10)
+        ]
+        rows.extend(
+            {
+                "key": f"contact-{n}",
+                "finding_kind": "repeat_contact_at_target",
+                "priority": 30 - n,
+                "score": 3,
+                "count": 2,
+                "dates": ["2026-12-01"],
+            }
+            for n in range(10)
+        )
+        rows.extend(
+            {
+                "key": f"goal-{n}",
+                "finding_kind": "goal_task_without_activity",
+                "priority": 20 - n,
+                "score": 2,
+                "count": 1,
+                "dates": ["2026-11-01"],
+            }
+            for n in range(10)
+        )
+        rows.extend(
+            {
+                "key": f"company-{n}",
+                "finding_kind": "company_across_sources",
+                "priority": 10 - n,
+                "score": 2,
+                "count": 1,
+                "dates": ["2026-10-01"],
+            }
+            for n in range(10)
+        )
+        with mock.patch.object(ga, "_cross_source_findings", return_value=rows):
+            found = ga.analyze([], [], ["Personal"], date(2026, 12, 28), enabled=True)
+        self.assertEqual(len(found), ga.MAX_FINDINGS)
+        counts = {
+            kind: sum(row["finding_kind"] == kind for row in found) for kind in {row["finding_kind"] for row in found}
+        }
+        self.assertLessEqual(max(counts.values()), ga.PER_RULE)
 
     def test_company_finding_needs_two_source_categories(self):
         company = self.node("Company", "company")

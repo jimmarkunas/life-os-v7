@@ -300,7 +300,14 @@ def hints(fn, nodes, links, allowed, today):
     except Exception:  # analytics must never stop the briefing
         return []
     scope = _scope(allowed)
-    return [s for s in (found if isinstance(found, list) else []) if _fit(s, scope)]
+    hints = []
+    for row in found if isinstance(found, list) else []:
+        if not isinstance(row, dict):
+            continue
+        signal = {**row, "score": row.get("priority", row.get("score"))}
+        if _fit(signal, scope):
+            hints.append(signal)
+    return hints
 
 
 def _fit(s, scope):
@@ -340,7 +347,12 @@ def brief(candidates, memory, today, degraded=()):
     """-> (the signals to show, at most three; the new `memory`; the text). `memory` maps key to what Jim answered, or to
     what was shown: {"disp", "print", "until"}. Nothing is shown without a source or twice with the same evidence."""
     memory, shown = dict(memory or {}), []
-    for s in sorted(candidates, key=lambda s: (-s["score"], s["key"])):
+
+    def due_distance(signal):
+        due = _day(signal.get("due"))
+        return (1, 0) if due is None else (0, abs((due - today).days))
+
+    for s in sorted(candidates, key=lambda s: (-s["score"], due_distance(s), s["key"])):
         if not s["evidence"] or s["score"] < 3:
             continue
         old = memory.get(s["key"])
