@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from lifeos.edge.granola import gran_helper as gh
+from lifeos.imessage.alerts_endpoint import GRAN_WAIT
 from lifeos.interview import transcript as contract
 
 DOC = "11111111-2222-4333-8444-555555555555"
@@ -165,11 +166,11 @@ class Helper(unittest.TestCase):
             fake = Fake(panels=panels)  # every call takes its whole limit: the slowest a sync can be
             reply, _ = self.call({"op": "sync", "nonce": "n"}, fake, clock=lambda f=fake: sum(f.waits))
             self.assertEqual((reply["ok"], reply["panels"], reply["documents"]), (True, flag, 2))
-            self.assertEqual(fake.waits, [35, 35, 14])
-            self.assertLessEqual(sum(fake.waits), gh.SYNC_BUDGET)
+            self.assertEqual(fake.waits, [35, 35, 6])
+            self.assertLessEqual(sum(fake.waits) + 5, GRAN_WAIT)  # 5 s left for the final database counts
         fake, started = Fake(), []
-        late = lambda: started.append(1) or (sum(fake.waits) + 12 if len(started) > 1 else 0)  # noqa: E731
-        reply, _ = self.call({"op": "sync", "nonce": "n"}, fake, clock=late)  # 12 s went elsewhere first
+        late = lambda: started.append(1) or (sum(fake.waits) + 4 if len(started) > 1 else 0)  # noqa: E731
+        reply, _ = self.call({"op": "sync", "nonce": "n"}, fake, clock=late)  # 4 s went elsewhere first
         self.assertEqual((reply["ok"], reply["panels"], fake.waits), (True, "skipped", [35, 35]))
 
     def test_a_failed_sync_is_a_fixed_code_and_never_the_cli_output(self):
