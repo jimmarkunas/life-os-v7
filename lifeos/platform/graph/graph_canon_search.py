@@ -31,6 +31,8 @@ from lifeos.platform.notion.notion_adapter import Client, NotionError
 # career evidence. The page above them is no root: health, money, tokens and client notes hang there too, and
 # the pages on how Jim writes hold family stories and words of clients. Nor is the brand
 # page: courses, saved libraries and design files of others hang there.
+# Below those, added Dec 2026: single safe pages from beside and below the roots, never a branch that holds anything
+# doubtful: brand and design, how posts are written, Bytalos design, and two operations notes.
 ROOTS = (
     "ea9c199fb5ea9986",
     "4edeae72df22ed16",
@@ -45,6 +47,30 @@ ROOTS = (
     "6464953a8c12f1e4",
     "c2a13090e34a33ba",
     "f860db6bc6b164dd",
+    "faa255759f770994",
+    "238ae5409423b8dc",
+    "d6432003da5ac948",
+    "717469d2a57ea8dd",
+    "0c5c5732f48677cf",
+    "b965ccd72c3f93d7",
+    "63bc1a099b4f485a",
+    "b12a91f11fec8be7",
+    "18e9afbfb07c0433",
+    "ac8d875d865cace2",
+    "98e7bcf2adfa1a8b",
+    "8ea58d35ad6a15bc",
+    "e3ecef07c8075788",
+    "33bc24a024031935",
+    "e47a68f7c7135c61",
+    "e46fc288b0a7ea9a",
+    "49302b980ec9bb60",
+    "639785c874bb0699",
+    "4b210fcd42f5418d",
+    "25f1c76bebdfdfe3",
+    "a08fadc67bc0d59b",
+    "e261bc6fb7483834",
+    "8ba741346d8bdc1a",
+    "3627cef02b0e4c53",
 )
 # A table of job adverts. The listing leaves out most of its older rows; they are counted and not read.
 ADVERTS = ("33d643ff4fa4edb4",)
