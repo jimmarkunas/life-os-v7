@@ -65,7 +65,6 @@ ROOTS = (
     "e46fc288b0a7ea9a",
     "49302b980ec9bb60",
     "639785c874bb0699",
-    "4b210fcd42f5418d",
     "25f1c76bebdfdfe3",
     "a08fadc67bc0d59b",
     "e261bc6fb7483834",
