@@ -489,6 +489,18 @@ class Calendar(unittest.TestCase):
         self.assertNotIn("summary", fields)
         self.assertNotIn("self@example.com", json.dumps(graph))
 
+    def test_the_graph_loader_gets_one_work_calendar_and_one_drive_file(self):
+        fake = FakeGoogle()
+        state = {"creds": creds_for, "opener": fake}
+        args = {"account": "bytalos", "time_min": T0, "time_max": T1, "_client": "graph-refresh"}
+        first = G.run("calendar_events", args, state)["results"][0]
+        self.assertTrue("summary" in first and first["attendees"])
+        with self.assertRaises(G.GoogleError):
+            G.run("calendar_events", {**args, "calendar_id": "other@example.com"}, state)
+        search = {"account": "personal", "query": "made-up", "_client": "graph-refresh"}
+        self.assertTrue(G.run("drive_search", {**search, "_client": "claude-chat"}, state)["results"])
+        self.assertEqual(G.run("drive_search", search, state)["results"], [])
+
     def test_calendar_events_passes_an_opaque_page_token_to_google(self):
         client, fake = google()
         client.calendar_events("personal", T0, T1, page_token="next-page")
