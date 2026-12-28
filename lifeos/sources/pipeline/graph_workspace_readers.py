@@ -78,6 +78,12 @@ class Rows:
         row = {"kind": kind, "ws": self.ws, "key": ident, "source": self.source}
         row["source_version"] = found.group(0) if found else self.today
         row.update({name: value for name, value in fields.items() if value})
+        title = gw.title_name(kind, row)
+        if kind in gw.TITLE_KINDS:
+            for field in ("title", "statement", "text"):
+                row.pop(field, None)
+        if title:
+            row["name"] = title
         self.records.setdefault(gw.record_id(row), row)
         return gw.record_id(row)
 

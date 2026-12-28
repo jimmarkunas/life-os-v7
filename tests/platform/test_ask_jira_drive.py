@@ -95,10 +95,79 @@ class AskJiraAndDrive(unittest.TestCase):
                 self.assertTrue(drive_text.barred(variant), variant)
             self.assertFalse(drive_text.barred("Zeta Plan"))
 
-    def test_a_client_name_late_in_a_long_ticket_keeps_the_whole_ticket_out(self):
-        late = {**ROWS[0], "key": "LOS8-903", "text": ROWS[0]["text"] + " filler" * 2000 + " TGP"}
-        out = self.ask("When is the staging window?", jira_text=lambda words, n: [late])
-        self.assertFalse([f for f in out["facts"] if f["source"] == "jira"])
+    def shown(self, row):
+        out = self.ask(
+            "When is the staging window?", jira_text=lambda words, n: [{**ROWS[0], "summary": "Notes", **row}]
+        )
+        return [f for f in out["facts"] if f["source"] == "jira"]
+
+    def test_only_what_is_shown_is_checked_for_a_client_name_and_a_title_with_one_keeps_the_ticket_out(self):
+        base = ROWS[0]["text"]
+        self.assertTrue(
+            self.shown({"text": base + "\n" + "filler " * 2000 + "\nTGP"})
+        )  # elsewhere in the ticket: shown
+        self.assertFalse(self.shown({"text": "The staging window is Friday for TGP."}))  # in the passage: out
+        self.assertFalse(self.shown({"summary": "Staging window for TPG", "text": base}))  # in the title: out whole
+        self.assertTrue(self.shown({"text": "The staging window is Friday, set in ChatGPT1 and chat-gpt."}))
+
+    def test_a_passage_that_may_not_be_shown_gives_way_to_the_next_best_one_once(self):
+        two = "The staging window is Friday for TGP.\nThe staging window is Tuesday evening."
+        got = self.shown({"text": two})
+        self.assertTrue(got and "Tuesday" in got[0]["value"] and "TGP" not in got[0]["value"])
+
+    def test_words_like_credential_secret_and_restricted_pass_but_a_secret_value_a_card_and_email_text_do_not(self):
+        word = "The staging window is Tuesday; the credential list and the restricted secret rows are checked."
+        self.assertTrue(self.shown({"text": word}))
+        for line in (
+            "The staging window password: hunter2value",
+            "The staging window card 4012 8888 8888 1881 is Tuesday",
+            "Re: the staging window is Tuesday",
+            "From: someone@example.com the staging window is Tuesday",
+        ):
+            self.assertFalse(self.shown({"text": line}), line)
+
+    def test_a_value_goes_out_with_its_label_in_a_table_column_on_the_next_line_and_in_a_code_block(self):
+        answer = "The staging window is Tuesday."
+        for text in (
+            f"| API key | Value |\n| --- | --- |\n| sample123 | {answer} |",  # the column under the heading
+            f"| Note | Password |\n| --- | --- |\n| {answer} | sample123 |\n| other | abc9 |",
+            f"{answer}\n\nAPI key:\nsample123",  # the label on one line, the value on the next
+            f"{answer}\n\n## Passwords\n\n- sample123",  # a heading over a list
+            f"{answer}\n\nThe API key\n```\nsample123\n```",  # a label over a code block
+            f"{answer}\n\n### Token\n\n    sample123",
+        ):
+            got = self.shown({"text": text})
+            self.assertTrue(got and "Tuesday" in got[0]["value"], text)
+            self.assertNotIn("sample123", got[0]["value"], text)
+
+    def test_a_heading_table_title_or_short_line_that_holds_the_name_of_a_secret_hides_all_that_hangs_under_it(self):
+        answer = "The staging window is Tuesday."
+        for text in (
+            f"{answer}\n\n## API key values\n- sample123\n- other456",  # a heading over a list
+            f"| Note | API key value |\n| --- | --- |\n| {answer} | sample123 |",  # a table titled with the name
+            f"{answer}\n\n### Tokens in rotation\n\n- sample123\n\nThe token is sample123.",
+            f"{answer}\n\n## Token values\n\nThe token is sample123.\nmore sample123",  # a sentence too
+            f"{answer}\n\nRecovery codes for the staging account:\nsample123\nother456",
+            f"{answer}\n\n## Private key backup\n```\nsample123\n```\nmore sample123\n\n## Other",
+        ):
+            got = self.shown({"text": text})
+            self.assertTrue(got and "Tuesday" in got[0]["value"], text)
+            self.assertNotIn("sample123", got[0]["value"], text)
+        plain = "The credential list and the restricted secret rows are checked.\nThe staging window is Tuesday evening"
+        self.assertIn("Tuesday", self.shown({"text": plain})[0]["value"])  # the three words alone are no label
+
+    def test_a_line_with_a_secrets_name_and_something_like_its_value_goes_out_but_plain_work_sentences_stay(self):
+        answer = "The staging window is Tuesday."
+        for line in ("My password was Tuesday9.", 'The API key equals "blue"', "The token is sample123."):
+            got = self.shown({"text": f"{answer}\n{line}"})
+            self.assertTrue(got and "Tuesday" in got[0]["value"], line)
+            self.assertNotIn(line[:20], got[0]["value"], line)
+        for line in (
+            "The token was renewed in LOS8-30.",
+            "Rotate the API key every 90 days.",
+            "PR #2745 checks tokens on Dec 27, 2026.",
+        ):
+            self.assertEqual(drive_text.labelled(f"{answer}\n{line}"), f"{answer}\n{line}")  # nothing is left out
 
     def test_two_shared_words_do_not_make_an_answer_to_a_longer_question(self):
         out = self.ask(

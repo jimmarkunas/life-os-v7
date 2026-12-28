@@ -710,18 +710,19 @@ def _jira_text(args, state, now):
     if not _canonical_allowed(args, state, SOURCE_TOOL["jira"]):
         return None
     facts = []
-    # a ticket whose whole text (all of it, every comment) meets a G2 rule stays out: client matter, email text, secrets
-    rows = [r for r in rows if not graph_workspace_exclude.left_out({"summary": r["summary"], "text": r["text"]})]
-    # a word is rare when at most half of five or more tickets found hold it (none is rare when every ticket holds all of
-    # them: then all count). A short question needs all its rare words in one ticket; a longer one most of its words and
-    # one rare word, so two words every ticket shares never make an answer
+    # a ticket whose title names TGP or TPG stays out whole; for the rest only what would be shown is checked (below)
+    rows = [r for r in rows if not graph_workspace_exclude.TGP.search(r["summary"])]
     held = {r["key"]: drive_text._held(f"{r['summary']} {r['text']}".casefold(), asked) for r in rows}
     rare = {w for w in asked if sum(w in h for h in held.values()) <= len(rows) // 2} if len(rows) >= 5 else set()
     rare = rare or set(asked)
     need = jira_ticket.needed(len(asked))
     for row in rows:
-        text = drive_text.safe(f"{row['summary']}\n{row['text']}")
+        text = drive_text.safe(drive_text.labelled(f"{row['summary']}\n{row['text']}"))
+        # a line that may not be shown (TGP, email text, a secret value) is never the answer: the next best line is
+        text = "\n".join(x for x in text.split("\n") if not graph_workspace_exclude.shown_left_out("", x))
         part = drive_text.passage(text, question, None, FACT_MAX)
+        if part and graph_workspace_exclude.shown_left_out(row["summary"], part):  # still a doubt: nothing is shown
+            part = ""
         said = drive_text._held(f"{row['summary']} {part}".casefold(), asked)
         if part and (rare <= said if len(asked) <= SHORT else len(said) >= need and said & rare):
             facts.append((len(said), row["updated"], row, part))
