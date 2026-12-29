@@ -6,6 +6,7 @@
 Output is counts and fixed codes, never a value. Exit codes: 0 done, 1 failed."""
 
 import argparse
+import hashlib
 import json
 import os
 import pathlib
@@ -16,6 +17,17 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from lifeos.platform import brain_host, google_read  # noqa: E402
 from lifeos.sources.pipeline.graph_workspace_readers import SECRETS  # noqa: E402
 from tools.graph_index_sync import NAMES, load_secrets  # noqa: E402
+
+
+def quiet(value):
+    """The counts with every source as its kind and a mark: an id of a page or a file never reaches the server's log."""
+    if isinstance(value, dict):
+        return {quiet(k): quiet(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [quiet(v) for v in value]
+    if isinstance(value, str) and value.startswith(("notion:", "notiondb:", "drive:")):
+        return value.split(":")[0] + ":" + hashlib.sha256(value.encode()).hexdigest()[:8]
+    return value
 
 
 def main(argv=None, out=print):
@@ -35,7 +47,7 @@ def main(argv=None, out=print):
         )
         login = load_secrets(NAMES) if args.apply and args.live else None
         result = load.refresh(readers, career, login and (login["uri"], login["user"], login["pw"]))
-        out(json.dumps({"mode": "live" if login else "dry-run", **result}))
+        out(json.dumps({"mode": "live" if login else "dry-run", **quiet(result)}))
         return 0
     except (Exception, SystemExit) as error:  # noqa: BLE001  its text may hold a name
         out(json.dumps({"failed": type(error).__name__}))
