@@ -26,7 +26,7 @@ ROWS, MOST, SHOWN, NAMES, DEPTH = 2000, 2, 25, 10, 3
 _IN = gwr._RECORD  # the area, the caller's workspaces and nothing hidden: the same wall as every other read
 RECORDS = (
     f"MATCH (n:WsRecord) WHERE {_IN.format(v='n')} AND n.kind = $kind "
-    "AND ($targets = [] OR n.source IN $targets OR n.route IS NOT NULL OR n.tier IS NOT NULL) "
+    "AND ($targets = [] OR n.source IN $targets OR n.visa_route IS NOT NULL OR n.search_tier IS NOT NULL) "
     "RETURN n.ws AS ws, properties(n) AS n ORDER BY n.id LIMIT $limit"
 )
 _TIE = " AND ".join(_IN.format(v=v) for v in "arb") + " AND a.ws = r.ws AND b.ws = r.ws"
@@ -302,9 +302,10 @@ def _day(row):
     return day.isoformat() if day else "unknown"
 
 
-def _fact(subject, value, row, *more):
-    """One fact. `row` is the record or link that says it; `more` are the other links it rests on, each named as well."""
-    cites = list(dict.fromkeys((r["source"], _day(r)) for r in (row, *more)))
+def _fact(subject, value, row, *more, aside=()):
+    """One fact. `row` is the record or link that says it; `more` are the other links it rests on, each named as well.
+    `aside`: links behind a detail that says itself when it is inferred, so they do not make the fact inferred."""
+    cites = list(dict.fromkeys((r["source"], _day(r)) for r in (row, *more, *aside)))
     return {
         "subject": subject,
         "value": value,
@@ -336,13 +337,18 @@ def _now(tie, today):
 
 
 def _list(rows):
-    names = [r["name"] for r in rows if r.get("name")]
-    more = len(rows) - min(len(names), NAMES)
+    names = list(dict.fromkeys(r["name"] for r in rows if r.get("name")))
+    more = len({r.get("name") or r["id"] for r in rows}) - min(len(names), NAMES)
     return "; ".join(names[:NAMES]) + (f"; and {more} more" if more else "")
 
 
 def _names(ties):
-    return ", ".join(dict.fromkeys(t["b"].get("name") or "unnamed" for t in ties))
+    """The names at the far end of some links; one that rests on a guess says so."""
+    said = {}
+    for tie in ties:
+        name = tie["b"].get("name") or "unnamed"
+        said[name] = said.get(name, True) and tie["r"].get("basis") == "inferred"
+    return ", ".join(name + (" (inferred)" if guess else "") for name, guess in said.items())
 
 
 def _industries(graph, companies):
@@ -354,24 +360,35 @@ def _industries(graph, companies):
 
 
 def _source(row):
-    """The plain name of a row's source on the approved list, and whether only a name ties the two."""
+    """The plain name of a row's source on the approved list, and whether the tie is only a match by name or mail domain."""
     name = next(
         (n for items in gw.G2_LIST.values() for n, labels in items.items() if row["source"] in labels), "source"
     )
-    return name + (", matched by name only" if row["source"].endswith(gp.NAME_MATCH) else "")
+    return name + (", inferred" if row["source"].endswith(gp.NAME_MATCH) else "")
 
 
 def _squeezed(text):
     return {re.sub(r"[^a-z0-9]", "", w) for w in re.split(r"[\s,;/()]+", str(text or "").lower())}
 
 
+# the word a question uses -> the field the target list fills on a Company (graph_workspace.COMPANY_TARGET_FIELDS)
+MARKS = {"route": "visa_route", "tier": "search_tier", "markets": "markets"}
+
+
+def _mark(company, word):
+    """What the target list says, as text: one value, or several with commas between them."""
+    value = company.get(MARKS[word])
+    return ", ".join(map(str, value)) if isinstance(value, list) else str(value or "")
+
+
 def _carry(companies, field, question, exact):
     """The companies marked with the values asked for (`exact`), with a value the question names, else with any."""
-    have = [c for c in companies if c.get(field)]
+    have = [c for c in companies if _mark(c, field)]
     if exact:
-        return [c for c in have if exact & _squeezed(c[field])]
+        return [c for c in have if exact & _squeezed(_mark(c, field))]
     said = f" {norm(question)} "
-    return [c for c in have if len(norm(c[field])) > 1 and f" {norm(c[field])} " in said] or have
+    values = {c["id"]: [norm(v) for v in re.split(r"[,;]", _mark(c, field))] for c in have}
+    return [c for c in have if any(len(v) > 1 and f" {v} " in said for v in values[c["id"]])] or have
 
 
 def _marks(question):
@@ -379,6 +396,7 @@ def _marks(question):
     codes = {c.replace("-", "").lower() for c in _CODE.findall(question)}
     tiers = set(re.findall(r"\btier[- ](\d|one|two|three|four|[a-d])\b", question.lower()))
     tiers |= {str(_COUNT[t]) for t in tiers if t in _COUNT} | ({"1", "a"} if _TOP.search(question) else set())
+    tiers |= {f"{word}{t}" for t in tiers for word in ("t", "tier")}  # written T1 or Tier1 in the list
     asked = (("route", _ROUTE, codes), ("tier", _TIER, tiers))
     return [(field, exact) for field, pattern, exact in asked if exact or pattern.search(question)]
 
@@ -389,7 +407,7 @@ def contacts(graph, question, today):
         return [], ["no target company is in the graph"]
     kept, said = companies, []
     for field, exact in _marks(question):
-        unmarked = sum(not c.get(field) for c in companies)
+        unmarked = sum(not _mark(c, field) for c in companies)
         if unmarked == len(companies):
             return [], [f"no target company in the graph carries a {field}, so it cannot be filtered by {field}"]
         fits = {c["id"] for c in _carry(companies, field, question, exact)}
@@ -419,8 +437,8 @@ def contacts(graph, question, today):
         reached.add(company["id"])
         line = industries.get(company["id"], ())
         words = how[tie["type"]] if _now(tie, today) else f"until {tie['r']['true_until']}: {how[tie['type']]}"
-        marks = [f"{f} {company[f]}" for f in ("route", "tier") if company.get(f)]
-        marks += [f"industry {', '.join(t['b']['name'] for t in line)}"] if line else []
+        marks = [f"{word} {_mark(company, word)}" for word in MARKS if _mark(company, word)]
+        marks += [f"industry {_names(line)}"] if line else []
         value = "; ".join(
             [
                 f"{words} {company.get('name') or 'a company with no name recorded'}",
@@ -428,7 +446,7 @@ def contacts(graph, question, today):
                 f"from the {_source(tie['r'])}",
             ]
         )
-        facts.append(_fact(person["name"], value, tie["r"], company, *(t["r"] for t in line)))
+        facts.append(_fact(person["name"], value, tie["r"], company, aside=[t["r"] for t in line]))
     facts.sort(key=lambda f: (f["value"], f["subject"]))
     said += [f"{unnamed} contacts have no name recorded"] if unnamed else []
     alone = [c for c in kept if c["id"] not in reached]
@@ -467,8 +485,8 @@ def tasks(graph, question, today):
     keys = [f"JFM-{number}" for project, number in _TICKET.findall(question) if project == "JFM"]
     goals = graph.records("Goal")
     if keys:
-        ids = {f"Personal/{kind}:{id_key(kind.lower(), k)}" for k in keys for kind in ("Goal", "Task")}
-        tops = [r for r in (*goals, *graph.records("Task")) if r["id"] in ids]
+        ids = {f"Personal/{kind}:{id_key(kind.lower(), k)}" for k in keys for kind in ("Goal", "Project", "Task")}
+        tops = [r for r in (*goals, *graph.records("Project"), *graph.records("Task")) if r["id"] in ids]
         if not tops:
             return [], [f"{', '.join(keys)} is not in the graph"]
     else:
@@ -587,7 +605,7 @@ def met(graph, question, today):
     companies = list({t["b"]["id"]: t["b"] for ties in jobs.values() for t in ties}.values())
     fits = {c["id"] for c in companies}
     for field, exact in _marks(question):
-        if not any(c.get(field) for c in companies):
+        if not any(_mark(c, field) for c in companies):
             return [], [f"none of their companies carries a {field}, so they cannot be filtered by {field}", *said]
         fits &= {c["id"] for c in _carry(companies, field, question, exact)}
     facts, no_company, no_industry = [], 0, 0
@@ -605,12 +623,11 @@ def met(graph, question, today):
             [
                 f"met {link['seen_on']}" + (f": {meeting['name']}" if meeting.get("name") else ""),
                 *([f"{len(times)} meetings in this period"] if len(times) > 1 else []),
-                "company "
-                + (", ".join(w["b"].get("name") or "with no name" for w in work) if work else "not recorded"),
-                "industry " + (", ".join(dict.fromkeys(t["b"]["name"] for t in lines)) if lines else "not recorded"),
+                "company " + (_names(work) if work else "not recorded"),
+                "industry " + (_names(lines) if lines else "not recorded"),
             ]
         )
-        facts.append(_fact(person["name"], value, link, *(t["r"] for t in (*work, *lines))))
+        facts.append(_fact(person["name"], value, link, aside=[t["r"] for t in (*work, *lines)]))
     facts.sort(key=lambda f: (f["seen"], f["subject"]), reverse=True)
     said.append(f"{len(seen)} people met, {len(facts)} fit what was asked")
     said += [f"company not recorded for {no_company} of them"] if no_company else []

@@ -4,7 +4,10 @@ from datetime import date
 from unittest import mock
 
 from lifeos.platform.graph import graph_life_key, graph_questions as gq, graph_tools as gt, graph_workspace as gw
+from lifeos.platform.graph import graph_workspace_sources as gws
+from lifeos.sources.pipeline import graph_workspace_career, graph_workspace_jira, graph_workspace_readers as gwn
 from tests.platform.test_graph_proactive import link, node, rid
+from tests.platform import test_graph_workspace_career_projects as made, test_graph_workspace_readers as lists
 from tests.platform.test_graph_workspace import FakeAura
 from tools.graph_workspace import made_up_access
 
@@ -74,12 +77,15 @@ class World(FakeAura):
         other = add("Person", "zed", "Zed Partner", ws="Bytalos", source="calendar:work")
         desk = add("Meeting", "desk", "Made-up desk talk", ws="Bytalos", source="calendar:work")
         tie("ATTENDED", other, desk, source="calendar:work", seen=-4)
-        nodes, links = gw.validate_all(n, k)
+        self.hold(n, k)
+        self.kite, self.oak, self.elm = (self.nodes[rid(c)] for c in (kite, oak, elm))
+        self.kite.update(visa_route="H-1B", search_tier="Tier 1", markets="A, B")
+        self.elm.update(visa_route="TN", search_tier="Tier 2")
+
+    def hold(self, records, links):
+        nodes, links = gw.validate_all(records, links)
         self.nodes = {i: {**r, "id": i, "ns": gw.NS_REAL} for i, r in nodes.items()}
         self.links = {i: {"t": e["type"], "p": e, "src": e["src"], "dst": e["dst"]} for i, e in links.items()}
-        self.kite, self.oak, self.elm = (self.nodes[rid(c)] for c in (kite, oak, elm))
-        self.kite.update(route="H-1B", tier="Tier 1")
-        self.elm.update(route="TN", tier="Tier 2")
 
     def run(self, text, mode, **q):
         assert text in gq.STATEMENTS and mode == "READ" and q["ns"] == gw.NS_REAL
@@ -87,7 +93,9 @@ class World(FakeAura):
         spaces = gw.WORKSPACES if self.leak else q["ws"]
         seen = {i: n for i, n in self.nodes.items() if n["ws"] in spaces and not n["suppressed"]}
         if text == gq.RECORDS:
-            marked = lambda n: not q["targets"] or n["source"] in q["targets"] or n.get("route") or n.get("tier")
+            marked = lambda n: (
+                not q["targets"] or n["source"] in q["targets"] or n.get("visa_route") or n.get("search_tier")
+            )
             return [{"ws": n["ws"], "n": n} for n in seen.values() if n["kind"] == q["kind"] and marked(n)]
         rows = [
             {"type": e["t"], "ws": e["p"]["ws"], "r": e["p"], "a": seen[e["src"]], "b": seen[e["dst"]]}
@@ -124,7 +132,7 @@ class Questions(unittest.TestCase):
         self.assertEqual(
             rows,
             [
-                "Ana Example | works at Made-up Kite; route H-1B; tier Tier 1; industry Cartography; from the LinkedIn export"
+                "Ana Example | works at Made-up Kite; route H-1B; tier Tier 1; markets A, B; industry Cartography; from the LinkedIn export"
             ],
         )
         self.assertIn("1 of 3 target companies carry no route; 2 target companies fit", notes)
@@ -133,11 +141,11 @@ class Questions(unittest.TestCase):
         self.assertEqual(self.ask("Which contacts do I have at H-1B companies?")[0], rows)
         self.assertEqual(self.ask("Who do I know at cartography companies?")[0], rows)
         rows, _ = self.ask("Which contacts work at my target companies?")
-        self.assertIn("Ben Example | works at Made-up Oak; from the contacts, matched by name only", rows)
+        self.assertIn("Ben Example | works at Made-up Oak; from the contacts, inferred", rows)
 
     def test_a_mark_no_company_carries_is_named_and_nothing_is_filled_in(self):
         for company in (self.world.kite, self.world.elm):
-            company.pop("route")
+            company.pop("visa_route")
         rows, notes = self.ask("Who do I know at companies with a visa route?")
         self.assertEqual(
             (rows, notes), ([], "no target company in the graph carries a route, so it cannot be filtered by route")
@@ -241,6 +249,55 @@ class Questions(unittest.TestCase):
         self.assertEqual(self.world.sent, [])
         self.world.leak = True  # a row of another workspace refuses the whole answer
         self.assertEqual(self.ask(question, "partner"), "unavailable")
+
+    def test_the_loaders_own_rows_answer_the_questions(self):
+        """The rows come from the real readers and the real merge, so a name or shape that changes there fails here."""
+        day = TODAY.isoformat()
+        choice = lambda name: {"type": "select", "select": {"name": name}}
+        columns = {
+            "Name": {"type": "title", "title": [{"plain_text": "Made-up employer"}]},
+            "Visa Route": choice("TN, H-1B"),
+            "Search Tier": choice("Tier 1"),
+            "Markets": {"type": "multi_select", "multi_select": [{"name": "North"}, {"name": "South"}]},
+        }
+
+        class Targets(lists.Notion):
+            def query_data_source(self, source_id, body):
+                return {"results": [{"id": "r1", "properties": columns, "last_edited_time": day}], "has_more": False}
+
+        ids = {gwn.page_mark(lists.LIVE): lists.LIVE}
+        targets = gwn.database(
+            Targets(), lists.rows("Personal", TARGET), tuple(ids), "Company", "co", ids, gwn.TARGET_COLUMNS
+        )
+        career = graph_workspace_career.records([made.career_row()], day)
+        steps = [
+            made.task(f"JFM-{n}", "JFM-201", f"Made-up step {n}", due)
+            for n, due in ((202, "2027-03-01"), (203, "2027-02-01"), (204, None))
+        ]
+        top = made.Jira([made.epic("JFM-101", "Made-up project")], [made.task("JFM-201", "JFM-101", due=None)], steps)
+        records, links, rejected, _ = gws.combine(
+            [gws.from_source_rows(*part[:2]) for part in (career, targets, graph_workspace_jira.records(top, day))]
+        )
+        self.assertEqual(rejected, [])
+        firm = next(r for r in records if r["kind"] == "Company")
+        ana = node("Person", "ana", source=PEOPLE, name="Ana Example")
+        talk = node("Meeting", "talk", source="calendar:people2", name="Made-up talk")
+        links += [link("WORKS_AT", ana, firm, source=PEOPLE), link("ATTENDED", ana, talk, source="calendar:people2")]
+        self.world.hold([*records, ana, talk], links)
+        marks = "route TN, H-1B; tier Tier 1; markets North, South; industry Made-up industry (inferred)"
+        for question in ("Who do I know at companies with a TN route?", "Who do I know at tier 1 companies?"):
+            rows, notes = self.ask(question)
+            self.assertEqual(rows, [f"Ana Example | works at Made-up employer; {marks}; from the LinkedIn export"])
+            self.assertIn("1 target companies fit", notes)
+        self.assertIn("industry Made-up industry (inferred)", self.ask("Who did I meet this month?")[0][0])
+        order = [e for e in links if e["type"] == "DUE_BEFORE"]
+        self.assertTrue(order)
+        for key, most in (("JFM-101", 4), ("JFM-201", 3)):
+            names = [r.split(" | ")[0].split(" ", 1)[1] for r in self.ask(f"What is still open under {key}?")[0]]
+            self.assertEqual((len(names), names[:2]), (most, ["Made-up step 203", "Made-up step 202"]))
+            for edge in order:  # the order shown is the order the loader linked
+                first, then = (self.world.nodes[edge[end]]["name"] for end in ("src", "dst"))
+                self.assertLess(names.index(first), names.index(then))
 
     def through(self, question, run, base):
         with (
