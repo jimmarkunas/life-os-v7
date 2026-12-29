@@ -218,9 +218,33 @@ def pages(client, rows, approved, ids):
     return rows.done()
 
 
-def database(client, rows, approved, kind, field, ids):
-    """One approved data source, read by its id: a record for each row's title. One filed under an archive never
-    counts."""
+# The target-company list's columns, kept on its Company records: field -> column. The Notes column is read by the
+# exclusion step only; its text is never kept.
+TARGET_COLUMNS = {"visa_route": "Visa Route", "search_tier": "Search Tier", "markets": "Markets"}
+
+
+def _prop_text(prop):
+    """The short text of one Notion property: a choice, the choices of a multi-select, or plain text. Else empty."""
+    if not isinstance(prop, dict):
+        return ""
+    for name in ("select", "status"):
+        if isinstance(prop.get(name), dict):
+            return str(prop[name].get("name") or "")
+    if isinstance(prop.get("multi_select"), list):
+        return ", ".join(str(o.get("name") or "") for o in prop["multi_select"] if isinstance(o, dict))
+    for name in ("rich_text", "title"):
+        if isinstance(prop.get(name), list):
+            return "".join(str(c.get("plain_text") or "") for c in prop[name] if isinstance(c, dict))
+    return ""
+
+
+def _short(text):
+    return " ".join(text.split())[: gi.TEXT_LIMIT]
+
+
+def database(client, rows, approved, kind, field, ids, columns=None):
+    """One approved data source, read by its id: a record for each row's title, and the `columns` it keeps as short
+    text (field -> column). One filed under an archive never counts."""
     if len(approved) != 1:
         raise Unavailable("SOURCE_INCOMPLETE")
     source = _read(client, "data_sources", ids.get(approved[0]))
@@ -234,7 +258,9 @@ def database(client, rows, approved, kind, field, ids):
                 continue
             ident = key(field, term(name) if kind == "Skill" else name)
             raw = _words(row.get("properties") or {})
-            rows.keep(kind, ident, row.get("last_edited_time"), raw, name=name[: gi.TEXT_LIMIT])
+            props = row.get("properties") or {}
+            kept = {f: _short(_prop_text(props.get(c))) for f, c in (columns or {}).items()}
+            rows.keep(kind, ident, row.get("last_edited_time"), raw, name=name[: gi.TEXT_LIMIT], **kept)
     return rows.done()
 
 
@@ -405,6 +431,9 @@ def tasks(client, rows):
             rows.leave("Task", "WORKSPACE_UNCLEAR")  # its project is not in the list the login sees
             continue
         if own != (rows.ws == "Bytalos") or (not own and project.lower() not in PERSONAL_PROJECTS):
+            rows.leave(
+                "Task", "TASK_OTHER_WORKSPACE"
+            )  # counted, so a source with 0 records says how many it passed over
             continue
         due = str((task.get("due") or {}).get("date") or "")[:10]
         rows.keep(
@@ -444,7 +473,7 @@ def followups(connect, rows, now, named=None):
                 raise Unavailable("SOURCE_INCOMPLETE")
             fresh.append(str(scope)[len(workspace) + 1 :])
         if not fresh:  # nothing stored for this workspace: the store was never filled, which is not the same as empty
-            raise Unavailable("SOURCE_INCOMPLETE")
+            raise Unavailable("FOLLOWUPS_NOT_COLLECTED")  # today's collection run reads the personal workspace only
         threads = []
         if fresh:
             more = "" if named is None else ", t.owner, t.outcome, t.checkpoint_basis, o.checkpoint_at"
@@ -551,8 +580,8 @@ def readers(environ, now, load_secrets, named=None, jira_factory=None):
     def research(source, approved):
         return lambda: pages(notion(), rows("Bytalos", source), approved, with_subpages(notion(), approved, ids()))
 
-    def base(source, approved, kind, field):
-        return database(notion(), rows("Personal", source), approved, kind, field, ids())
+    def base(source, approved, kind, field, columns=None):
+        return database(notion(), rows("Personal", source), approved, kind, field, ids(), columns)
 
     def career_evidence():
         from lifeos.sources.pipeline import graph_workspace_career as career
@@ -585,7 +614,9 @@ def readers(environ, now, load_secrets, named=None, jira_factory=None):
         ("Personal", "career evidence"): career_evidence,
         ("Personal", "Jira work and move tickets"): jira_projects,
         ("Personal", "skills and tools"): lambda: base("notion:skills-and-tools", SKILLS_AND_TOOLS, "Skill", "skill"),
-        ("Personal", "target companies"): lambda: base("notion:target-companies", TARGET_COMPANIES, "Company", "co"),
+        ("Personal", "target companies"): lambda: base(
+            "notion:target-companies", TARGET_COMPANIES, "Company", "co", TARGET_COLUMNS
+        ),
         ("Personal", "target companies workbook"): lambda: workbook(
             google(), rows("Personal", "drive:target-companies")
         ),

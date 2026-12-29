@@ -158,6 +158,7 @@ def records(jira, today):
     for start in range(0, len(task_keys), 40):
         chunk = ", ".join(task_keys[start : start + 40])
         subtasks.extend(search(jira, f"parent in ({chunk}) ORDER BY key ASC", TASK_FIELDS))
+    by_parent = {}
     for issue in subtasks:
         fields = issue.get("fields") if isinstance(issue, dict) else None
         key = issue.get("key") if isinstance(issue, dict) else None
@@ -196,4 +197,26 @@ def records(jira, today):
             "PART_OF", gw.record_id(node), gw.record_id({"kind": "Task", "ws": "Personal", "key": parent_id}), today
         )
         links[gw.link_id(edge)] = edge
+        if "due" in node:
+            by_parent.setdefault(parent, []).append(node)
+    for edge in due_order(by_parent, today):
+        links[gw.link_id(edge)] = edge
     return list(kept.values()), list(links.values()), rejected
+
+
+def due_order(by_parent, today):
+    """DUE_BEFORE links between the dated sub-tasks of one ticket: each sub-task to every one of the next later date.
+    Two with the same date have no order. Both dates are the ticket's own, so the link is confirmed."""
+    out = []
+    for nodes in by_parent.values():
+        days = {}
+        for node in nodes:
+            days.setdefault(node["due"], []).append(node)
+        ordered = [days[day] for day in sorted(days)]
+        for earlier, later in zip(ordered, ordered[1:], strict=False):
+            out += [
+                _link("DUE_BEFORE", gw.record_id(a), gw.record_id(b), today)
+                for a in sorted(earlier, key=gw.record_id)
+                for b in sorted(later, key=gw.record_id)
+            ]
+    return out

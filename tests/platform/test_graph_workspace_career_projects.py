@@ -110,6 +110,14 @@ class CareerReader(unittest.TestCase):
             ([gw.record_id(r) for r in again], again_links, again_rejected),
         )
 
+    def test_a_company_is_tied_to_its_industry_as_a_guess(self):
+        rows, links = career.records([career_row()], TODAY)[:2]
+        by_kind = {(e["type"], e["basis"]) for e in links if e["type"] == "IN_INDUSTRY"}
+        self.assertEqual(by_kind, {("IN_INDUSTRY", "confirmed"), ("IN_INDUSTRY", "inferred")})
+        inferred = next(e for e in links if e["type"] == "IN_INDUSTRY" and e["basis"] == "inferred")
+        self.assertTrue(inferred["src"].split("/", 1)[1].startswith("Company:"))
+        gw.validate_all(rows, links)
+
     def test_existing_review_filter_remains_in_force(self):
         draft = career_row(**{"Status": {"select": {"name": "Draft"}}})
         no_resume = career_row(**{"On resume": {"select": {"name": "No"}}})
@@ -308,6 +316,26 @@ class ProjectReader(unittest.TestCase):
         self.assertEqual([item["reason"] for item in rejected], ["TGP_LEFT_OUT"])
         self.assertTrue(any("parent in (JFM-201)" in query for query in jira.queries))
         self.assertFalse(any(row.get("key") == id_key("task", "JFM-203") for row in rows))
+        gw.validate_all(rows, links)
+
+    def test_dated_subtasks_of_one_ticket_are_chained_by_due_date(self):
+        parent = task("JFM-201", "JFM-101", "Made-up parent task")
+        late = task("JFM-203", "JFM-201", "Made-up late", "2027-03-01")
+        early = task("JFM-202", "JFM-201", "Made-up early", "2027-02-01")
+        same = task("JFM-204", "JFM-201", "Made-up same day", "2027-03-01")
+        undated = task("JFM-205", "JFM-201", "Made-up undated", None)
+        rows, links, _ = projects.records(
+            Jira([epic("JFM-101", "Made-up project")], [parent], [late, early, same, undated]), TODAY
+        )
+        ident = {r["name"]: gw.record_id(r) for r in rows if r["kind"] == "Task"}
+        order = {(e["src"], e["dst"]) for e in links if e["type"] == "DUE_BEFORE"}
+        self.assertEqual(
+            order,
+            {
+                (ident["Made-up early"], ident["Made-up late"]),
+                (ident["Made-up early"], ident["Made-up same day"]),
+            },
+        )
         gw.validate_all(rows, links)
 
     def test_only_explicit_jira_epic_links_make_project_to_goal_links(self):
