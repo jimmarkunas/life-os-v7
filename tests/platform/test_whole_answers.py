@@ -147,9 +147,7 @@ class SubTasks(unittest.TestCase):
                 return _reply({"issues": dated})
             return _reply({"issues": [parent]})
 
-        rows = jira_ticket.text_searcher("https://jira.example", "agent", "t", opener)(
-            ["kite", "launch", "plan"], 5
-        )
+        rows = jira_ticket.text_searcher("https://jira.example", "agent", "t", opener)(["kite", "launch", "plan"], 5)
         self.assertEqual([k["key"] for k in rows[0]["subtasks"]], ["JFM-13", "JFM-11", "JFM-12", "JFM-14"])
         line = jira_ticket.subtask_lines(rows[0])
         self.assertIn("JFM-11 To Do, due 2027-01-15: Buy the string; JFM-12 To Do, due 2027-02-01", line)
@@ -164,9 +162,7 @@ class SubTasks(unittest.TestCase):
             asked.append(request.full_url)
             return _reply({"issues": [_issue("JFM-10", "Kite launch plan")]})
 
-        rows = jira_ticket.text_searcher("https://jira.example", "agent", "t", opener)(
-            ["kite", "launch", "plan"], 5
-        )
+        rows = jira_ticket.text_searcher("https://jira.example", "agent", "t", opener)(["kite", "launch", "plan"], 5)
         self.assertEqual((jira_ticket.subtask_lines(rows[0]), len(asked)), ("", 3))
 
 
