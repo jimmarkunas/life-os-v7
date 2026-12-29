@@ -136,6 +136,8 @@ def dispatch(relay, name, args, who):
             raise BuzzError("invalid_argument")
         return {"ok": True, "contract": CONTRACT, "operation": "capabilities", "data": capabilities(relay, who)}
     op, comm, a = args.get("operation"), args.get("community"), mcp_access.operation_arguments(args); comm = buzz_production.default_for(who, comm, name == "buzz_publish" or op in NEEDS_COMMUNITY, PRIVATE_ONLY)
+    if op == "brain_find" and isinstance(a, dict) and isinstance(a.get("query"), dict):
+        a = {**a, "query": json.dumps(a["query"])}  # a client may send the query as an object
     if set(args) - set(FROZEN[name][1]) or not isinstance(op, str) or op not in (READ if name == "buzz_read" else PUBLISH):
         raise BuzzError("unknown_operation", operation=op[:64], valid=mcp_access.valid_operations(who, name, READ, ROUTES, PUBLISH, DISABLED)) if isinstance(op, str) and not set(args) - set(FROZEN[name][1]) else BuzzError("invalid_argument")
     if name == "buzz_publish":
