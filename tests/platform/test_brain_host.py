@@ -7,6 +7,7 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
@@ -62,6 +63,20 @@ class Scope(unittest.TestCase):
             {(c, "personal", t) for c in chats for t in B.OPS}
             | {(f"{c}-{t}", t, "brain_find") for c in chats for t in ("bytalos", "tgp")},
         )
+
+
+class Query(unittest.TestCase):
+    def test_a_query_may_come_as_json_text_or_as_an_object(self):
+        from lifeos.buzz import mcp
+
+        got, (about, params, _) = [], mcp.READ["brain_find"]
+        op = {"brain_find": (about, params, lambda relay, comm, a: (got.append(a["query"]), None))}
+        who = {"communities": (), "scopes": ("buzz:read",), "client": "made-up"}
+        with mock.patch.dict(mcp.READ, op):
+            for query in ({"kind": "Task"}, '{"kind": "Task"}'):
+                call = {"operation": "brain_find", "arguments": {"query": query}}
+                mcp.dispatch(SimpleNamespace(keys={}), "buzz_read", call, who)
+        self.assertEqual(got, ['{"kind": "Task"}'] * 2)
 
 
 class Reads(unittest.TestCase):
