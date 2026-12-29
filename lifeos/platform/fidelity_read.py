@@ -48,6 +48,7 @@ CODES = frozenset(
         "not_fidelity",
         "second_item_refused",
         "consent_changed",
+        "product_not_ready",
     }
 )  # the only words a failure may carry; anything else becomes provider_unreachable
 
@@ -131,6 +132,17 @@ def _currency(row):
     return code.upper() if isinstance(code, str) and len(code) == 3 and code.isalpha() else MISSING
 
 
+def _refusal_word(error):
+    """A fixed word for a refused call: product_not_ready only for Plaid's error_code PRODUCT_NOT_READY on a 400, else
+    provider_refused. The body is read only to compare that one code; none of it is kept or shown."""
+    try:
+        parsed = json.loads(error.read().decode("utf-8")) if error.code == 400 else None
+    except (OSError, ValueError, AttributeError):
+        parsed = None
+    code = parsed.get("error_code") if isinstance(parsed, dict) else None
+    return "product_not_ready" if code == "PRODUCT_NOT_READY" else "provider_refused"
+
+
 def https_transport(path, body, *, opener=urllib.request.urlopen):
     """POST one allowlisted read to the pinned host. -> Answer. Any failure is ReadFailed with a fixed word."""
     if path not in READS:
@@ -141,8 +153,8 @@ def https_transport(path, body, *, opener=urllib.request.urlopen):
     try:
         with opener(request, timeout=TIMEOUT) as reply:
             parsed = json.loads(reply.read().decode("utf-8"))
-    except urllib.error.HTTPError:
-        raise ReadFailed("provider_refused") from None
+    except urllib.error.HTTPError as error:
+        raise ReadFailed(_refusal_word(error)) from None
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         raise ReadFailed("provider_unreachable") from None
     if not isinstance(parsed, dict):
@@ -415,11 +427,17 @@ class FidelityReader:
             )
         listed = {row.get("account_id") for row in _rows(holdings_body, "accounts")}
         unheld = {aliases[account] for account in aliases if account not in covered}
-        empty = any(
-            b["type"] == "investment" and b["account"] in unheld and b["current"] not in (0, MISSING) for b in balances
-        )
-        if not set(allowed) <= listed or empty:  # money in an account with nothing listed in it is never ok
+        by_alias = {account: alias for account, alias in aliases.items()}
+        if not set(allowed) <= listed:  # an account the answer does not list at all
             partial.append("holdings")
+        for b in balances:  # money in a non-depository account with no positions is never ok, unless it is a known zero
+            if b["type"] == "depository" or b["account"] not in unheld:
+                continue
+            zero = b["current"] == 0 and b["current"] is not MISSING and b["available"] in (0, MISSING)
+            if not zero and next((a for a, name in by_alias.items() if name == b["account"]), None) in listed:
+                partial.append("holdings_empty")  # listed by Plaid, no positions
+            elif not zero:
+                partial.append("holdings")
 
         (transactions, counts, complete), received_transactions = self._transactions(
             allowed, aliases, secrets, started, now
