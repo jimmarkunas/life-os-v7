@@ -190,6 +190,45 @@ class CommitmentQuestions(unittest.TestCase):
         self.assertEqual(note["value"], "3 more commitments are not shown (showing 12 of 15)")
         self.assertLess(len(json.dumps(out)), 40000)  # far below the response limit
 
+    def test_a_question_naming_another_person_and_asking_what_jim_owes_goes_both_ways(self):
+        rows = [
+            row("a", "Sam Park", "the form from Sam Park", direction="owed_to_jim"),
+            row("b", "Sam Park", "the deck for Sam Park"),
+            row("c", "Pat Sample", "plan from Pat Sample", direction="owed_to_jim"),
+            row("d", "Pat Sample", "notes for Pat Sample"),
+        ]
+        for question, wanted in (
+            ("What did Sam Park promise, and what did I promise?", ["a", "b"]),
+            ("What did Pat promise, and what did I promise?", ["c", "d"]),
+            ("What do I owe, and what does Pat owe?", ["c", "d"]),
+        ):
+            out = self.ask(question, rows=rows)
+            self.assertEqual(sorted(f["link"][-1] for f in out["facts"] if "link" in f), wanted, question)
+            self.assertNotIn("other_way", out["commitments"], question)  # nothing hidden
+        self.assertEqual(gt._owed_direction("What does Pat owe?"), "owed_to_jim")
+        self.assertEqual(gt._owed_direction("What do we still owe Pat?"), "owed_by_jim")
+
+    def test_when_nothing_goes_the_way_asked_it_says_so_and_shows_the_rows_that_go_the_other_way(self):
+        rows = [row("a", "Matt Reed", "the signed form", direction="owed_to_jim")]
+        out = self.ask("What do I owe Matt?", rows=rows)
+        self.assertEqual(out["facts"][0]["subject"], "commitments")
+        self.assertEqual(
+            out["facts"][0]["value"],
+            "Jim owes Matt nothing on the list for this question; these rows are what Matt owes him",
+        )
+        shown = [f for f in out["facts"] if "link" in f]
+        self.assertEqual([f["subject"] for f in shown], ["owed to Jim by Matt Reed"])
+        self.assertNotIn(gt.OWED_NONE, json.dumps(out["facts"][:2]))
+        out = self.ask("What do I owe?", rows=[*rows, row("b", "Dana Lee", "the budget", direction="owed_to_jim")])
+        self.assertEqual(
+            out["facts"][0]["value"],
+            "Jim owes nothing on the list for this question; these rows are what is owed to him",
+        )
+        self.assertEqual(out["commitments"]["shown"], 2)
+        out = self.ask("What am I waiting on?", rows=[row("c", "Sam Park", "the deck")])  # the other way round
+        self.assertIn("what Jim owes", out["facts"][0]["value"])
+        self.assertEqual([f["subject"] for f in out["facts"] if "link" in f], ["Jim owes Sam Park"])
+
     def test_a_review_row_is_shown_as_not_confirmed_by_jim(self):
         out = self.ask("What are my open commitments?")
         review = next(f for f in out["facts"] if f.get("link") == "https://example.test/d")

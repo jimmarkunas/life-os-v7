@@ -2110,7 +2110,9 @@ def owed_question(question):
 OWED_ROWS = 12  # commitment rows one answer shows (12 short rows are far below the response limit); due ones first
 _ASKS_TO_JIM = re.compile(  # what others owe Jim, or who he waits on
     rf"\bowes?\s+(?:me|jim)\b|\bowed\s+to\s+(?:me|jim)\b|\bpromis(?:e|es|ed)\s+(?:me|jim)\b"
-    rf"|\b(?:am\s+i|is\s+jim|are\s+we|i'?m|we'?re|jim\s+is)\s+(?:still\s+)?waiting\s+(?:on|for)\b",
+    rf"|\b(?:am\s+i|is\s+jim|are\s+we|i'?m|we'?re|jim\s+is)\s+(?:still\s+)?waiting\s+(?:on|for)\b"
+    # another person named as the one who owes or promises ("what did Pat promise", "what does Pat owe")
+    rf"|\b(?!(?:i|we|jim|me|you|still|also|now|not|to)\b)[A-Za-z][A-Za-z'\-]*\s+(?:still\s+)?(?:owes?|owing|promis(?:e|es|ed))\b(?!\s+(?:me|jim)\b)",
     re.IGNORECASE,
 )
 _ASKS_BY_JIM = re.compile(  # what Jim owes or promised, or who waits on him
@@ -2202,7 +2204,7 @@ def _owed_answer(question, rows):
     """The commitment rows a question asks about, each with person, words, due and seen days and its source link; a
     person the question names filters them (whole name, or a first name one person on the list alone carries)."""
     people = sorted({r["person"] for r in rows if r.get("person") and r["person"] != "Jim"})
-    picked, names = rows, _owed_names(question)
+    picked, names, asked = rows, _owed_names(question), None
     for name in names:
         found, two = _owed_pick(name, rows, people)
         if two:
@@ -2212,7 +2214,7 @@ def _owed_answer(question, rows):
                 "why": f"{len(two)} people on the commitments list are called {name}: name the one you mean",
             }
         if found:
-            picked = found
+            picked, asked = found, name
             break
     else:
         if names:  # a name nobody on the list carries
@@ -2220,7 +2222,25 @@ def _owed_answer(question, rows):
     only = _owed_direction(question)
     other = {"owed_by_jim": "owed_to_jim", "owed_to_jim": "owed_by_jim"}.get(only)
     before = len(picked)
-    picked = [r for r in picked if r.get("direction") != other]  # an unclear row is shown in every case
+    kept = [r for r in picked if r.get("direction") != other]  # an unclear row is shown in every case
+    lead = None
+    if (
+        not kept and picked
+    ):  # rows exist, but all go the other way: say so, and show them with their own direction words
+        if only == "owed_by_jim":
+            lead = (
+                f"Jim owes {asked} nothing on the list for this question; these rows are what {asked} owes him"
+                if asked
+                else "Jim owes nothing on the list for this question; these rows are what is owed to him"
+            )
+        else:
+            lead = (
+                f"Nothing on the list is owed to Jim by {asked} for this question; these rows are what Jim owes"
+                if asked
+                else "Nothing on the list is owed to Jim for this question; these rows are what Jim owes"
+            )
+        kept, before = picked, len(picked)
+    picked = kept
     if not picked:
         return {"status": "UNKNOWN", "notice": OWED_NONE}
 
@@ -2278,6 +2298,7 @@ def _owed_answer(question, rows):
         "shown": len(facts),
         "left_out": len(picked) - len(facts),
         "other_way": before - len(picked),
+        "lead": lead,
     }
 
 
@@ -2823,7 +2844,7 @@ def _ask_sources(args, state):
     return {
         **out,
         "status": "OK" if out.get("status") in ("UNKNOWN", "AMBIGUOUS") else out.get("status", "OK"),
-        "facts": [*owed["facts"], *_owed_note(owed), *out.get("facts", [])],
+        "facts": [*_owed_lead(owed), *owed["facts"], *_owed_note(owed), *out.get("facts", [])],
         "used": ["followup", *out.get("used", [])],
         "plan": ["followup", *out.get("plan", [])],
         "commitments": {
@@ -2834,6 +2855,21 @@ def _ask_sources(args, state):
         },
         "untrusted_text": True,
     }
+
+
+def _owed_lead(owed):
+    """-> one fact first when no commitment goes the way asked and the rows shown go the other way, else nothing."""
+    if not owed.get("lead"):
+        return []
+    return [
+        {
+            "subject": "commitments",
+            "value": owed["lead"],
+            "source": "followup",
+            "authority": "derived",
+            "cite": {"source": "followup_threads", "revision": None},
+        }
+    ]
 
 
 def _owed_note(owed):
