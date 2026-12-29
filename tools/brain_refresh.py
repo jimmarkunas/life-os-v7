@@ -27,6 +27,10 @@ DRIVE_LOGIN = {
 }
 
 
+# Everything else the job reads, with no other Google value: only the Personal Drive read login can be built (no write login).
+OTHERS = {name: held for name, held in SECRETS.items() if not name.startswith("GOOGLE_")}
+
+
 def quiet(value):
     """The counts with every source as its kind and a mark: an id of a page or a file never reaches the server's log."""
     if isinstance(value, dict):
@@ -47,7 +51,7 @@ def main(argv=None, out=print):
         brain_host.v8()
         from brain import career, load
 
-        held = load_secrets({}, optional={**SECRETS, **DRIVE_LOGIN})
+        held = load_secrets({}, optional={**OTHERS, **DRIVE_LOGIN})
         readers = brain_host.Readers(
             held.get("notion", ""),
             google_read.creds_from_env(held),
