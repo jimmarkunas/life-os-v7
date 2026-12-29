@@ -91,6 +91,22 @@ class Projects(unittest.TestCase):
             self.assertNotIn(other, decisions.JQL)
 
 
+class Epics(unittest.TestCase):
+    def test_an_epic_is_asked_for_only_with_the_label_and_an_in_progress_ticket_shows_only_its_step(self):
+        self.assertIn('(issuetype != Epic OR labels = "needs-jim")', decisions.JQL)
+        todo = ticket("LOS8-1", "Waits for release", labels=["needs-jim"], description=adf(("Open Bitwarden", False)))
+        busy = ticket(
+            "LOS8-2",
+            "In progress",
+            status="In Progress",
+            labels=["needs-jim"],
+            description=adf(("Open Bitwarden", False)),
+        )
+        busy["fields"]["status"]["statusCategory"] = {"key": "indeterminate"}
+        self.assertEqual(decisions.row_for(todo)["step"], "Open Bitwarden, then reply **release LOS8-1**")
+        self.assertEqual(decisions.row_for(busy)["step"], "Open Bitwarden")
+
+
 class Run(unittest.TestCase):
     def fake(self, issues):
         class Jira:
