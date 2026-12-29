@@ -19,6 +19,14 @@ from lifeos.sources.pipeline.graph_workspace_readers import SECRETS  # noqa: E40
 from tools.graph_index_sync import NAMES, load_secrets  # noqa: E402
 
 
+# The read-only Google login for Personal Drive the gateway already uses, under its vault names (Jim, Dec 29 2026, LOS8-41).
+DRIVE_LOGIN = {
+    "GOOGLE_READ_CLIENT_ID": "openclaw/gmail/clientId",
+    "GOOGLE_READ_CLIENT_SECRET": "openclaw/gmail/clientSecret",
+    "GOOGLE_READ_PERSONAL_DRIVE_REFRESH": "openclaw/drive/refreshToken",
+}
+
+
 def quiet(value):
     """The counts with every source as its kind and a mark: an id of a page or a file never reaches the server's log."""
     if isinstance(value, dict):
@@ -39,7 +47,7 @@ def main(argv=None, out=print):
         brain_host.v8()
         from brain import career, load
 
-        held = load_secrets({}, optional=SECRETS)
+        held = load_secrets({}, optional={**SECRETS, **DRIVE_LOGIN})
         readers = brain_host.Readers(
             held.get("notion", ""),
             google_read.creds_from_env(held),
