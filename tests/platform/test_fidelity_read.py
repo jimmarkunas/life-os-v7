@@ -531,3 +531,71 @@ class SecondRound(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmptyHoldings(unittest.TestCase):
+    """An account with no positions is partial unless it is a depository account or a known zero (made-up numbers)."""
+
+    def read(self, kind, current, available, listed=True, positions=False):
+        fake = Fake(accounts=(A,), pages=[[txn("t1")]])
+
+        def transport(path, body):
+            answer = fake(path, body)
+            if path == "/accounts/balance/get":
+                row = answer.body["accounts"][0]
+                row["type"] = kind
+                row["balances"].update(current=current, available=available)
+            if path == "/investments/holdings/get":
+                if not positions:
+                    answer.body["holdings"] = []
+                if not listed:
+                    answer.body["accounts"] = []
+            return answer
+
+        return reader(transport).read(consent(A), now=NOW)
+
+    def test_each_row_of_the_table(self):
+        rows = (  # kind, current, available, listed, positions -> partial word or None
+            ("investment", 100, None, True, False, "holdings_empty"),  # money, nothing in it
+            ("investment", None, None, True, False, "holdings_empty"),  # current unknown
+            ("investment", 0, 50, True, False, "holdings_empty"),  # zero current with available money
+            ("investment", 0, None, True, False, None),  # a known zero: nothing to hold
+            ("investment", 0, 0, True, False, None),
+            ("other", 100, None, True, False, "holdings_empty"),  # not investment, not depository
+            ("other", None, None, True, False, "holdings_empty"),
+            ("credit", 100, None, True, False, "holdings_empty"),  # a type this reader does not name
+            ("depository", 100, 100, True, False, None),  # a cash account has no positions by nature
+            ("investment", 100, None, False, False, "holdings"),  # absent from the list: the old word
+            ("investment", 0, None, False, False, "holdings"),
+            ("investment", 100, None, True, True, None),  # positions held
+        )
+        for kind, current, available, listed, positions, word in rows:
+            out = self.read(kind, current, available, listed, positions)
+            if word is None:
+                self.assertEqual(out["status"], "ok", (kind, current, available, listed))
+            else:
+                self.assertEqual(
+                    (out["status"], out["partial"]), ("partial", [word]), (kind, current, available, listed)
+                )
+
+    def test_product_not_ready_comes_only_from_that_code_on_a_400(self):
+        def refuse(status, text):
+            def opener(request, timeout):
+                raise urllib.error.HTTPError(request.full_url, status, "made-up-text", {}, io.BytesIO(text))
+
+            return opener
+
+        for status, text, word in (
+            (400, b'{"error_code":"PRODUCT_NOT_READY","error_message":"made-up-text"}', "product_not_ready"),
+            (400, b'{"error_code":"ITEM_LOGIN_REQUIRED"}', "provider_refused"),
+            (500, b'{"error_code":"PRODUCT_NOT_READY"}', "provider_refused"),
+            (400, b"not json made-up-text", "provider_refused"),
+        ):
+            with self.assertRaises(F.ReadFailed) as failed:
+                F.https_transport("/investments/holdings/get", {}, opener=refuse(status, text))
+            self.assertEqual(str(failed.exception), word)
+            self.assertNotIn("made-up-text", repr(failed.exception))
+        self.assertEqual(
+            reader(lambda p, b: (_ for _ in ()).throw(F.ReadFailed("product_not_ready"))).read(consent(A), now=NOW),
+            {"status": "unavailable", "reason": "product_not_ready"},
+        )

@@ -392,7 +392,7 @@ class Tool(unittest.TestCase):
         state = self.state(NoHoldings())
         T.run("fidelity_read", {"action": "sync"}, state)
         out = T.run("fidelity_read", {}, state)
-        self.assertEqual((out["status"], out["partial"], out["holdings"]), ("partial", ["holdings"], []))
+        self.assertEqual((out["status"], out["partial"], out["holdings"]), ("partial", ["holdings_empty"], []))
 
     def test_another_bank_or_a_bad_request_is_refused_in_fixed_words(self):
         with self.assertRaises(T.FidelityToolError) as caught:
