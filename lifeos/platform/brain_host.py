@@ -67,6 +67,13 @@ def scope(caller, access=mcp_access.load, now=None):
     return frozenset()
 
 
+def local(stamp):
+    """Google's time as Chicago "YYYY-MM-DD HH:MM"; the date of a whole day stays a date."""
+    if not stamp or len(stamp) == 10:
+        return stamp or ""
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(CT).strftime("%Y-%m-%d %H:%M")
+
+
 def whole_file(google, account, file_id):
     """One Drive file as text, with the reader's own screening: barred files stay closed, private lines are left out."""
     if not isinstance(file_id, str) or not google_read.ID.match(file_id):
@@ -93,6 +100,7 @@ class Readers:
         self._google, self._jira, self._opener = {"creds": google}, jira, opener
 
     def notion(self, path, body=None):
+        path = "/" + path.removeprefix("/v1").lstrip("/")
         if body is not None and path != "/search" and not path.endswith("/query"):
             raise BrainError("access_denied")
         return self._notion.call("GET" if body is None else "POST", path, body)
@@ -181,8 +189,8 @@ class Host(Readers):
                 out += [
                     {
                         "title": e["summary"] or "",
-                        "start": e["start_ct"],
-                        "end": e["end_ct"],
+                        "start": local(e["start"]),
+                        "end": local(e["end"]),
                         "where": e["location"] or "",
                         "people": [a["name"] for a in e.get("attendees") or [] if a.get("name")],
                         "ws": TENANT[account],
