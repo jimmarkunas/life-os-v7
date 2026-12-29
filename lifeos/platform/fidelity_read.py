@@ -414,7 +414,11 @@ class FidelityReader:
                 }
             )
         listed = {row.get("account_id") for row in _rows(holdings_body, "accounts")}
-        if not set(allowed) <= listed:
+        unheld = {aliases[account] for account in aliases if account not in covered}
+        empty = any(
+            b["type"] == "investment" and b["account"] in unheld and b["current"] not in (0, MISSING) for b in balances
+        )
+        if not set(allowed) <= listed or empty:  # money in an account with nothing listed in it is never ok
             partial.append("holdings")
 
         (transactions, counts, complete), received_transactions = self._transactions(

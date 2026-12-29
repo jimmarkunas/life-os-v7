@@ -17,6 +17,7 @@ import re
 import tempfile
 import threading
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from lifeos.platform import fidelity_read as fr
 
@@ -124,6 +125,15 @@ def _relabel(answer, names):
     return answer
 
 
+def _plain(value):
+    """The reader keeps money as Decimal, which the gateway cannot send: each amount goes out as its exact text."""
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return str(value) if isinstance(value, Decimal) else value
+
+
 def _sync(state, rows):
     """Record the accounts Plaid returns for the one Item as agreed (Plaid returns only the ones Jim ticked on Fidelity's page).
     Only the ids are kept; no amount is read out of the answer. A removed account stays removed."""
@@ -174,7 +184,7 @@ def run(op, args, state):
                 answer = reader.read(_consents(rows), now=_now(state).isoformat(), version=version)
             except fr.StaleList:
                 continue  # a newer list was applied meanwhile: reload it, never withdraw an account with the older one
-            return _relabel(answer, _alias_map(reader, rows))
+            return _plain(_relabel(answer, _alias_map(reader, rows)))
         return {"status": "unavailable", "reason": "consent_changed"}
     with LOCK:
         rows = _load(path)
