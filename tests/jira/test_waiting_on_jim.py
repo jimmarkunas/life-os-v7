@@ -81,6 +81,16 @@ class Render(unittest.TestCase):
         self.assertEqual(details.splitlines()[2].count("|"), 6)  # the pipe in the summary was replaced
 
 
+class Projects(unittest.TestCase):
+    def test_the_query_asks_for_life_and_los8_with_the_same_marks_and_a_los8_ticket_is_listed(self):
+        self.assertIn("project in (LIFE, LOS8) AND", decisions.JQL)
+        self.assertIn('labels = "needs-jim"', decisions.JQL)
+        _, _, details = decisions.render([ticket("LOS8-1", "Approve a sample", labels=["needs-jim"])], NOW)
+        self.assertIn("**LOS8-1**", details)
+        for other in ("JFM", "MEJ"):
+            self.assertNotIn(other, decisions.JQL)
+
+
 class Run(unittest.TestCase):
     def fake(self, issues):
         class Jira:
