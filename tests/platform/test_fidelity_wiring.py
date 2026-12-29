@@ -381,6 +381,19 @@ class Tool(unittest.TestCase):
         self.assertEqual(out["balances"][0]["current"], "100")
         self.assertTrue(all(isinstance(t["amount"], str) for t in out["transactions"]))
 
+    def test_money_in_an_investment_account_with_no_holdings_is_partial_not_ok(self):
+        class NoHoldings(Fake):
+            def __call__(self, path, body):
+                answer = super().__call__(path, body)
+                if path == "/investments/holdings/get":
+                    answer.body["holdings"], answer.body["securities"] = [], []
+                return answer
+
+        state = self.state(NoHoldings())
+        T.run("fidelity_read", {"action": "sync"}, state)
+        out = T.run("fidelity_read", {}, state)
+        self.assertEqual((out["status"], out["partial"], out["holdings"]), ("partial", ["holdings"], []))
+
     def test_another_bank_or_a_bad_request_is_refused_in_fixed_words(self):
         with self.assertRaises(T.FidelityToolError) as caught:
             T.run("fidelity_read", {"action": "sync"}, self.state(Fake(institution="ins_other")))
