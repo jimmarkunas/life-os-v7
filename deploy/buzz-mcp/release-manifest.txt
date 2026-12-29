@@ -112,6 +112,14 @@ lifeos/platform/todoist_guard.py
 lifeos/platform/todoist_refresh.py
 lifeos/platform/tool_inventory.py
 lifeos/platform/window_assertion.py
+vendor/brain/__init__.py
+vendor/brain/career.py
+vendor/brain/contract.py
+vendor/brain/graph.py
+vendor/brain/load.py
+vendor/brain/server.py
+vendor/brain/sources.py
+vendor/brain/text.py
 vendor/pymysql/LICENSE
 vendor/pymysql/__init__.py
 vendor/pymysql/_auth.py
