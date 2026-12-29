@@ -69,6 +69,9 @@ class Reads(unittest.TestCase):
         readers = B.Readers("made-up", None, B.jira_login("https://jira.invalid", "a", "b"), opener=None)
         for call in (
             lambda: readers.notion("/pages", {"made": "up"}),
+            lambda: readers.notion("/pages?x=/query", {"made": "up"}),
+            lambda: B.plain_reads({"MATCH (n) SET n.x = 1 RETURN n"}),
+            lambda: B.plain_reads({"MERGE (n) RETURN n"}),
             lambda: readers.jira("/rest/agile/1.0/board", {}),
             lambda: readers.jira("/rest/api/3/../../x", {}),
         ):

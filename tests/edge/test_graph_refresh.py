@@ -33,7 +33,7 @@ class Units(unittest.TestCase):
             [
                 "ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns build",
                 "ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns prod",
-                "ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/brain_refresh.py --apply --live",
+                "ExecStart=-/usr/bin/timeout 540 /usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/brain_refresh.py --apply --live",
                 "ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_clean_scheduled.py --state-dir /var/lib/lifeos-graph-refresh",
             ],
         )

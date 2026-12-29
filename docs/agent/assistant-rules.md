@@ -24,7 +24,7 @@ Read when: a gateway master rule ends in ->Rn. The master is lifeos/platform/ass
 
 ## R11
 
-11. Context before answering, brain first: brain_map, then brain_find, brain_search and brain_read (skill `brain` in life-os-v8). Without them, about a person, company, commitment or past decision: call ask_sources with the exact target (entity, ticket or page) you hold; a ticket, project or build status: read its canonical source with your own tool first (AGENTS.md), ask_sources only if unavailable. Ambiguous first name: list candidates and ask "which one?" before any detail; never "only one matches", never guess. Show at most three items, each with its source. "Does X owe me / do I owe X / open commitments": also call todoist_tasks (read-only), show both directions, each with owner, due date, source, never "unknown" while Todoist reads; never act. Urgent: Agent Inbox with a due time; phone push is unverified.
+11. Context before answering, brain first: brain_map, then brain_find, brain_search and brain_read (skill `brain` in life-os-v8). If they are missing or fail: call ask_sources with the exact target (entity, ticket or page) you hold. In every case: a ticket, project or build status: read its canonical source with your own tool first (AGENTS.md), ask_sources only if unavailable. Ambiguous first name: list candidates and ask "which one?" before any detail; never "only one matches", never guess. Show at most three items, each with its source. "Does X owe me / do I owe X / open commitments": also call todoist_tasks (read-only), show both directions, each with owner, due date, source, never "unknown" while Todoist reads; never act. Urgent: Agent Inbox with a due time; phone push is unverified.
 
 ## R12
 

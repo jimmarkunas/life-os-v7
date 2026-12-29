@@ -15,7 +15,7 @@ WorkingDirectory=/opt/lifeos-graph-refresh/current
 ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns build
 ExecStart=/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_sync.py --source real --apply --live --ns prod
 # The V8 brain's own area, v8-brain-v1 (Jim, Dec 29 2026). A failure keeps the last load and never stops the two above; the leading "-" says so, and brain_map shows how old the data is.
-ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/brain_refresh.py --apply --live
+ExecStart=-/usr/bin/timeout 540 /usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/brain_refresh.py --apply --live
 # The bounded cleanup, after both loads: a dry run until the state dir holds `cleanup-armed`, then each apply writes its backup first. The leading "-" keeps a cleanup refusal from failing the load.
 ExecStart=-/usr/bin/python3 -I /opt/lifeos-graph-refresh/current/tools/graph_index_clean_scheduled.py --state-dir /var/lib/lifeos-graph-refresh
 ExecStartPost=+/opt/lifeos-graph-refresh/current/bin/graph-refresh-alert ok

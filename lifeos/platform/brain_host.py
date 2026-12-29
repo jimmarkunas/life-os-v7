@@ -7,6 +7,7 @@ and hashes pinned in deploy/buzz-mcp/v8-release.txt; without it the tools say un
 import base64
 import json
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -22,6 +23,10 @@ from lifeos.platform.notion.notion_adapter import Client
 TENANT = {"personal": "Personal", "bytalos": "Bytalos", "tgp": "TGP"}
 GRANT = "brain_find"
 STATE = {}
+QUERY = re.compile(r"/data_sources/[0-9a-f-]{32,36}/query")
+NOT_A_READ = re.compile(
+    r"\b(?:CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|CALL|LOAD|FOREACH|INSERT)\b(?!\s*:)", re.IGNORECASE
+)
 MAX_FILE = 200_000  # characters of one file
 OPS = {
     row["name"]: (row["summary"], {k: (v["type"], v["required"]) for k, v in row["parameters"].items()})
@@ -34,6 +39,13 @@ class BrainError(ValueError):
     def __init__(self, reason, **detail):
         super().__init__(reason)
         self.reason, self.detail = reason, detail
+
+
+def plain_reads(statements):
+    """V8's fixed graph statements, each one a plain read; one that is not stops the brain, whatever V8 says it is."""
+    if any(not s.startswith("MATCH ") or NOT_A_READ.search(s) for s in statements):
+        raise BrainError("access_denied")
+    return frozenset(statements)
 
 
 def v8():
@@ -101,7 +113,7 @@ class Readers:
 
     def notion(self, path, body=None):
         path = "/" + path.removeprefix("/v1").lstrip("/")
-        if body is not None and path != "/search" and not path.endswith("/query"):
+        if body is not None and path != "/search" and not QUERY.fullmatch(path):
             raise BrainError("access_denied")
         return self._notion.call("GET" if body is None else "POST", path, body)
 
@@ -150,7 +162,7 @@ class Host(Readers):
             **kw,
         )
         driver = graph_aura.HttpDriver(*login, read_only=True, timeout=20)
-        driver._allowed = frozenset(statements)
+        driver._allowed = plain_reads(statements)
         self._run, self._refused = gw.AuraArea(driver).run, refused
         self._embed, self._folder = graph_connected.Embedder(), (environ.get("STATE_DIRECTORY") or "").split(":")[0]
         self._honcho = memory_honcho.client_from_env(environ)
