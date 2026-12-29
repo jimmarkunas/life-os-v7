@@ -1,6 +1,6 @@
 """The daily "Decisions for Jim <date>" Agent Inbox item: every open ticket that waits on Jim, in one short table.
 
-`python -m lifeos.run jira-decisions [--live]`. It lists the LIFE and LOS8 tickets labelled `needs-jim`, in Blocked, or in Human UAT:
+`python -m lifeos.run jira-decisions [--live]`. It lists the LIFE and LOS8 tickets (an Epic only when labelled `needs-jim`) labelled `needs-jim`, in Blocked, or in Human UAT:
 a callout (how many are left and how long they take), a table (ticket, what it is for, your step, where, status), an
 "Already decided" list, and the exact reply phrase in bold. One item per Central date (key `decisions-<date>`): the first
 live run after 6 AM CT creates it, later runs the same day update it, and Jim's Status and column order are never touched.
@@ -26,8 +26,8 @@ PROJECTS = (
     "LOS8",
 )  # the projects whose tickets can wait on Jim; LOS8 uses the same marks (label, Blocked, Human UAT)
 JQL = (
-    f'project in ({", ".join(PROJECTS)}) AND issuetype != Epic AND statusCategory != Done AND (labels = "needs-jim" OR status in '
-    '("Blocked", "Human UAT")) ORDER BY updated DESC'
+    f'project in ({", ".join(PROJECTS)}) AND statusCategory != Done AND (issuetype != Epic OR labels = "needs-jim") '
+    'AND (labels = "needs-jim" OR status in ("Blocked", "Human UAT")) ORDER BY updated DESC'
 )
 FIELDS = "summary,status,labels,description"
 ROWS_MAX, MINUTES_EACH = 25, 2
@@ -53,6 +53,13 @@ def kinds(fields):
     if name in ("Blocked", "Human UAT"):
         out.append(name)
     return out
+
+
+def waits_for_release(fields):
+    """True while the ticket still waits for release (status category To Do); one already in progress shows only its step."""
+    status = fields.get("status") or {}
+    category = (status.get("statusCategory") or {}).get("key")
+    return category == "new" if category else status.get("name") == "To Do"
 
 
 def first_open_step(fields):
@@ -82,7 +89,7 @@ def row_for(issue):
             "Human UAT": f"check it, then reply **accept {key}** or **reject {key}**",
             "Blocked": f"read the blocker on the ticket, then reply **go {key}**",
         }[kind]
-    elif kind == "needs-jim":
+    elif kind == "needs-jim" and waits_for_release(fields):
         step = f"{step}, then reply **release {key}**"
     return {
         "key": key,
