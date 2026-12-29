@@ -78,6 +78,26 @@ class SignIn(unittest.TestCase):
         )
         self.assertEqual(out, {"status": "timed_out"})
 
+    def test_a_link_nobody_has_opened_yet_is_waiting_not_an_error(self):
+        class Unopened(Plaid):
+            polls = 0
+
+            def __call__(self, path, body):
+                if path == "/link/token/get":
+                    self.polls += 1
+                    if self.polls < 3:  # no list at all, then an empty one, before the session shows up
+                        self.calls.append(path)
+                        return {} if self.polls == 1 else {"link_sessions": []}
+                return super().__call__(path, body)
+
+        out = L.run(Unopened(), SECRETS.get, Sink(), "j", lambda url: None, sleep=lambda s: None)
+        self.assertEqual(out, {"status": "linked"})
+        session, _ = L.start(Plaid(), SECRETS.get, Sink(), "j")
+        self.assertEqual(
+            L.finish(lambda path, body: {"link_sessions": "?"}, SECRETS.get, Sink(), session),
+            {"status": "response_invalid"},
+        )
+
     def test_another_bank_or_a_second_item_is_never_exchanged(self):
         for plaid, word in ((Plaid(institution="ins_other"), "not_fidelity"), (Plaid(items=2), "one_item_only")):
             session, _ = L.start(plaid, SECRETS.get, Sink(), "jim")

@@ -141,6 +141,8 @@ def finish(post, resolve, sink, session):
     if isinstance(got, str):
         return {"status": got}
     sessions = got.get("link_sessions")
+    if sessions is None:
+        return {"status": "waiting"}  # no session list yet: nobody has opened the link
     if not isinstance(sessions, list):
         return {"status": "response_invalid"}
     added = []
