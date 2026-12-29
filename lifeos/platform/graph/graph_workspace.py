@@ -45,7 +45,10 @@ _FIELDS = {
         "due_basis": ("source", "guess"),  # a date nobody wrote down is a guess
     },
     "Decision": {"decided": _DAY},
+    # What the target-company list says about a company (its Visa Route, Search Tier and Markets columns), as short text.
+    "Company": {"visa_route": _TITLE, "search_tier": _TITLE, "markets": _TITLE},
 }
+COMPANY_TARGET_FIELDS = ("visa_route", "search_tier", "markets")
 _KEY = {"Agent": gi._PATTERN["slug"], "Tool": gi._PATTERN["slug"], "Host": gi._PATTERN["slug"]}
 _KEY["Repository"] = gi._PATTERN["repo"]
 _KEY["Project"] = gi._PATTERN["slug"]

@@ -153,6 +153,9 @@ def records(raw_rows, today):
                 nodes[gw.record_id(node)] = node
                 edge = _link("IN_INDUSTRY", gw.record_id(role), gw.record_id(node), today)
                 edges[gw.link_id(edge)] = edge
+                # The row names the industry of the job; the employer's own industry is read from it, so the link is a guess.
+                edge = _link("IN_INDUSTRY", gw.record_id(company), gw.record_id(node), today, "inferred")
+                edges[gw.link_id(edge)] = edge
         skill_nodes = []
         if systems:
             for value in _parts(systems):

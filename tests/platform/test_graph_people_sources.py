@@ -34,6 +34,10 @@ def row(s, name, company="", email="", day=DAY, mid="", mtitle="", **more):
     return {"s": s, "name": name, "company": company, "email": email, "day": day, "mid": mid, "mtitle": mtitle, **more}
 
 
+def mail(local, host):
+    return f"{local}@{host}.example.com"  # built, so no address is written out in the file
+
+
 def fact(name, kind, company, src, day="2026-11-01", **more):
     return {
         "s": "fact",
@@ -48,6 +52,30 @@ def fact(name, kind, company, src, day="2026-11-01", **more):
 
 
 class People(unittest.TestCase):
+    def test_a_person_with_no_company_takes_the_one_company_of_their_mail_domain_as_a_guess(self):
+        rows = [
+            row("contacts", "Made-Up Alpha", "Made-up Firm", mail("alpha", "firm")),
+            row("calendar", "Made-Up Beta", "", mail("beta", "firm"), mid="m1", mtitle="Made-up call"),
+            row("calendar", "Made-Up Gamma", "", mail("gamma", "solo"), mid="m1", mtitle="Made-up call"),
+            row("contacts", "Made-Up Delta", "Other Firm", mail("delta", "shared")),
+            row("contacts", "Made-Up Echo", "Third Firm", mail("echo", "shared")),
+            row("calendar", "Made-Up Foxtrot", "", mail("foxtrot", "shared"), mid="m1", mtitle="Made-up call"),
+        ]
+        nodes, edges, _, excluded, _, _ = self.build(rows)
+        who = {n["name"]: f"Person:{n['person']}" for n in nodes if n["kind"] == "Person"}
+        works = {(e["src"], e["dst"]): e for e in edges if e["type"] == "WORKS_AT"}
+        firm = f"Company:{P.key('co', 'Made-up Firm')}"
+        beta = works[(who["Made-Up Beta"], firm)]
+        self.assertEqual(beta["basis"], "inferred")  # a guess from a mail domain, never confirmed
+        self.assertEqual(works[(who["Made-Up Alpha"], firm)]["basis"], "confirmed")
+        self.assertEqual(
+            {s for s, _ in works},
+            {who["Made-Up Alpha"], who["Made-Up Beta"], who["Made-Up Delta"], who["Made-Up Echo"]},
+        )
+        self.assertEqual(
+            excluded["people_company_from_domain"], 1
+        )  # a domain no firm holds and a domain of two firms name none
+
     def setUp(self):
         MemoryCache.reset()
         self.addCleanup(MemoryCache.reset)

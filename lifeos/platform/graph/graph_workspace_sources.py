@@ -182,6 +182,11 @@ def _whole(records, links):
                 merged_row = {**merged_row, "name": row["name"]}
             if (
                 row.get("kind") == "Company"
+            ):  # what the target list says about a company stays with it, whoever came first
+                more = {f: row[f] for f in gw.COMPANY_TARGET_FIELDS if row.get(f) and not merged_row.get(f)}
+                merged_row = {**merged_row, **more}
+            if (
+                row.get("kind") == "Company"
                 and row.get("source", "").casefold() in target_sources
                 and current.get("source", "").casefold() not in target_sources
             ):

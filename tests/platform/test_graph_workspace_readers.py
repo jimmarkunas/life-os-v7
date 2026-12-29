@@ -191,6 +191,50 @@ class Readers(unittest.TestCase):
         with self.assertRaises(gwn.Unavailable):
             gwn.database(Notion(), rows("Personal", "x"), (gwn.page_mark(OLD),), "Skill", "skill", ids)
 
+    def test_a_target_company_keeps_its_route_tier_and_markets_but_not_its_notes(self):
+        def choice(name):
+            return {"type": "select", "select": {"name": name}}
+
+        def text(value):
+            return {"type": "rich_text", "rich_text": [{"plain_text": value}]}
+
+        props = {
+            "Name": {"type": "title", "title": [{"plain_text": "Made-up Co"}]},
+            "Visa Route": choice("Made-up route"),
+            "Search Tier": choice("Made-up tier"),
+            "Markets": {"type": "multi_select", "multi_select": [{"name": "A"}, {"name": "B"}]},
+            "Notes": text("made-up private note"),
+        }
+        page = {"id": "r1", "properties": props, "last_edited_time": "2026-12-20T00:00:00Z"}
+
+        class Targets(Notion):
+            def query_data_source(self, source_id, body):
+                return {"results": [page], "has_more": False}
+
+        ids = {gwn.page_mark(LIVE): LIVE}
+        records, _, _ = gwn.database(
+            Targets(),
+            rows("Personal", "notion:target-companies"),
+            (gwn.page_mark(LIVE),),
+            "Company",
+            "co",
+            ids,
+            gwn.TARGET_COLUMNS,
+        )
+        self.assertEqual(
+            (records[0]["visa_route"], records[0]["search_tier"], records[0]["markets"]),
+            ("Made-up route", "Made-up tier", "A, B"),
+        )
+        self.assertNotIn("note", str(records))
+        made = gws.from_source_rows(records, [])[0]
+        self.assertEqual(made[0]["search_tier"], "Made-up tier")
+        # the same company from another source keeps what the target list said, whichever came first
+        other = {k: v for k, v in made[0].items() if k not in gw.COMPANY_TARGET_FIELDS} | {
+            "source": "notion:career-evidence"
+        }
+        merged = gws.combine([([other], [], []), (made, [], [])])[0][0]
+        self.assertEqual(merged["visa_route"], "Made-up route")
+
     def test_words_in_links_formulas_and_column_names_are_read_too(self):
         props = {
             "TGP owner": {"type": "email", "email": None},
@@ -223,7 +267,10 @@ class Readers(unittest.TestCase):
             ["Made-up errand", "Pay the made-up invoice"],
         )
         self.assertEqual([r["name"] for r in bytalos[0]], ["Made-up Bytalos step"])
-        self.assertEqual(reasons(personal[2]), ["DOUBTFUL_LEFT_OUT", "EMAIL_TEXT_LEFT_OUT", "TGP_LEFT_OUT"])
+        self.assertEqual(
+            reasons(personal[2]), ["DOUBTFUL_LEFT_OUT", "EMAIL_TEXT_LEFT_OUT", "TASK_OTHER_WORKSPACE", "TGP_LEFT_OUT"]
+        )
+        self.assertEqual(reasons(bytalos[2]).count("TASK_OTHER_WORKSPACE"), 5)  # a 0 now says how many it passed over
 
     def test_a_follow_up_uses_only_fresh_accounts_with_a_good_payload_state(self):
         thread = ("ab" * 32, "2027-01-02T00:00:00", "2026-12-20T00:00:00")
@@ -238,8 +285,9 @@ class Readers(unittest.TestCase):
         self.assertNotIn("outcome", " ".join(store.sent))
         self.assertIn("t.account IN", store.sent[-1])
         self.assertEqual(read(Store([("personal|made-up", fresh[1], "DEGRADED")], [thread]))[0][0]["due"], "2027-01-02")
-        with self.assertRaises(gwn.Unavailable):  # nothing was ever stored: not the same as empty
+        with self.assertRaises(gwn.Unavailable) as stopped:  # nothing was ever stored: not the same as empty
             read(Store(), "Bytalos")
+        self.assertEqual(str(stopped.exception), "FOLLOWUPS_NOT_COLLECTED")
         for bad in (
             Store(),
             Store([("personal|made-up", "2026-12-01T00:00:00+00:00", "PASS")], [thread]),

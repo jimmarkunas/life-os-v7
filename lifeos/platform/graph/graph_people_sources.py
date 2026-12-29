@@ -727,6 +727,31 @@ def _clusters(rows, counts):
     return list(groups.values()), joined
 
 
+# Mail providers and other shared domains: an address there says nothing about an employer.
+_SHARED_DOMAINS = frozenset(
+    "gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com icloud.com me.com mac.com aol.com "
+    "proton.me protonmail.com comcast.net att.net verizon.net sbcglobal.net gmx.com zoho.com".split()
+)
+
+
+def _addresses(row):
+    return {e for e in {row["email"], *row["emails"].split()} if e.count("@") == 1}
+
+
+def _domain_companies(rows):
+    """-> {mail domain: company name}: a domain that is not a shared mail provider, where the rows that carry a company
+    and an address there name one company only. A domain two companies share names none."""
+    seen = {}
+    for r in rows:
+        if r["s"] == "fact" or not norm(r["company"]):
+            continue
+        for address in _addresses(r):
+            domain = address.rsplit("@", 1)[-1]
+            if domain not in _SHARED_DOMAINS:
+                seen.setdefault(domain, {}).setdefault(norm(r["company"]), r["company"])
+    return {domain: next(iter(names.values())) for domain, names in seen.items() if len(names) == 1}
+
+
 def _basis(ref):
     """The one place a people link gets its label: a link that rests on a name alone is inferred."""
     return "inferred" if gi.name_only(ref) else "confirmed"
@@ -766,6 +791,7 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, 
     kept = [sorted(g, key=lambda i: _weak(rows[i])) for g in groups if any(not _weak(rows[i]) for i in g)]
     excluded["people_handles_dropped"] = len(groups) - len(kept)
     groups = kept
+    by_domain = _domain_companies(rows)
     by_name = {}
     for group in groups:
         by_name.setdefault(norm(rows[group[0]]["name"]), []).append(group)
@@ -830,6 +856,29 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, 
                     if source in ("calendar", "granola") and m["mid"]:
                         meeting = node("Meeting", "meet", id_key("meet", m["mid"]), m["mtitle"] or None)
                         edge("ATTENDED", who, meeting, ref, m["day"] if _DAY.match(m["day"]) else day)
+            if not any(
+                norm(m["company"]) for m in members
+            ):  # no source gives this person a company: try the mail domain
+                found = {
+                    by_domain[a.rsplit("@", 1)[-1]]
+                    for m in members
+                    for a in _addresses(m)
+                    if a.rsplit("@", 1)[-1] in by_domain
+                }
+                if len(found) == 1:
+                    first = sources[0]
+                    days = sorted(m["day"] for m in members if _DAY.match(m["day"]))
+                    stamp = days[-1] if days else run_day
+                    company = next(iter(found))
+                    # the domain is a guess about the employer: the reference carries the name-match mark, so the link is inferred
+                    edge(
+                        "WORKS_AT",
+                        who,
+                        node("Company", "co", key("co", company), company),
+                        f"{PREFIX[first]}:{RUN}-name-match-{stamp}",
+                        stamp,
+                    )
+                    excluded["people_company_from_domain"] = excluded.get("people_company_from_domain", 0) + 1
     written = {}
     for f in sorted(facts, key=lambda f: (f["name"], f["kind"], f["company"], f["src"])):
         mine = owner.get(norm(f["name"]), [])
