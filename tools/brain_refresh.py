@@ -1,0 +1,46 @@
+"""Load the V8 brain's own graph area with V8's code (life-os-v8, `brain/`), as part of the four-hour refresh.
+
+  python tools/brain_refresh.py                  read the sources and print counts; nothing is sent to AuraDB
+  python tools/brain_refresh.py --apply --live   on Oracle: load the area v8-brain-v1; no other area is written
+
+Output is counts and fixed codes, never a value. Exit codes: 0 done, 1 failed."""
+
+import argparse
+import json
+import os
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from lifeos.platform import brain_host, google_read  # noqa: E402
+from lifeos.sources.pipeline.graph_workspace_readers import SECRETS  # noqa: E402
+from tools.graph_index_sync import NAMES, load_secrets  # noqa: E402
+
+
+def main(argv=None, out=print):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--live", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        brain_host.v8()
+        from brain import career, load
+
+        held = load_secrets({}, optional=SECRETS)
+        readers = brain_host.Readers(
+            held.get("notion", ""),
+            google_read.creds_from_env(held),
+            brain_host.jira_login(os.environ.get("JIRA_BASE_URL"), held.get("jira_email"), held.get("jira_token")),
+        )
+        login = load_secrets(NAMES) if args.apply and args.live else None
+        result = load.refresh(readers, career, login and (login["uri"], login["user"], login["pw"]))
+        out(json.dumps({"mode": "live" if login else "dry-run", **result}))
+        return 0
+    except (Exception, SystemExit) as error:  # noqa: BLE001  its text may hold a name
+        out(json.dumps({"failed": type(error).__name__}))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

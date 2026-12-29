@@ -5,6 +5,8 @@ OWN_GOOGLE = ("graph-refresh", "graph-refresh-bytalos", "duet-chat", "duet-chat-
     "muse-chat-bytalos",
 )
 
+BRAIN_TOOLS = ("brain_map", "brain_find", "brain_search", "brain_read")
+
 
 class SeededGrants(unittest.TestCase):
     def test_every_seed_is_complete_expiring_named_and_in_the_catalog(self):
@@ -41,6 +43,7 @@ class SeededGrants(unittest.TestCase):
                     "agent_session_status",
                     "agent_sessions",
                     "agent_status",
+                    *BRAIN_TOOLS,
                     "buzz_capabilities",
                     "buzz_publish",
                     "buzz_read",
@@ -522,6 +525,7 @@ class SeededGrants(unittest.TestCase):
                     "source_read",
                     "agent_native_report",
                     *("granola_search", "granola_read", "followup_threads"),
+                    *BRAIN_TOOLS,
                 ]
             ),
         )  # Granola and Followup reads (Jim, Dec 16 2026); the five memory tools for every client, the five graph questions and the Jira lookup and read-only source_read;
@@ -536,11 +540,22 @@ class SeededGrants(unittest.TestCase):
         )  # identified by its own bearer credential row only
         self.assertEqual(
             sorted((g.tenant, g.tool, g.credential_ref) for g in access.grants if g.principal == "muse-chat-bytalos"),
-            [("bytalos", t, "google-read-bytalos-drive") for t in ("drive_read", "drive_search")],
-        )  # Bytalos Drive reads only (Jim, Dec 16 2026)
+            [("bytalos", "brain_find", "buzz-scoped-member-key")]
+            + [("bytalos", t, "google-read-bytalos-drive") for t in ("drive_read", "drive_search")],
+        )  # Bytalos Drive reads (Jim, Dec 16 2026) and the V8 brain (Jim, Dec 29 2026)
         self.assertEqual(M.identify(access, "http", {"credential": "muse"})["id"], "muse-chat")
         with self.assertRaises(M.AccessError):  # an unknown client is refused
             M.identify(access, "http", {"credential": "muse2"})
+
+    def test_the_brain_is_for_jims_three_chats_only_and_each_workspace_is_its_own_grant(self):
+        """Jim, Dec 29 2026: Personal, Bytalos and TGP. The right to a workspace is `brain_find` there."""
+        held = {(g.principal, g.tenant, g.tool) for g in M.load().grants if g.tool in BRAIN_TOOLS or g.tenant == "tgp"}
+        chats = ("claude-chat", "chatgpt-chat", "muse-chat")
+        self.assertEqual(
+            held,
+            {(c, "personal", t) for c in chats for t in BRAIN_TOOLS}
+            | {(f"{c}-{t}", t, "brain_find") for c in chats for t in ("bytalos", "tgp")},
+        )
 
     def test_chatgpt_holds_the_six_bytalos_reads_and_no_other_google(self):
         access = M.load()
@@ -580,6 +595,7 @@ class SeededGrants(unittest.TestCase):
             and g.tool
             not in ORCHESTRATOR_TOOLS
             + TODOIST_TOOLS
+            + BRAIN_TOOLS
             + (GOOGLE_TOOLS + FIGMA_TOOLS + ("fidelity_read",))
             + (
                 "source_read",

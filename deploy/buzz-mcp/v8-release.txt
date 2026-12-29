@@ -1,0 +1,1 @@
+# The V8 brain in this release: the life-os-v8 commit, then the sha256 and path of each file.

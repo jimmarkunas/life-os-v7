@@ -32,7 +32,10 @@
     {"id": "hermes-claude-hermes-bytalos", "kind": "agent", "workspace": "bytalos"},
     {"id": "mac-claude-code-bytalos", "kind": "agent", "workspace": "bytalos"},
     {"id": "oracle-claude-code-bytalos", "kind": "agent", "workspace": "bytalos"},
-    {"id": "openclaw-bytalos", "kind": "agent", "workspace": "bytalos"}
+    {"id": "openclaw-bytalos", "kind": "agent", "workspace": "bytalos"},
+    {"id": "claude-chat-tgp", "kind": "agent", "workspace": "tgp"},
+    {"id": "chatgpt-chat-tgp", "kind": "agent", "workspace": "tgp"},
+    {"id": "muse-chat-tgp", "kind": "agent", "workspace": "tgp"}
   ],
   "accounts": [
     {"alias": "jira-primary", "provider": "jira", "tenant": "primary"},
@@ -761,6 +764,24 @@
     {"principal": "claude-chat", "tool": "figma_revision", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/native_first.py", "as_of": "2026-12-17", "max_age_days": 90, "status": "synthetic"},
     {"principal": "codex", "tool": "figma_revision", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/native_first.py", "as_of": "2026-12-17", "max_age_days": 90, "status": "synthetic"},
     {"principal": "chatgpt-chat", "tool": "fidelity_read", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/fidelity_tool.py", "as_of": "2026-12-28", "max_age_days": 90, "status": "synthetic"},
-    {"principal": "claude-chat", "tool": "fidelity_read", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/fidelity_tool.py", "as_of": "2026-12-28", "max_age_days": 90, "status": "synthetic"}
+    {"principal": "claude-chat", "tool": "fidelity_read", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/fidelity_tool.py", "as_of": "2026-12-28", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "claude-chat", "tool": "brain_map", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "claude-chat", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "claude-chat", "tool": "brain_search", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "claude-chat", "tool": "brain_read", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "claude-chat-bytalos", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "claude-chat-tgp", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "chatgpt-chat", "tool": "brain_map", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "chatgpt-chat", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "chatgpt-chat", "tool": "brain_search", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "chatgpt-chat", "tool": "brain_read", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "chatgpt-chat-bytalos", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "chatgpt-chat-tgp", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "muse-chat", "tool": "brain_map", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "muse-chat", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "muse-chat", "tool": "brain_search", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "muse-chat", "tool": "brain_read", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "muse-chat-bytalos", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"},
+    {"principal": "muse-chat-tgp", "tool": "brain_find", "action": "read", "provider": "buzz", "account_alias": null, "host": "oracle-edge", "source": "lifeos/platform/brain_host.py", "as_of": "2026-12-29", "max_age_days": 90, "status": "synthetic"}
   ]
 }

@@ -269,6 +269,7 @@
 "lifeos/platform/alert_store.py":"The three alert switches in Bitwarden: one reader and one writer shared by the Alert settings screen and the Oracle ticker.",
 "lifeos/platform/alerts.py":"Platform alerts: one place that decides what is worth telling a person, once, and how; pure logic plus two sinks.",
 "lifeos/platform/api_counts.py":"How many calls each outside service got, per stage: service names and numbers only, never a URL, id or payload.",
+"lifeos/platform/brain_host.py":"The link to the V8 brain (life-os-v8, `brain/`): its four read-only tools run inside this gateway, with the logins it has.",
 "lifeos/platform/branches.py":"Branch archiving, branch deletes, and the weekly stale-branch report.",
 "lifeos/platform/budget.py":"A time budget for every stage: one that spends it stops, records one fixed code, and fails the run only if required.",
 "lifeos/platform/buzz/buzz_channel.py":"A Buzz channel may be given by its name as well as by its id.",

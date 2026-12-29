@@ -1745,6 +1745,57 @@
       }
     },
     {
+      "name": "brain_map",
+      "kind": "read",
+      "summary": "Start here once per conversation: what Jim's brain holds (kinds, fields, links, counts, how fresh), how to ask it, and where his judgment rules (Saturn), current goals and corrections are.",
+      "parameters": {}
+    },
+    {
+      "name": "brain_find",
+      "kind": "read",
+      "summary": "Exact answers from Jim's graph of people, companies, goals, tasks, promises, meetings, skills, experience and projects: filters, several links in a row, records that have NO such link, sorting and counting. `query` is JSON; brain_map shows the form.",
+      "parameters": {
+        "query": {
+          "type": "str",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "brain_search",
+      "kind": "read",
+      "summary": "Find passages by meaning in Jim's notes, files, tickets and memory. Say what you are looking for in a full sentence; try a second wording before you say nothing is there. Gives whole sections with a `ref` to open.",
+      "parameters": {
+        "question": {
+          "type": "str",
+          "required": true
+        },
+        "workspace": {
+          "type": "str",
+          "required": false
+        },
+        "limit": {
+          "type": "int",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "brain_read",
+      "kind": "read",
+      "summary": "Open the original: a whole page, file, ticket with its sub-tasks, calendar period or memory. `ref` comes from another brain tool, or is one of the forms brain_map lists. `part` gets the next part of a long one.",
+      "parameters": {
+        "ref": {
+          "type": "str",
+          "required": true
+        },
+        "part": {
+          "type": "int",
+          "required": false
+        }
+      }
+    },
+    {
       "name": "figma_revision",
       "kind": "read",
       "summary": "A Figma file's current revision (read-only; file key or figma.com link in, revision and last-modified out): what a canon citation of a Figma file is checked against. Served only to an agent whose figma state is none; an agent with its own Figma tool uses that (use_native).",
@@ -1836,7 +1887,11 @@
     "followup_threads": "followup-read",
     "jim_context": "jim-context-read",
     "figma_revision": "figma-read",
-    "fidelity_read": "fidelity-read"
+    "fidelity_read": "fidelity-read",
+    "brain_read": "graph-read",
+    "brain_search": "graph-read",
+    "brain_find": "graph-read",
+    "brain_map": "graph-read"
   },
   "grants": [
     {
@@ -11848,6 +11903,258 @@
       "credential_ref": "buzz-scoped-member-key",
       "expires": "2027-02-22",
       "revoked": false
+    },
+    {
+      "id": "g-claude-chat-personal-brain_map",
+      "principal": "claude-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_map",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-claude-chat-personal-brain_find",
+      "principal": "claude-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-claude-chat-personal-brain_search",
+      "principal": "claude-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_search",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-claude-chat-personal-brain_read",
+      "principal": "claude-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_read",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-claude-chat-bytalos-brain_find",
+      "principal": "claude-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-claude-chat-tgp-brain_find",
+      "principal": "claude-chat-tgp",
+      "tenant": "tgp",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-personal-brain_map",
+      "principal": "chatgpt-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_map",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-personal-brain_find",
+      "principal": "chatgpt-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-personal-brain_search",
+      "principal": "chatgpt-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_search",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-personal-brain_read",
+      "principal": "chatgpt-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_read",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-bytalos-brain_find",
+      "principal": "chatgpt-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-chatgpt-chat-tgp-brain_find",
+      "principal": "chatgpt-chat-tgp",
+      "tenant": "tgp",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-personal-brain_map",
+      "principal": "muse-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_map",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-personal-brain_find",
+      "principal": "muse-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-personal-brain_search",
+      "principal": "muse-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_search",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-personal-brain_read",
+      "principal": "muse-chat",
+      "tenant": "personal",
+      "account": "buzz",
+      "tool": "brain_read",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-bytalos-brain_find",
+      "principal": "muse-chat-bytalos",
+      "tenant": "bytalos",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
+    },
+    {
+      "id": "g-muse-chat-tgp-brain_find",
+      "principal": "muse-chat-tgp",
+      "tenant": "tgp",
+      "account": "buzz",
+      "tool": "brain_find",
+      "purpose": "graph-read",
+      "actions": [
+        "read"
+      ],
+      "credential_ref": "buzz-scoped-member-key",
+      "expires": "2027-02-22",
+      "revoked": false
     }
   ],
   "capabilities": [
@@ -20502,6 +20809,222 @@
       "as_of": "2026-12-28",
       "max_age_days": 90,
       "status": "synthetic"
+    },
+    {
+      "principal": "claude-chat",
+      "tool": "brain_map",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "claude-chat",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "claude-chat",
+      "tool": "brain_search",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "claude-chat",
+      "tool": "brain_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "claude-chat-bytalos",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "claude-chat-tgp",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat",
+      "tool": "brain_map",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat",
+      "tool": "brain_search",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat",
+      "tool": "brain_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat-bytalos",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "chatgpt-chat-tgp",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat",
+      "tool": "brain_map",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat",
+      "tool": "brain_search",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat",
+      "tool": "brain_read",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat-bytalos",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
+    },
+    {
+      "principal": "muse-chat-tgp",
+      "tool": "brain_find",
+      "action": "read",
+      "provider": "buzz",
+      "account_alias": null,
+      "host": "oracle-edge",
+      "source": "lifeos/platform/brain_host.py",
+      "as_of": "2026-12-29",
+      "max_age_days": 90,
+      "status": "synthetic"
     }
   ],
   "catalog_header": {
@@ -20666,6 +21189,21 @@
         "id": "openclaw-bytalos",
         "kind": "agent",
         "workspace": "bytalos"
+      },
+      {
+        "id": "claude-chat-tgp",
+        "kind": "agent",
+        "workspace": "tgp"
+      },
+      {
+        "id": "chatgpt-chat-tgp",
+        "kind": "agent",
+        "workspace": "tgp"
+      },
+      {
+        "id": "muse-chat-tgp",
+        "kind": "agent",
+        "workspace": "tgp"
       }
     ],
     "accounts": [

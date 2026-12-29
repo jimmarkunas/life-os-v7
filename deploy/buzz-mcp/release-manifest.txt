@@ -17,6 +17,7 @@ lifeos/platform/agent_start.py
 lifeos/platform/alert_store.py
 lifeos/platform/api_counts.py
 lifeos/platform/assistant_rules.md
+lifeos/platform/brain_host.py
 lifeos/platform/buzz/buzz_channel.py
 lifeos/platform/buzz/buzz_events.py
 lifeos/platform/buzz/buzz_production.py
