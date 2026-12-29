@@ -107,6 +107,7 @@ NEO4J_AURA_FREE_URI secret:graph The Aura instance address of the graph index; r
 NEO4J_AURA_FREE_USERNAME secret:graph The Aura login name; same readers as the address
 NEO4J_AURA_FREE_PASSWORD secret:graph The Aura password; placed encrypted with place-credentials, never in the repo
 GRAPH_PROACTIVE flag:graph Briefing signals (step 58): `on` adds at most three signals Jim did not ask about to jim_context, from the caller's own Personal and Bytalos rows, without the ones he dismissed; off (the default, also when unset) changes nothing
+BRAIN flag:graph The V8 brain's four read-only tools (life-os-v8), on by default, also when unset; `off` stops them at the next gateway start: a call says source_unavailable and ask_sources answers.
 GRAPH_SEE flag:graph See the graph (step 61): the graph_see tool and its panel for Jim's Claude and ChatGPT chats, Personal only, on by default, also when unset; `off` stops it at the next gateway start: not listed, and a call is refused
 HONCHO_URL input The Honcho API the memory operations call (default loopback 8000; LIFE-868)
 INBOX_VIEW_CONFIRM flag:workflow Confirmation word (QA) the manual Action Inbox view QA proof needs; without it the stage is a dry run that touches no network

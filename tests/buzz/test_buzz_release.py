@@ -14,13 +14,19 @@ sys.path.insert(0, str(ROOT / "tools"))
 import buzz_release  # noqa: E402
 
 
+def here():
+    """The release files this repository holds: all but the pinned V8 files, which a release takes from life-os-v8."""
+    pinned = {f"vendor/{path}" for path in buzz_release.v8_files((ROOT / buzz_release.V8).read_text())[1]}
+    return [rel for rel in buzz_release.read_manifest() if rel not in pinned]
+
+
 class Manifest(unittest.TestCase):
     def test_the_frozen_manifest_equals_the_import_closure_of_the_service(self):
         self.assertEqual(buzz_release.read_manifest(), buzz_release.closure())
 
     def test_every_manifest_file_exists_and_the_memory_modules_are_in_it(self):
         entries = buzz_release.read_manifest()
-        for rel in entries:
+        for rel in here():
             self.assertTrue((ROOT / buzz_release.source_of(rel)).is_file(), rel)
         for needed in ("lifeos/platform/memory_honcho.py", "lifeos/platform/memory_monitor.py", "bin/honcho-alert"):
             self.assertIn(needed, entries)
@@ -28,7 +34,7 @@ class Manifest(unittest.TestCase):
     def test_the_service_imports_from_a_staged_manifest_layout_with_memory_and_its_monitor(self):
         stage = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, stage)
-        for rel in buzz_release.read_manifest():
+        for rel in here():
             dest = stage / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / buzz_release.source_of(rel), dest)

@@ -27,6 +27,7 @@ tests/jobs/test_private_report.py
 tests/jobs/test_publish.py
 tests/jobs/test_readback.py
 tests/jobs/test_us_remote_golden_path.py
+tests/platform/test_brain_host.py
 tests/platform/test_frozen_clock.py
 tests/sources/newsletters/test_cardtrace.py
 tests/sources/newsletters/test_ingest.py
