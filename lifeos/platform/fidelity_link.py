@@ -32,6 +32,7 @@ TOKEN = "PLAID_FIDELITY_ACCESS_TOKEN"
 PATHS = ("/link/token/create", "/link/token/get", "/item/public_token/exchange", "/item/remove")
 WAIT_SECONDS = 1800  # the hosted link lives 30 minutes
 POLL_SECONDS = 10
+GRACE_SECONDS = 300
 CODES = frozenset(
     {
         "linked",
@@ -141,6 +142,8 @@ def finish(post, resolve, sink, session):
     if isinstance(got, str):
         return {"status": got}
     sessions = got.get("link_sessions")
+    if sessions is None:
+        return {"status": "waiting"}  # no session list yet: nobody has opened the link
     if not isinstance(sessions, list):
         return {"status": "response_invalid"}
     added = []
@@ -188,13 +191,25 @@ def run(post, resolve, sink, user_key, announce, *, sleep=time.sleep, clock=time
     if session is None:
         return {"status": word}
     announce(session.url)
-    deadline = clock() + WAIT_SECONDS
+    asked = []
+
+    def tracked(path, body):
+        asked.append(path)
+        return post(path, body)
+
+    deadline = clock() + WAIT_SECONDS + GRACE_SECONDS  # a sign-in finished as the link expires is still collected
+    last = "timed_out"
     while clock() < deadline:
         sleep(POLL_SECONDS)
-        result = finish(post, resolve, sink, session)
-        if result["status"] != "waiting":
+        result = finish(tracked, resolve, sink, session)
+        word = result["status"]
+        # a failed status check is asked again: ending here would strand a sign-in Jim is in the middle of.
+        # A failure after it (the exchange) stays final.
+        retry = word in ("provider_refused", "provider_unreachable") and asked[-1] == "/link/token/get"
+        if word != "waiting" and not retry:
             return result
-    return {"status": "timed_out"}
+        last = word if retry else "timed_out"
+    return {"status": last}
 
 
 STORE = "/opt/lifeos-buzz-mcp/current/bin/store-credential"
