@@ -16,7 +16,7 @@ from lifeos.platform.graph import (
     graph_workspace as gw,
     graph_workspace_read as gwr,
 )
-from tools.graph_vectors import made_up_access
+from tools.graph_workspace import made_up_access
 
 
 class Area:
