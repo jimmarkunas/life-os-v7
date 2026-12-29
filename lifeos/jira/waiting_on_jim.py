@@ -1,6 +1,6 @@
 """The daily "Decisions for Jim <date>" Agent Inbox item: every open ticket that waits on Jim, in one short table.
 
-`python -m lifeos.run jira-decisions [--live]`. It lists the LIFE tickets labelled `needs-jim`, in Blocked, or in Human UAT:
+`python -m lifeos.run jira-decisions [--live]`. It lists the LIFE and LOS8 tickets labelled `needs-jim`, in Blocked, or in Human UAT:
 a callout (how many are left and how long they take), a table (ticket, what it is for, your step, where, status), an
 "Already decided" list, and the exact reply phrase in bold. One item per Central date (key `decisions-<date>`): the first
 live run after 6 AM CT creates it, later runs the same day update it, and Jim's Status and column order are never touched.
@@ -21,8 +21,12 @@ from lifeos.platform.clock import CT as CENTRAL_ZONE
 CT = CENTRAL_ZONE
 SENDER = "jira-decisions"
 START_HOUR = 6
+PROJECTS = (
+    "LIFE",
+    "LOS8",
+)  # the projects whose tickets can wait on Jim; LOS8 uses the same marks (label, Blocked, Human UAT)
 JQL = (
-    'project = LIFE AND issuetype != Epic AND statusCategory != Done AND (labels = "needs-jim" OR status in '
+    f'project in ({", ".join(PROJECTS)}) AND issuetype != Epic AND statusCategory != Done AND (labels = "needs-jim" OR status in '
     '("Blocked", "Human UAT")) ORDER BY updated DESC'
 )
 FIELDS = "summary,status,labels,description"
