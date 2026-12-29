@@ -697,30 +697,28 @@ class People(unittest.TestCase):
         self.assertGreaterEqual(seen.count("granola_search"), 2)
         self.assertEqual(seen.count("memory_recall"), 2)
 
-    def test_an_outreach_link_joined_to_a_people_table_person_by_name_alone_is_inferred(self):
+    def test_a_page_link_joined_to_a_people_table_person_by_name_alone_is_inferred(self):
         nodes, edges, *_ = self.build([row("linkedin", "Robin Sample", "Acme")])
         both = next(n for n in nodes if n["kind"] == "Person")
         only = {"kind": "Person", "person": key("person", "Sasha Invented"), "name": "Sasha Invented"}
-        ref = "notion:recruiter-outreach"
-        outreach = [
-            dict(
-                type="DOCUMENTED_IN",
-                src=gi.node_id(n),
-                dst=f"SourceRef:{ref}",
-                ws="Personal",
-                evidence_at=DAY,
-                basis="confirmed",
-                ref=ref,
-            )
-            for n in (both, only)
-        ]
-        new_nodes, new_edges = P.outreach_name_only(
-            [*nodes, only, {"kind": "SourceRef", "src": ref}], [*edges, *outreach]
-        )
-        gi.validate_all(new_nodes, new_edges)
-        got = {e["src"]: (e["basis"], e["dst"]) for e in new_edges if e["ref"].startswith(ref)}
-        self.assertEqual(got[gi.node_id(both)], ("inferred", f"SourceRef:{ref}-name-match"))
-        self.assertEqual(got[gi.node_id(only)], ("confirmed", f"SourceRef:{ref}"))
+        for ref in ("notion:recruiter-outreach", "notion:hiring-pipeline"):
+            pages = [
+                dict(
+                    type="DOCUMENTED_IN",
+                    src=gi.node_id(n),
+                    dst=f"SourceRef:{ref}",
+                    ws="Personal",
+                    evidence_at=DAY,
+                    basis="confirmed",
+                    ref=ref,
+                )
+                for n in (both, only)
+            ]
+            new_nodes, new_edges = P.page_name_only([*nodes, only, {"kind": "SourceRef", "src": ref}], [*edges, *pages])
+            gi.validate_all(new_nodes, new_edges)
+            got = {e["src"]: (e["basis"], e["dst"]) for e in new_edges if e["ref"].startswith(ref)}
+            self.assertEqual(got[gi.node_id(both)], ("inferred", f"SourceRef:{ref}-name-match"))
+            self.assertEqual(got[gi.node_id(only)], ("confirmed", f"SourceRef:{ref}"))
 
 
 if __name__ == "__main__":
