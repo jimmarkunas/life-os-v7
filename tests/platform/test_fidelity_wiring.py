@@ -373,6 +373,14 @@ class Tool(unittest.TestCase):
         worker.join(2)
         self.assertEqual(len(done[0]), 2)
 
+    def test_a_read_answer_can_be_sent_and_keeps_amounts_exact(self):
+        state = self.state(Fake())
+        T.run("fidelity_read", {"action": "sync"}, state)
+        out = json.loads(json.dumps(T.run("fidelity_read", {}, state)))  # the gateway sends it as JSON
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["balances"][0]["current"], "100")
+        self.assertTrue(all(isinstance(t["amount"], str) for t in out["transactions"]))
+
     def test_another_bank_or_a_bad_request_is_refused_in_fixed_words(self):
         with self.assertRaises(T.FidelityToolError) as caught:
             T.run("fidelity_read", {"action": "sync"}, self.state(Fake(institution="ins_other")))
