@@ -349,7 +349,7 @@ def main(argv=None, client=None, store=None, now=utc_now, records=None, environ=
             kept = graph_people_sources.carry(*client.read_namespace(NAMESPACES["prod"][0])[:2])
             nodes, edges = [*nodes, *kept[0]], [*edges, *kept[1]]
         if real and args.ns == "prod":  # once the people are in, built or carried
-            nodes, edges = graph_people_sources.outreach_name_only(nodes, edges)
+            nodes, edges = graph_people_sources.page_name_only(nodes, edges)
         spaces = NAMESPACES[args.ns]
         if args.readback:
             return readback(client, store, spaces[0], nodes, edges, now(), out, real)

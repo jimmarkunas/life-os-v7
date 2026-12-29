@@ -874,20 +874,21 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, 
     return list(nodes.values()), list(edges.values()), people
 
 
-def outreach_name_only(nodes, edges):
-    """Recruiter Outreach knows a person by name only. Where the people table holds that person too, the name is all that joins
-    them, so the outreach links are inferred. A person only outreach knows stays confirmed."""
-    ref = "notion:recruiter-outreach"
-    tagged = f"{ref}-name-match"
+def page_name_only(nodes, edges):
+    """Recruiter Outreach and the Hiring Pipeline pages know a person by name only. Where the people table holds that person
+    too, the name is all that joins them, so those links are inferred. A person only those pages know stays confirmed."""
+    refs = ("notion:recruiter-outreach", "notion:hiring-pipeline")
     joined = {e["src"] for e in edges if f":{RUN}-" in e.get("ref", "")}
-    out, documented = [], False
+    out, sources = [], set()
     for e in edges:
-        if e.get("ref") == ref and e["src"] in joined:
-            e = {**e, "ref": tagged, "basis": "inferred"}
+        ref = e.get("ref")
+        if ref in refs and e["src"] in joined:
+            e = {**e, "ref": f"{ref}-name-match", "basis": "inferred"}
             if e["type"] == "DOCUMENTED_IN":
-                e["dst"], documented = f"SourceRef:{tagged}", True
+                e["dst"] = f"SourceRef:{e['ref']}"
+                sources.add(e["ref"])
         out.append(e)
-    return [*nodes, {"kind": "SourceRef", "src": tagged}] if documented else nodes, out
+    return [*nodes, *({"kind": "SourceRef", "src": ref} for ref in sorted(sources))], out
 
 
 def carry(existing_nodes, existing_edges):
