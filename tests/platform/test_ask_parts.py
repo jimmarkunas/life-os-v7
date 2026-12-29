@@ -1,5 +1,6 @@
 """A question of several parts: each part has its own targets, reads and evidence; an empty read is no gap. Made-up data only."""
 
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
@@ -185,6 +186,36 @@ class Answer(unittest.TestCase):
         five = "; ".join(f"what is the {thing} rule" for thing in ("kite", "lantern", "drum", "flute", "harp"))
         out = ask(five, lambda q, _n: found(q))
         self.assertEqual((out["status"], len(out["parts"]), backed(out)[-1]), ("DEGRADED", 4, []))
+
+    def test_questions_of_four_parts_at_once_keep_their_parts_and_stay_under_the_thread_limit(self):
+        def slow(question, _note):
+            time.sleep(0.1)
+            return found(question)
+
+        four = "; ".join(f"what is the {thing} rule" for thing in ("kite", "lantern", "drum", "flute"))
+        outs, before = [], threading.active_count()
+        with patch.multiple(gt, PARTS_WAIT=0.02, PARTS_ROOM=before + 40):
+            asked = [threading.Thread(target=lambda: outs.append(ask(four, slow))) for _ in range(3)]
+            [t.start() for t in asked]
+            most = 0
+            while any(t.is_alive() for t in asked):
+                most = max(most, threading.active_count() - before)
+                time.sleep(0.002)
+        self.assertEqual([backed(o) for o in outs], [[["notion"]] * 4] * 3)
+        self.assertLess(most, 34)  # all three side by side take 42
+        self.assertTrue(gt.PARTS_TURN.acquire(timeout=1))  # the turn is given back
+        gt.PARTS_TURN.release()
+
+    def test_the_same_people_question_asked_again_keeps_its_evidence(self):
+        state = {**people(), "shown": {}}
+        for _ in range(2):
+            out = ask("Who knows anyone at kite and what did we decide on lanterns?", lambda _q, _n: found(), **state)
+            self.assertEqual(backed(out), [["graph"], []])
+
+    def test_a_question_about_jim_falls_back_to_his_goals(self):
+        goals = {"status": "ok", "goals": "fly more kites", "quarter": "Q4", "source": "notion", "revision_ct": "x"}
+        out = ask("What are my goals?", lambda _q, _n: found(), jim_context=lambda: {"goals": goals})
+        self.assertEqual((out["status"], out["facts"][0]["source"]), ("OK", "jim_context"))
 
     def test_a_people_question_does_not_answer_for_the_other_part(self):
         out = ask("Who works at Kite Co and what did we decide on lanterns?", lambda _q, _n: found(), **people())

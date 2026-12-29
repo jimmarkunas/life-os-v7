@@ -329,6 +329,9 @@ READ_BUDGET = (
 # One answer of ask_sources, inside the limit above: naming the target, then the sources side by side, then the checks
 # (4.8 until Dec 28 2026: with half the limit unused, Drive was late in 30 of 50 live answers)
 ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 8.0, 2.5, 0.6
+# Parts side by side cost threads (the service may hold 64): one question at a time does that; another waits this long, then
+# runs its parts one after another, each only while the service holds fewer than PARTS_ROOM threads (reads that hang keep theirs).
+PARTS_TURN, PARTS_WAIT, PARTS_ROOM = threading.BoundedSemaphore(1), 2.0, 40
 PART_SPARE = 0.4  # seconds a part of a question ends before the whole answer does
 # Questions answered at once over the whole service. Each starts about a dozen threads and the service may have 64
 # (TasksMax), on one processor: ten together ended in errors. The others wait here, before their own time begins.
@@ -2950,16 +2953,42 @@ def _answer_parts(parts, args, state, stop):
     among the facts shown and no read is missing."""
     began = time.monotonic()
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
-    seen = [{"began": began, "shared": False} for _ in parts] + [{"began": began, "shared": True}]
-    runs = [
-        memory_router._start(lambda q, own=own: _answer_sources({**args, "question": q}, state, stop, own), q)
-        for q, own in zip([*parts, args["question"]], seen, strict=True)
-    ]
-    outs = []
-    for run in runs:
-        got = memory_router._finish(run, began + ANSWER_SECONDS)
+    due = began + ANSWER_SECONDS
+    seen = [{"end": due - PART_SPARE, "shared": n == len(parts)} for n in range(len(parts) + 1)]
+
+    def start(text, own, over=lambda: None):
+        def work(q):
+            try:
+                return _answer_sources({**args, "question": q}, state, stop, own)
+            finally:
+                over()
+
+        try:
+            return memory_router._start(work, text)
+        except RuntimeError:  # no thread left: this part is not read, and gives its place back
+            over()
+            return None
+
+    def finish(run, by):
+        got = memory_router._finish(run, by) if run else None
         why = "timeout" if got is memory_router._LATE else "unavailable"
-        outs.append(got if isinstance(got, dict) else {"status": "DEGRADED", "facts": [], "skipped": {"sources": why}})
+        return got if isinstance(got, dict) else {"status": "DEGRADED", "facts": [], "skipped": {"sources": why}}
+
+    common, outs, wait = start(args["question"], seen[-1]), [], PARTS_WAIT
+    while len(outs) < len(parts):
+        rest = list(zip(parts, seen, strict=False))[len(outs) :]
+        if PARTS_TURN.acquire(timeout=wait):
+            over = _last_of(len(rest), PARTS_TURN.release)
+            outs += [finish(run, due) for run in [start(text, own, over) for text, own in rest]]
+        else:  # one after another, each with its share of the time that is left
+            text, own = rest[0]
+            own["end"] = time.monotonic() + max(0.0, due - PART_SPARE - time.monotonic()) / len(rest)
+            while (full := threading.active_count() >= PARTS_ROOM) and time.monotonic() < own["end"]:
+                time.sleep(0.05)
+            late = {"status": "PARTIAL", "facts": [], "skipped": {"sources": "timeout"}}
+            outs.append(late if full else finish(start(text, own), min(due, own["end"] + PART_SPARE)))
+        wait = 0
+    outs.append(finish(common, due))
     facts = _share_places([o["facts"] for o in outs])
     shown, whole = {_fact_key(f) for f in facts}, outs[-1]
     told = [_part_told(p, o, own, whole, shown) for p, o, own in zip(parts, outs, seen, strict=False)]
@@ -3013,6 +3042,20 @@ def _answer_parts(parts, args, state, stop):
     }
 
 
+def _last_of(count, call):
+    """-> a function that runs `call` when it is called for the last of `count` times."""
+    left, lock = [count], threading.Lock()
+
+    def one():
+        with lock:
+            left[0] -= 1
+            last = left[0] == 0
+        if last:
+            call()
+
+    return one
+
+
 def _fact_key(fact):
     return fact["source"], fact["subject"], repr(fact["value"])
 
@@ -3064,7 +3107,9 @@ def _part_told(part, out, own, whole, shown):
         elif source == "notion" and own.get("weak"):
             why[source] = "only_nearest_passages"
         elif (
-            source in SHARED or (source == "graph" and "matched" not in out) or (source == "jira" and ticket)
+            source in (*SHARED, "jim_context")
+            or (source == "graph" and "matched" not in out)
+            or (source == "jira" and ticket)
         ) and not said:
             why.setdefault(source, "does_not_fit")
         elif "target" not in why and source not in backed:
@@ -3080,7 +3125,7 @@ def _part_told(part, out, own, whole, shown):
 
 
 def _answer_sources(args, state, stop, part=None):
-    """One question, or one part of it (see `_answer_parts`): `part` holds when the whole question began, whether this run asks
+    """One question, or one part of it (see `_answer_parts`): `part` holds when it must end, whether this run asks
     only what all parts share, and takes back whether the pages fit."""
     question = args.get("question")
     if not isinstance(question, str) or not 3 <= len(question) <= 500:
@@ -3110,8 +3155,7 @@ def _answer_sources(args, state, stop, part=None):
     natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     if natural and part is None and len(parts := memory_router.split_parts(question)) > 1:
         return _answer_parts(parts, args, state, stop)
-    # a part ends a little before the whole, so what its other sources found is still used
-    began = part["began"] - PART_SPARE if part else time.monotonic()
+    began = time.monotonic()
     shared = bool(part and part["shared"])
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
     if args.get("check") == "eligible_owner":
@@ -3125,7 +3169,8 @@ def _answer_sources(args, state, stop, part=None):
     note = {}
     if canon and _canonical_allowed(args, state, SOURCE_TOOL["notion"]):  # it runs beside all that follows
         passages = memory_router._start(lambda q: canon.ask(q, note), question)
-    end, late = began + ANSWER_SECONDS, {}
+    # a part ends a little before the whole, so what its other sources found is still used
+    end, late = part["end"] if part else began + ANSWER_SECONDS, {}
     drive_early = (
         _start_drive(question, args, state, now, end, note, stop) if natural and (part is None or shared) else None
     )
@@ -3136,7 +3181,7 @@ def _answer_sources(args, state, stop, part=None):
 
     def look(work, nothing):
         """A step that reads before the sources are asked: a late one is named and the question goes on without it."""
-        got = _within(began + FIND_SECONDS, work)
+        got = _within(min(end, began + FIND_SECONDS), work)
         if got is not memory_router._LATE:
             return got
         # the graph is read first, when the caller may read it
@@ -3166,7 +3211,7 @@ def _answer_sources(args, state, stop, part=None):
                     },
                     state,
                     args,
-                    True,
+                    part is None,
                 )
                 shown = {f["subject"] for f in out["facts"]}
                 more = memory_router.reason(
@@ -3340,6 +3385,7 @@ def _answer_sources(args, state, stop, part=None):
         if owner is memory_router._LATE:
             owner, late["jim_context"] = [], "timeout"
         if owner:
+            owner = [{**fact, "source": "jim_context"} for fact in owner]
             out.update(status="OK", facts=owner, used=[*out["used"], "jim_context"])
             planned = [*planned, "jim_context"]
     if late:  # what did arrive stays, and the answer names what did not
