@@ -217,6 +217,20 @@ class Answer(unittest.TestCase):
         out = ask("What are my goals?", lambda _q, _n: found(), jim_context=lambda: {"goals": goals})
         self.assertEqual((out["status"], out["facts"][0]["source"]), ("OK", "jim_context"))
 
+    def test_every_source_asked_three_times_is_ok_with_facts_each_time(self):
+        goals = {"status": "ok", "goals": "fly more kites", "quarter": "Q4", "source": "notion", "revision_ct": "x"}
+        state = {**people(), "shown": {}, "jim_context": lambda: {"goals": goals}}
+        for question in ("What are my goals?", "Who knows anyone at kite?"):
+            for _ in range(3):
+                out = ask(question, lambda _q, _n: found(), **state)
+                self.assertEqual((out["status"], len(out["facts"])), ("OK", 1), question)
+        for source in (*mr.SOURCES, "jim_context"):
+            fact = {"subject": "kite", "value": "red", "source": source, "authority": "derived", "cite": CITE}
+            state = {}
+            for _ in range(3):
+                out = gt._gate({"status": "OK", "facts": [fact]}, state, {"_client": "c"}, True)
+                self.assertEqual((out["status"], len(out["facts"])), ("OK", 1), source)
+
     def test_a_people_question_does_not_answer_for_the_other_part(self):
         out = ask("Who works at Kite Co and what did we decide on lanterns?", lambda _q, _n: found(), **people())
         self.assertEqual((out["status"], backed(out)), ("DEGRADED", [["graph"], []]))

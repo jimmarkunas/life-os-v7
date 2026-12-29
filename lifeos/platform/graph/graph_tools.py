@@ -1932,11 +1932,11 @@ def _gate(out, state, args, remember):
     # a memory that answers this question is given again, however often it was shown: every near one, and the first
     said = [i for i in items if remember and i["fact"]["source"] == "honcho"]
     again = {context_gate.item_key(i) for i in said if i is said[0] or (i["fact"].get("_near") or 0) >= RELATED}
-    # read for this very question: a file and a rule page
+    # read for this very question: a file, a rule page, a ticket and Jim's own goals
     again |= {
         context_gate.item_key(i)
         for i in items
-        if i["fact"]["source"] in ("drive", "notion", "jira") and not i["subject"].startswith("status ")
+        if i["fact"]["source"] in ("drive", "notion", "jira", "jim_context") and not i["subject"].startswith("status ")
     }
     got = context_gate.gate(items, shown=shown - again, limit=len(items))
     got["items"] = _own_places(got["items"], context_gate.MAX_ITEMS)
@@ -1952,6 +1952,9 @@ def _gate(out, state, args, remember):
         ),
         None,
     )  # a repeated question still answers with its canonical status, once
+    if not got["items"] and not status:  # all of it was shown before: it is shown again, never an answer without facts
+        got = context_gate.gate(items, limit=len(items))
+        got["items"] = _own_places(got["items"], context_gate.MAX_ITEMS)
     # Jira and Drive are asked for every ordinary question and bring a place of their own: they never cost a memory its place
     brought = {i["fact"]["source"] for i in got["items"] if not i["subject"].startswith("status ")} & {"jira", "drive"}
     room = context_gate.MAX_ITEMS - bool(status)
