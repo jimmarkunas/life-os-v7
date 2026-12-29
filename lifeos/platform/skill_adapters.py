@@ -22,6 +22,10 @@ CALLS = {
         'ask_sources',
         '{"question": "current understanding of <subject>", "ticket": "LIFE-nnn, only when you hold a ticket key; otherwise leave ticket out"}',
     ),
+    "professional-voice": (
+        'ask_sources',
+        '{"question": "Use the current Jim Voice Engine workflow for <format>. Retrieve only current authorized Voice DNA, applicable channel rules and 3–6 relevant training examples for this brief: <brief>. Return draft-only workflow and source/fact requirements; do not send or publish."}',
+    ),
     "context-gate": ('ask_sources', '{"question": "<what you are about to show Jim>"}'),
     "commitment-proposals": (
         'send_to_jim',
@@ -44,7 +48,10 @@ TOOL_PHRASE = {
 # Hermes shows only the first 60 characters of a skill description in its skills index (SKILL_PROMPT_DESC_LIMIT) and picks a skill from that line, so its
 # description is the trigger alone, without the leading article, and nothing after it. One trigger is 61 characters even then; it gets this shorter line.
 HERMES_DESC_LIMIT = 60
-HERMES_SHORT = {"context-discovery": "Person, company, commitment or past-decision question"}
+HERMES_SHORT = {
+    "context-discovery": "Person, company, commitment or past-decision question",
+    "professional-voice": "Draft or revise writing in a supported professional format",
+}
 
 
 def description(skill, target):
@@ -63,12 +70,18 @@ def render(skill, target="openclaw"):
     if target not in TOOL_PHRASE:
         raise AdapterError("no_target")
     operation, arguments = CALLS[skill["id"]]
+    followup = (
+        " Use the returned current workflow and authorized examples to produce one draft for the caller's brief. "
+        "Keep fact flags and source receipt separate from copy; if retrieval is refused, incomplete or unavailable, stop and report that gap. Never send, post, schedule or make a commitment."
+        if skill["id"] == "professional-voice"
+        else " Do nothing else here; the gateway applies the rules and returns the answer."
+    )
     return (
         f"---\nname: {skill['id']}\ndescription: {description(skill, target)}\n---\n\n"
         f"# {skill['id']} (skills.json v{skill['version']})\n\n"
         f"Use when: {skill['trigger']}.\n\n"
-        f"Call {TOOL_PHRASE[target]} with operation {operation} and arguments {arguments}. "
-        f"Do nothing else here; the gateway applies the rules and returns the answer. If it refuses or fails, say what it said and stop.\n"
+        f"Call {TOOL_PHRASE[target]} with operation {operation} and arguments {arguments}."
+        f"{followup} If it refuses or fails, say what it said and stop.\n"
     )
 
 

@@ -15,7 +15,7 @@ class SkillAdapters(unittest.TestCase):
         skills = skill_manifest.load()
         adapters = skill_adapters.render_all()
         self.assertEqual(set(adapters), {s["id"] for s in skills})
-        self.assertEqual(len(adapters), 4)
+        self.assertEqual(len(adapters), 5)
         for skill in skills:
             text = adapters[skill["id"]]
             self.assertTrue(text.startswith(f"---\nname: {skill['id']}\ndescription: "))
@@ -55,6 +55,17 @@ class SkillAdapters(unittest.TestCase):
             self.assertTrue(set(re.findall(r"[a-z]+", line.lower())) <= trigger_words | {"question"}, skill["id"])
         self.assertIn("past-decision", skill_adapters.render(skill_manifest.load()[0], "hermes"))
 
+    def test_professional_voice_is_draft_only_and_uses_current_authorized_sources(self):
+        skill = next(s for s in skill_manifest.load() if s["id"] == "professional-voice")
+        text = skill_adapters.render(skill)
+        self.assertIn("draft or revise writing", text)
+        self.assertIn("do not send or publish", text)
+        self.assertIn("ask_sources", text)
+        self.assertIn("3–6 relevant training examples", text)
+        self.assertIn("produce one draft", text)
+        self.assertIn("Never send, post, schedule", text)
+        self.assertIn("missing sources", skill["guard"])
+
     def test_every_call_is_a_real_gateway_operation(self):
         for name, (operation, arguments) in skill_adapters.CALLS.items():
             self.assertIn(operation, ("ask_sources", "send_to_jim"), name)
@@ -66,7 +77,7 @@ class SkillAdapters(unittest.TestCase):
             first = {p.parent.name: p.read_text() for p in Path(tmp).glob("*/SKILL.md")}
             skill_adapters.main(["--out", tmp])
             self.assertEqual(first, {p.parent.name: p.read_text() for p in Path(tmp).glob("*/SKILL.md")})
-            self.assertEqual(len(first), 4)
+            self.assertEqual(len(first), 5)
 
     def test_a_skill_without_a_listed_call_is_a_fixed_error(self):
         skill = dict(skill_manifest.load()[0], id="unlisted")
