@@ -200,7 +200,7 @@ class CommitmentQuestions(unittest.TestCase):
         for question, wanted in (
             ("What did Sam Park promise, and what did I promise?", ["a", "b"]),
             ("What did Pat promise, and what did I promise?", ["c", "d"]),
-            ("What do I owe, and what does Pat owe?", ["c", "d"]),
+            ("What do I owe, and what does Pat owe?", ["b", "c", "d"]),  # the first half is about everyone
         ):
             out = self.ask(question, rows=rows)
             self.assertEqual(sorted(f["link"][-1] for f in out["facts"] if "link" in f), wanted, question)
@@ -228,6 +228,49 @@ class CommitmentQuestions(unittest.TestCase):
         out = self.ask("What am I waiting on?", rows=[row("c", "Sam Park", "the deck")])  # the other way round
         self.assertIn("what Jim owes", out["facts"][0]["value"])
         self.assertEqual([f["subject"] for f in out["facts"] if "link" in f], ["Jim owes Sam Park"])
+
+    def test_every_name_the_question_holds_is_answered_each_row_once_and_a_name_with_no_row_is_said(self):
+        rows = [
+            row("a", "Matt Reed", "the form for Matt Reed"),
+            row("b", "Dana Lee", "the budget for Dana Lee", due="2027-01-04T18:00:00Z"),
+            row("c", "Dana Lee", "notes back from Dana Lee", direction="owed_to_jim"),
+            row("d", "Sam Park", "the deck for Sam Park"),
+        ]
+
+        def links(out):
+            return [f["link"][-1] for f in out["facts"] if "link" in f]
+
+        out = self.ask("What do I owe Matt and Dana?", rows=rows)
+        self.assertEqual(links(out), ["b", "a"])  # due first, then the other; Dana's owed-to-Jim row is not asked for
+        self.assertEqual(out["commitments"]["matched"], 2)
+        out = self.ask("What did Matt and Dana promise me, and what do I owe Dana?", rows=rows)
+        self.assertEqual(sorted(links(out)), ["a", "b", "c"])  # both ways, each row once
+        out = self.ask("What do I owe Matt and Zed?", rows=rows)
+        self.assertEqual(links(out), ["a"])
+        self.assertIn("No commitment on the list matches Zed", out["facts"][0]["value"])
+        out = self.ask("What do I owe Matt and Sam?", rows=[*rows, row("e", "Sam Fox", "the notes to Sam Fox")])
+        self.assertEqual(
+            out["commitments"]["candidates"], [{"person": "Sam Fox"}, {"person": "Sam Park"}]
+        )  # still asks which
+        out = self.ask("What do I owe Zed?", rows=rows)
+        self.assertEqual(out["facts"][0]["value"], gt.OWED_NONE)
+
+    def test_a_first_half_about_everyone_shows_all_jim_owes_plus_what_the_named_person_owes_him(self):
+        rows = [
+            row("a", "Dana Lee", "the budget for Dana Lee"),
+            row("b", "Ted Ross", "the report from Ted Ross", direction="owed_to_jim"),
+            row("c", "Sam Park", "the form from Sam Park", direction="owed_to_jim"),
+            row("d", "Ted Ross", "the slides for Ted Ross"),
+            row("e", "Jim", "book the venue"),
+        ]
+        out = self.ask("What do I owe, and what does Ted owe?", rows=rows)
+        self.assertEqual(sorted(f["link"][-1] for f in out["facts"] if "link" in f), ["a", "b", "d", "e"])  # not Sam's
+        self.assertNotIn("other_way", out["commitments"])
+        out = self.ask("What do I owe Dana, and what does Ted owe?", rows=rows)  # a name is attached: Dana only
+        self.assertEqual(sorted(f["link"][-1] for f in out["facts"] if "link" in f), ["a", "b", "d"])
+        out = self.ask("What do I owe, and what does Zed owe?", rows=rows)
+        self.assertEqual(sorted(f["link"][-1] for f in out["facts"] if "link" in f), ["a", "d", "e"])
+        self.assertIn("No commitment on the list matches Zed", out["facts"][0]["value"])
 
     def test_a_review_row_is_shown_as_not_confirmed_by_jim(self):
         out = self.ask("What are my open commitments?")
