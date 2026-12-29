@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from lifeos.platform import ct_stamp
+from lifeos.platform import calendar_question, ct_stamp
 
 GRAPH, HONCHO, CANONICAL = "graph", "honcho", "canonical"
 _GRAPH = re.compile(
@@ -103,7 +103,7 @@ def answer(question, providers, authorize, chosen=None):
 
 
 # Sources for a reasoning question. Derived stores (graph, Honcho) only point at or suggest; canonical sources (Notion, GitHub, Jira) decide.
-DERIVED, CANONICAL_SOURCES = ("graph", "honcho"), ("notion", "github", "jira", "drive")
+DERIVED, CANONICAL_SOURCES = ("graph", "honcho"), ("notion", "github", "jira", "drive", "calendar")
 SOURCES = (*DERIVED, *CANONICAL_SOURCES)
 _INTENT = (
     ("graph", _GRAPH),
@@ -131,6 +131,8 @@ _INTENT = (
     ),
     ("drive", re.compile(r"\b(?:drive|documents?|files?|spreadsheets?|presentations?)\b", re.I)),
     ("jira", re.compile(r"\b(status|assigned|ticket|in progress|due|work on)\b", re.I)),
+    # the calendar is read only for a caller who already holds its grant (graph_tools asks the gate before and after)
+    ("calendar", calendar_question.ASKS),
 )
 
 

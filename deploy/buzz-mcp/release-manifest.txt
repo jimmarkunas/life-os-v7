@@ -26,6 +26,7 @@ lifeos/platform/buzz/buzz_watch.py
 lifeos/platform/buzz/relay_choice.py
 lifeos/platform/buzz/window_keys.py
 lifeos/platform/buzz_watch_view.html
+lifeos/platform/calendar_question.py
 lifeos/platform/call_limit.py
 lifeos/platform/canon_drift.py
 lifeos/platform/canon_pages.py

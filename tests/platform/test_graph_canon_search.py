@@ -347,9 +347,12 @@ class Pages(unittest.TestCase):
             self.notion.nodes[str(n + 3) * 32] = [f"Kite {n}", ("page_id", ROOT)]
             self.notion.edit(str(n + 3) * 32, *(block("table", f"Kite {n} | string {m}") for m in range(4)))
         facts = self.search().ask("kite people", {})["facts"]
-        self.assertEqual(len(facts), 10)
+        self.assertLessEqual(len(facts), 10)
         self.assertLessEqual(max(sum(f["link"] == g["link"] for f in facts) for g in facts), 3)
         self.assertEqual((facts[0]["title"], facts[0]["edited"]), ("Launching", "2026-12-02"))
+        # that page clearly fits: its one section is given whole, every row of it, not three lines
+        self.assertEqual(facts[0]["section"], "whole")
+        self.assertTrue(all(f"Kite {n} | people {n}" in facts[0]["value"] for n in range(8)))
         self.assertTrue(facts[0]["link"].startswith("https://www.notion.so/"))
 
     def test_nothing_is_thrown_away_but_a_poor_fit_is_said(self):
@@ -363,7 +366,7 @@ class Pages(unittest.TestCase):
         note = {}
         facts = self.search().ask("Is kite launch with two people allowed?", note)["facts"]
         self.assertIn("Recommended", facts[0]["value"])
-        self.assertIn("Approved by Jim", facts[1]["value"])
+        self.assertIn("Approved by Jim", facts[0]["value"])  # the whole section of the page that fits holds both
         self.assertFalse(any("stands" in f for f in facts) or "undecided" in note)  # words cannot prove a decision
 
     def test_the_first_page_brings_its_closest_other_passages(self):
@@ -401,7 +404,8 @@ class Pages(unittest.TestCase):
         search._rows = during_question
         search._complete = same_snapshot
         facts = search.ask(question, {})["facts"]
-        self.assertEqual((len(facts), sum(f["title"] == "Launching" for f in facts)), (10, 5))
+        self.assertEqual(sum(f["title"] == "Launching" for f in facts), 1)  # its whole section, once
+        self.assertTrue(all(f"Kite launch {n} | people" in facts[0]["value"] for n in range(5)))
         self.assertTrue(
             all("Kite launch " in f["value"] for f in facts if f["title"] == "Launching")
         )  # one SQLite snapshot pairs old text with old vectors

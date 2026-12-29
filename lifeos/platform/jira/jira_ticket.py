@@ -24,7 +24,7 @@ from lifeos.platform.jira import ticket_check
 TICKET = re.compile(r"^(?:LIFE|LOS8)-[0-9]{1,6}$")
 LINKED = re.compile(r"^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$")
 TENANT = {"Personal": "personal"}
-FIELDS = "summary,status,issuelinks,parent"
+FIELDS = "summary,status,issuelinks,parent,subtasks"
 TIMEOUT = 10
 WORK_JQL = (
     "(project = JFM OR assignee = currentUser()) AND statusCategory != Done AND issuetype != Epic "
@@ -100,6 +100,8 @@ def reader(base, email, token, opener=urllib.request.urlopen):
             "blocks": sorted(blocks),
             "blocked_by": sorted(blocked_by),
             "parent": parent if isinstance(parent, str) and LINKED.match(parent) else None,
+            # the sub-tasks as ids and status words only, like the links: a ticket question reads them too
+            "subtasks": [{"key": k["key"], "status": k["status"]} for k in _children(fields, LINKED)],
         }
 
     return fetch
@@ -146,7 +148,11 @@ def searcher(base, email, token, opener=urllib.request.urlopen, jql=WORK_JQL):
 
 TEXT_PROJECTS = "LIFE, LOS8, JFM"  # the projects the question tool searches; JFM read-only (Jim, Dec 27 2026)
 TEXT_KEY = re.compile(r"^(?:LIFE|LOS8|JFM)-[0-9]{1,6}$")  # `jira_ticket` itself still reads TICKET keys only
-TEXT_FIELDS = "summary,status,updated,duedate,description,comment"
+TEXT_FIELDS = "summary,status,updated,duedate,description,comment,subtasks"
+KIDS_FIELDS = (
+    "summary,status,duedate"  # the sub-tasks of the tickets shown, read in one more request for their due days
+)
+KIDS_MAX, KIDS_ROOM = 20, 0.3  # sub-tasks kept of one ticket, and seconds that must be left to ask for their due days
 LIGHT_FIELDS = "summary,status,updated,duedate"  # the first round: no bodies, so 25 candidates stay a few KB
 TEXT_DEADLINE = (
     3.0  # seconds for everything Jira does for one question (both rounds), inside the 4.8 an answer is given
@@ -156,6 +162,44 @@ TEXT_READ = 2_000_000  # bytes of one answer; a longer one is a failed read, nev
 TEXT_HITS = 25  # candidates the text request brings, by title, status and day only (the title request brings `limit`)
 TEXT_FULL = 5  # the best candidates whose whole text is read, in one second request: only these can be shown
 TEXT_MAX = 200_000  # characters of one ticket's own words kept: all of it is checked for what must stay out
+
+
+def _children(fields, pattern):
+    """[{key, summary, status, due}] of the sub-tasks Jira lists in a ticket's `subtasks` field (no due day there)."""
+    out = []
+    for kid in fields.get("subtasks") or []:
+        key, own = (kid or {}).get("key"), (kid or {}).get("fields") or {}
+        if isinstance(key, str) and pattern.match(key):
+            status = (own.get("status") or {}).get("name") or ""
+            out.append(
+                {"key": key, "summary": str(own.get("summary") or "")[:SUMMARY_MAX], "status": status, "due": ""}
+            )
+    return out[:KIDS_MAX]
+
+
+def _key_order(key):
+    project, _, number = key.partition("-")
+    return project, int(number) if number.isdigit() else 0
+
+
+def due_order(kids):
+    """Sub-tasks by due day, the earliest first; those with none last, each group by key."""
+    return sorted(kids, key=lambda k: (not k.get("due"), k.get("due") or "", _key_order(k["key"])))
+
+
+def subtask_lines(row):
+    """The sub-tasks of a ticket the question tool shows, one line, by due day: "" when it has none. A sub-task whose title
+    names client matter or a private line is counted, never shown."""
+    from lifeos.platform.graph import graph_workspace_exclude  # noqa: PLC0415  (only when a ticket has sub-tasks)
+
+    kids = row.get("subtasks") or []
+    shown = [k for k in kids if not graph_workspace_exclude.TGP.search(k["summary"])]
+    shown = [k for k in shown if not graph_workspace_exclude.shown_left_out(k["summary"], k["summary"])]
+    if not kids:
+        return ""
+    said = [f"{k['key']} {k['status']}{', due ' + k['due'] if k['due'] else ''}: {k['summary']}" for k in shown]
+    hidden = f"; {len(kids) - len(shown)} not shown" if len(shown) < len(kids) else ""
+    return f"\nSub-tasks ({len(kids)}, by due day): " + "; ".join(said) + hidden
 
 
 def _plain(node, out):
@@ -240,6 +284,7 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
             comments = ((fields.get("comment") or {}).get("comments")) or []
             for c in sorted(comments, key=lambda c: str(c.get("created")), reverse=True):
                 parts.append(f"[comment {str(c.get('created'))[:10]}] " + "".join(_plain(c.get("body"), [])))
+            kids = _children(fields, TEXT_KEY)
             rows.append(
                 {
                     "key": key,
@@ -248,9 +293,28 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
                     "updated": str(fields.get("updated") or "")[:10],
                     "due": str(fields.get("duedate") or "")[:10],
                     "text": "\n".join(p for p in parts if p.strip())[:TEXT_MAX],
+                    **({"subtasks": kids} if kids else {}),
                 }
             )
         return rows
+
+    def dated(got, until):
+        """The sub-tasks of the tickets read, with their due days, in one more request while time is left; late or failed,
+        they stay without a day, by key."""
+        keys = list(dict.fromkeys(k["key"] for r in got for k in r.get("subtasks") or []))
+        if keys and until - time.monotonic() >= KIDS_ROOM:
+            try:
+                found = {r["key"]: r for r in get(f"key in ({', '.join(keys)})", len(keys), KIDS_FIELDS, until)}
+            except Exception:  # noqa: BLE001  the tickets themselves were read: their sub-tasks show without a day
+                found = {}
+            for row in got:
+                for kid in row.get("subtasks") or []:
+                    if kid["key"] in found:
+                        kid.update(status=found[kid["key"]]["status"] or kid["status"], due=found[kid["key"]]["due"])
+        for row in got:
+            if row.get("subtasks"):
+                row["subtasks"] = due_order(row["subtasks"])
+        return got
 
     def search(words, limit):
         pool = [w for w in dict.fromkeys(re.sub(r"[^\w-]", "", str(w)) for w in words) if len(w) >= 3]
@@ -316,6 +380,7 @@ def text_searcher(base, email, token, opener=urllib.request.urlopen):
                 raise TicketError("source_unavailable") from None
             if retried:
                 got = [{**r, "retried": True} for r in got]
+            got = dated(got, until)
             order = {r["key"]: n for n, r in enumerate(best)}
             return sorted(got, key=lambda r: order.get(r["key"], 99))
         finally:

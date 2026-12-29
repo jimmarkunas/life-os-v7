@@ -67,10 +67,12 @@ class Lookup(unittest.TestCase):
                 "blocks": ["LIFE-6"],
                 "blocked_by": ["LIFE-3", "MEJ-4"],
                 "parent": "LIFE-1",
+                "subtasks": [],
             },
         )
         self.assertEqual(
-            sent, [("https://example.test/rest/api/3/issue/LIFE-5?fields=summary,status,issuelinks,parent", "GET")]
+            sent,
+            [("https://example.test/rest/api/3/issue/LIFE-5?fields=summary,status,issuelinks,parent,subtasks", "GET")],
         )
 
     def test_a_missing_ticket_a_down_site_and_a_wrong_reply_are_fixed_refusals(self):

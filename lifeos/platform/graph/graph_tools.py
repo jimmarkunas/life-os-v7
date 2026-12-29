@@ -14,6 +14,7 @@ import threading
 import time
 
 from lifeos.platform import (
+    calendar_question,
     context_gate,
     ct_stamp,
     drive_text,
@@ -924,7 +925,8 @@ def _jira_by_words(args, state, now):
         "facts": [
             {
                 "subject": f"Jira {row['key']}",
-                "value": f"{row['status']}{', due ' + row['due'] if row.get('due') else ''}, last changed {row['updated']}\n{part}",
+                "value": f"{row['status']}{', due ' + row['due'] if row.get('due') else ''}, last changed {row['updated']}\n{part}"
+                + jira_ticket.subtask_lines(row),
                 "revised": row["updated"],
                 "ref": row["key"],
             }
@@ -1057,11 +1059,16 @@ def _asked(source, args, state, now):
             }
         if source == "jira" and not args.get("ticket"):
             return _jira_text(args, state, now)
+        if source == "calendar":  # LOS8-41 part C: only after the caller's own calendar grant (see `authorized`)
+            account = "bytalos" if re.search(r"\bbytalos\b", args["question"], re.I) else "personal"
+            return calendar_question.read(args["question"], account, state["calendar_events"], now)
         if source == "jira":
             key = args.get("ticket")
             record = state["jira_read"](key)
+            kids = [f"{k['key']} {k['status']}" for k in record.get("subtasks") or []]  # LOS8-41 part C
             return {
-                "facts": [{"subject": f"status {key}", "value": record["status"]}],
+                "facts": [{"subject": f"status {key}", "value": record["status"]}]
+                + ([{"subject": f"sub-tasks {key}", "value": "; ".join(kids)}] if kids else []),
                 "freshness": "fresh",
                 "provenance": {"source": "jira", "key": key, "fetched_at": ct_stamp.stamp(now)},
             }
@@ -3285,6 +3292,11 @@ def _answer_sources(args, state, stop, part=None):
         wanted.discard(
             "drive"
         )  # a caller without both Drive grants leaves no trace of Drive, whatever the question says
+    calendar = "bytalos" if re.search(r"\bbytalos\b", question, re.I) else "personal"  # LOS8-41 part C
+    if not (
+        natural and callable(state.get("calendar_events")) and _drive_allowed(args, state, calendar, "calendar_events")
+    ):
+        wanted.discard("calendar")  # a caller without the calendar grant leaves no trace of it
     wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
     wanted.update(s for s, key in targets.items() if args.get(key))
     if part:
@@ -3292,12 +3304,12 @@ def _answer_sources(args, state, stop, part=None):
     planned = (
         ["graph"]
         if args.get("check")
-        else [s for s in ("graph", "honcho", "notion", "github", "jira", "drive") if s in wanted]
+        else [s for s in ("graph", "honcho", "notion", "github", "jira", "drive", "calendar") if s in wanted]
     )
     order = [
         s
         for s in planned
-        if s in ("honcho", "drive")
+        if s in ("honcho", "drive", "calendar")
         or (s == "jira" and natural and not args.get("ticket"))
         or args.get(targets[s])
         or (s == "notion" and canon)
@@ -3331,6 +3343,8 @@ def _answer_sources(args, state, stop, part=None):
         if source == "drive":
             account = "bytalos" if re.search(r"\bbytalos\b", question, re.I) else "personal"
             return all(_drive_allowed(args, state, account, tool) for tool in ("drive_search", "drive_read"))
+        if source == "calendar":
+            return _drive_allowed(args, state, calendar, "calendar_events")
         if not _canonical_allowed(args, state, SOURCE_TOOL[source]):
             return False
         return (

@@ -105,6 +105,21 @@ def _old(title):
     return bool(_OLD.search(title) or _OLD_PAGE.search(title))
 
 
+# A page about a test, a baseline or a measuring run, or about the graph store's own model, data or keys, is about how
+# LIFE OS is checked, not an answer to a question: it is never a source, nor is what hangs below it. A general rule by its
+# title's words, so no private title is in this public repository.
+_CHECKS = re.compile(
+    r"\b(?:tests?|testing|baselines?|benchmarks?|test runs?|dry runs?)\b"
+    r"|\b(?:auradb|neo4j|graph store)\b.{0,60}\b(?:models?|data|schema|keys?|records?)\b",
+    re.I,
+)
+
+
+def left_out(title):
+    """True for a page that never counts as a source: old, archived or retired, or a test, baseline or graph-model page."""
+    return _old(title) or bool(_CHECKS.search(title))
+
+
 _NOT_TEXT = ("code", "child_page", "child_database")
 SIZE, BEST, PER_PAGE, CANDIDATES = 600, 10, 3, 200
 SHORT = 192  # the first numbers of a vector say most (the model is made so): they pick what is compared whole
@@ -117,6 +132,9 @@ RULES = "4"  # raise it when what is left out changes: every page is read again,
 CLOSE, SAID, SURE = 0.63, 0.5, 0.75
 TOP = 10  # how much more the first places of a ranking count than the later ones when the two are put together
 MORE = 3  # how many further passages the page that ranks first may bring
+# When a page clearly fits, the whole section of its best passage is given, with RELATED more sections of that page that fit
+# too, each at most SECTION_MAX characters (LOS8-41 part C: single lines lost the rest of what a section says).
+SECTION_MAX, RELATED = 3000, 2
 
 # How a passage stands to a decision, by the words the pages use for one. A review or proposal is no decision.
 _WHO = r"(?:Jim|the owner|owner|you)"
@@ -312,7 +330,7 @@ def _node(item, kind):
     else:
         rich = item.get("title")
     title = source_lookup._plain(rich) if isinstance(rich, list) else ""
-    out = _old(title) or bool(TGP.search(title) or _MONEY.search(title))
+    out = left_out(title) or bool(TGP.search(title) or _MONEY.search(title))
     return kind, above, int(out), item.get("last_edited_time")
 
 
@@ -818,13 +836,14 @@ class CanonSearch:
         return sorted(score, key=lambda i: (-score[i], i))
 
     def _rows(self, db, where, values):
-        """{passage id: (page, title, heading, text, edited)}"""
+        """{passage id: (page, title, heading, text, edited)}. A page held from before a rule that now leaves it out (a test or
+        baseline page) is never given: the next full round drops it from the file."""
         found = db.execute(
             "SELECT p.id, p.page, w.title, w.heading, w.text, g.edited FROM passage p JOIN words w ON w.rowid = p.id "
             f"JOIN page g ON g.id = p.page WHERE p.{where} IN ({','.join('?' * len(values))}) ORDER BY p.id",
             values,
         )
-        return {ident: tuple(row) for ident, *row in found}
+        return {ident: tuple(row) for ident, *row in found if not left_out(row[1])}
 
     def _elsewhere(self, db, question, title, near, close):
         """The decision on another page: it names the page it is about, so that title is looked for too."""
@@ -948,6 +967,35 @@ class CanonSearch:
                     break
         return order, past
 
+    @staticmethod
+    def _sections(shown, rows, fits, close):
+        """{the passage that fits best: [(kind, [passage ids], text, cut)]} for the first shown page that clearly fits: the
+        whole section that passage is in ("whole"), then up to RELATED other sections of the same page that fit the question
+        ("related"), each whole up to SECTION_MAX characters. {} when no page clearly fits: then single passages are shown."""
+        anchor = next((i for i in shown if i in fits), None)
+        if anchor is None:
+            return {}
+        page, heading = rows[anchor][0], rows[anchor][2]
+        by_heading = {}
+        for ident in sorted(i for i, row in rows.items() if row[0] == page):
+            by_heading.setdefault(rows[ident][2], []).append(ident)
+        near = sorted(
+            ((max(map(close, idents)), h) for h, idents in by_heading.items() if h != heading),
+            key=lambda x: -x[0],
+        )
+        chosen = [("whole", heading)] + [("related", h) for score, h in near[:RELATED] if score >= CLOSE]
+        out = []
+        for kind, name in chosen:
+            idents, whole = by_heading[name], ""
+            for ident in by_heading[name]:
+                more = f"{whole}\n{rows[ident][3]}" if whole else rows[ident][3]
+                if len(more) > SECTION_MAX:
+                    break
+                whole = more
+            cut = len(whole) < len("\n".join(rows[i][3] for i in idents))
+            out.append((kind, idents, whole or rows[idents[0]][3][:SECTION_MAX], cut))
+        return {anchor: out}
+
     def _answer(self, db, question, note):
         db.execute("BEGIN")  # keep both passage reads on the same SQLite snapshot while a refresh runs beside us
         near, close, asked, full = self._by_meaning(db, question)
@@ -973,8 +1021,10 @@ class CanonSearch:
         facts, past = [], {}
         row = self._fields(db, question)
         if row is not None:
-            shown = [row, *(i for i in shown if i != row)][:BEST]
             rows.update(self._rows(db, "id", [row]))
+            row = row if row in rows else None  # a page that never counts gives no row
+        if row is not None:
+            shown = [row, *(i for i in shown if i != row)][:BEST]
             pages.setdefault(rows[row][0], 1)
         if shown:
             # A refresh may replace passage ids between these reads. Keep the rows that chose `shown`;
@@ -999,22 +1049,6 @@ class CanonSearch:
                 for ident, newer in past.items()
                 if rows[ident][0] in eligible and (newer is None or rows[newer][0] in eligible)
             }
-        for ident in shown:
-            _, title, heading, text, edited = rows[ident]
-            newer = past.get(ident)
-            facts.append(
-                {
-                    "subject": f"{' — '.join(x for x in (title, heading) if x)}: {text[:40]}",
-                    "value": text,
-                    "title": title,
-                    "heading": heading,
-                    "edited": edited[:10],
-                    "link": f"https://www.notion.so/{rows[ident][0]}",
-                    **({"stands": "replaced"} if ident in past else {}),
-                    **({"replaced_by": rows[newer][3][:300]} if newer and newer not in shown else {}),
-                    **({"uncertain": "found by its words only, not by its meaning"} if near is None else {}),
-                }
-            )
         if self.gave_up:
             note["canon"] = "could_not_be_read"
         elif not self.whole or (
@@ -1022,7 +1056,8 @@ class CanonSearch:
         ):
             note["canon"] = "loading"
         note.pop("unmeasured", None)
-        if facts and near is not None:  # the words alone cannot say that nothing fits
+        fits = set()
+        if shown and near is not None:  # the words alone cannot say that nothing fits
             words = self._words(question)
             every = db.execute("SELECT count(*) FROM passage").fetchone()[0]
             coverage = dict.fromkeys(shown, 0.0)
@@ -1035,13 +1070,54 @@ class CanonSearch:
                     if ident in found:
                         coverage[ident] += weight
             coverage = {i: value / total for i, value in coverage.items()} if total else coverage
-            weak = not any(measure(i) >= SURE or (measure(i) >= CLOSE and coverage[i] >= SAID) for i in shown)
-            if weak:
+            fits = {i for i in shown if measure(i) >= SURE or (measure(i) >= CLOSE and coverage[i] >= SAID)}
+            if not fits:
                 note["weak"] = True
             else:
                 note.pop("weak", None)
-        elif facts:
+        elif shown:
             note["unmeasured"] = True
+        sections = self._sections(shown, rows, fits, measure)
+        within = {i for parts in sections.values() for _, idents, _, _ in parts for i in idents}
+        fitted = {
+            rows[i][0] for i in sections
+        }  # the page that fits says it through its sections, not single lines beside them
+        for ident in shown:
+            page, title, heading, text, edited = rows[ident]
+            if (
+                ident in sections
+            ):  # the page clearly fits: its whole section, and the sections of it nearest the question
+                for kind, idents, whole, cut in sections[ident]:
+                    facts.append(
+                        {
+                            "subject": f"{' — '.join(x for x in (title, rows[idents[0]][2]) if x)}: {whole[:40]}",
+                            "value": whole,
+                            "title": title,
+                            "heading": rows[idents[0]][2],
+                            "edited": edited[:10],
+                            "link": f"https://www.notion.so/{page}",
+                            "section": kind,
+                            **({"cut": f"the first {SECTION_MAX} characters of the section"} if cut else {}),
+                        }
+                    )
+                continue
+            if ident in within or page in fitted:
+                continue
+            newer = past.get(ident)
+            facts.append(
+                {
+                    "subject": f"{' — '.join(x for x in (title, heading) if x)}: {text[:40]}",
+                    "value": text,
+                    "title": title,
+                    "heading": heading,
+                    "edited": edited[:10],
+                    "link": f"https://www.notion.so/{page}",
+                    **({"stands": "replaced"} if ident in past else {}),
+                    **({"replaced_by": rows[newer][3][:300]} if newer and newer not in shown else {}),
+                    **({"uncertain": "found by its words only, not by its meaning"} if near is None else {}),
+                }
+            )
+        facts = facts[:BEST]
         cited = len({rows[i][0] for i in shown})
         return {"facts": facts, "freshness": "fresh", "revision": {"source": "notion", "pages": cited}}
 
