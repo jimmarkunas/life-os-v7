@@ -235,8 +235,8 @@ class NoLeak(unittest.TestCase):
             self.assertEqual(self.run_all(["--real", "--apply", "--live", "--backup", path], self.readers())[0], 0)
             self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
 
-    def test_only_connected_search_the_briefing_signals_and_the_graph_view_read_the_real_area(self):
-        """Connected search, the briefing signals and the graph view may read the real area; their tests use only made-up rows and retain the caller's workspace walls."""
+    def test_only_the_briefing_signals_and_the_graph_view_read_the_real_area(self):
+        """The briefing signals and the graph view may read the real area; their tests use only made-up rows and retain the caller's workspace walls."""
         root = pathlib.Path(tool.__file__).resolve().parents[1]
         naming = {
             str(path.relative_to(root))
@@ -246,11 +246,9 @@ class NoLeak(unittest.TestCase):
         self.assertEqual(
             naming,
             {
-                "lifeos/platform/graph/graph_connected.py",
                 "lifeos/platform/graph/graph_proactive.py",
                 "lifeos/platform/graph/graph_view.py",
                 "lifeos/platform/graph/graph_workspace.py",
                 "tools/graph_workspace.py",
             },
         )
-        self.assertIn("gw.NS_REAL", pathlib.Path(root, "lifeos/platform/graph/graph_connected.py").read_text())

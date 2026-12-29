@@ -2800,17 +2800,8 @@ def ask_sources(args, state):
     """The governed multi-source answer: `memory_router.reason` over the sources the question needs, each checked against the caller's own live grant."""
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
     asked = graph_connected.QUERIES.set({})  # and one vector of the question
-    started = time.monotonic()
     try:
         out = _ask_sources(args, state)
-        if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
-            # off by default: nothing is wired and the answer is exactly today's
-            due = DEADLINE.get() or started + READ_BUDGET  # the outer limit of run(), which began before this call
-            # less than what is left: the answer is made before the limit fires
-            left = min(due - time.monotonic() - READ_BUDGET / 10, started + ANSWER_SECONDS - time.monotonic())
-            extra = graph_connected.for_caller(state.get("connected"), args.get("_client"), args.get("question"), left)
-            if extra:
-                out = {**out, "connected": extra, "untrusted_text": True}
         # whatever the source, no password, key, or ID or card number leaves the question tool
         return {k: v if k == "skill" else _screened(v) if k == "facts" else drive_text.safe(v) for k, v in out.items()}
     finally:
@@ -3785,7 +3776,3 @@ def wire(environ, state):
         except graph_aura.AuraHttpError:
             state["client"] = None
     state["near"] = graph_connected.Near()  # reads nothing until a question is asked
-    try:
-        state["connected"] = graph_connected.wire(environ, aura)
-    except Exception:  # noqa: BLE001  whatever goes wrong, the switch stays off and the gateway starts
-        state["connected"] = None

@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from lifeos.platform.gate.authorization_gate import Grant  # noqa: E402
-from lifeos.platform.graph import graph_aura, graph_connected as gc, graph_index as gi  # noqa: E402
+from lifeos.platform.graph import graph_aura, graph_index as gi  # noqa: E402
 from lifeos.platform.graph import graph_workspace as gw, graph_workspace_read as gwr  # noqa: E402
 from lifeos.platform.graph import graph_workspace_sources as gws  # noqa: E402
 from lifeos.platform.graph.graph_sources import SourceError  # noqa: E402
@@ -50,7 +50,7 @@ class LoaderDriver(graph_aura.HttpDriver):
 
     def __init__(self, uri, user, password, **kw):
         super().__init__(uri, user, password, read_only=True, **kw)
-        self._allowed = gw.LOADER | gc.SYNC | {REMOVE, LEFT, gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS}
+        self._allowed = gw.LOADER | {REMOVE, LEFT, gi.READ_TOTAL_NODES, gi.READ_TOTAL_RELS}
 
 
 def remove(area):
@@ -66,25 +66,6 @@ def remove(area):
 
 def _refused(code):
     raise gi.Refused(code)
-
-
-def sync_vectors(area, ns, search, *, embed=None, today=None):
-    """Keep connected-search vectors in step with the just-loaded snapshot, when its existing switch is on."""
-    if gc.way(search) != "vectors":
-        return {"wanted": 0, "embedded": 0, "removed": 0}
-    nodes, _, foreign = area.read_area(ns)
-    if foreign:
-        _refused("NAMESPACE_OCCUPIED")
-    embed = embed or gc.Embedder(timeout=60)
-    today = today or datetime.now(timezone.utc).date()
-    return gc.sync(
-        area.run,
-        ns,
-        nodes,
-        gc.loader_vector_text,
-        embed,
-        today,
-    )
 
 
 def made_up_access(**tenants):
@@ -492,8 +473,7 @@ def real(args, out, area=None, readers=None, served=None, environ=None, now=None
     if stop:
         _refused(stop)  # the load would hide records or links of a source it cannot read whole now
     loaded = gw.apply(area, gw.NS_REAL, records, links)
-    vectors = sync_vectors(area, gw.NS_REAL, environ.get("GRAPH_SEARCH", "off"))
-    out(json.dumps({"mode": "live", "action": "load", **loaded, "vectors": vectors}))
+    out(json.dumps({"mode": "live", "action": "load", **loaded}))
     return 0
 
 
