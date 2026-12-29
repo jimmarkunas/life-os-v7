@@ -17,7 +17,7 @@ Read-only health check of the LIFE OS hosts: every running service and its owner
 
 | Service | What it is | Owner |
 |---|---|---|
-| lifeos-buzz-mcp | Buzz remote MCP gateway | [buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md) |
+| lifeos-buzz-mcp | Edge Gateway (the shared MCP service) | [buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md) |
 | tailscaled, tailscaled-buzz, tailscaled-duet | Tailnet node and the two Funnel nodes for the gateway | [buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md) |
 | honcho-api, honcho-deriver, honcho-database, honcho-redis (containers) | The retained Honcho memory store | [buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md) |
 | lifeos-honcho-meter | Honcho metering proxy ($25 a month cap) | LIFE-867 |
