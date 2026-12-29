@@ -252,12 +252,19 @@ class JiraOwed(unittest.TestCase):
                 {"id": d, "content": "Sample", "labels": ["owed-by-jim"], "due": {"date": d}} for d in reversed(due)
             ]
             tasks.insert(0, {"id": "x", "content": "Sample", "labels": ["owed-to-jim"], "due": None})
-            for got in (
-                jim_context._jira_owed({"jira_owed": lambda n, rows=jira: rows}, now),
-                jim_context._todoist({"todoist": lambda rows=tasks: {"tasks": rows}}, now),
-            ):
-                self.assertEqual([i["due"] for i in got["owed_by_jim"]["items"]], days[:15])
-                self.assertEqual((got["owed_by_jim"]["count"], got["truncated"]), (count, cut))
+            got = jim_context._todoist({"todoist": lambda rows=tasks: {"tasks": rows}}, now)
+            self.assertEqual([i["due"] for i in got["owed_by_jim"]["items"]], days[:15])
+            self.assertEqual((got["owed_by_jim"]["count"], got["truncated"]), (count, cut))
+
+    def test_thirty_dated_tickets_are_shown_and_a_longer_list_says_how_many_were_cut(self):
+        now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+        for count in (30, 33):
+            due = [f"2027-{1 + n // 28:02}-{1 + n % 28:02}" for n in range(count)]
+            jira = [{"key": f"JFM-{n}", "summary": "Sample", "due": d} for n, d in reversed(list(enumerate(due)))]
+            got = jim_context._jira_owed({"jira_owed": lambda n, rows=jira: rows}, now)
+            self.assertEqual([i["due"] for i in got["owed_by_jim"]["items"]], due[:30])
+            self.assertEqual((got["owed_by_jim"]["count"], got["truncated"]), (count, count > 30))
+            self.assertEqual(got["left_out"], count - 30 if count > 30 else 0)  # the real number, not 0
 
     def test_the_section_is_there_only_while_the_switch_is_on(self):
         asked = []
