@@ -874,6 +874,22 @@ def people_records(raw_rows, run_day, excluded=None, proposals=None, info=None, 
     return list(nodes.values()), list(edges.values()), people
 
 
+def outreach_name_only(nodes, edges):
+    """Recruiter Outreach knows a person by name only. Where the people table holds that person too, the name is all that joins
+    them, so the outreach links are inferred. A person only outreach knows stays confirmed."""
+    ref = "notion:recruiter-outreach"
+    tagged = f"{ref}-name-match"
+    joined = {e["src"] for e in edges if f":{RUN}-" in e.get("ref", "")}
+    out, documented = [], False
+    for e in edges:
+        if e.get("ref") == ref and e["src"] in joined:
+            e = {**e, "ref": tagged, "basis": "inferred"}
+            if e["type"] == "DOCUMENTED_IN":
+                e["dst"], documented = f"SourceRef:{tagged}", True
+        out.append(e)
+    return [*nodes, {"kind": "SourceRef", "src": tagged}] if documented else nodes, out
+
+
 def carry(existing_nodes, existing_edges):
     """-> (nodes, edges) of the people records the graph already holds, so a refresh that has no private file keeps them."""
     edges = [
