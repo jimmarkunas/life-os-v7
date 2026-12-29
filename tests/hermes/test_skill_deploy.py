@@ -12,7 +12,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPT = os.path.join(ROOT, "hermes", "deploy_roles.sh")
 HOMES = ["", "profiles/claude-hermes", "profiles/librarian", "profiles/writer"]
-IDS = ["commitment-proposals", "context-discovery", "context-gate", "current-understanding"]
+IDS = ["commitment-proposals", "context-discovery", "context-gate", "current-understanding", "professional-voice"]
 
 
 def listing(top):
@@ -69,12 +69,12 @@ class HermesSkillDeploy(unittest.TestCase):
             text=True,
         )
 
-    def test_dry_run_lists_sixteen_files_and_writes_nothing(self):
+    def test_dry_run_lists_twenty_files_and_writes_nothing(self):
         before = listing(self.home)
         done = self.run_script()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("16 file(s) would change", done.stdout)
-        self.assertEqual(done.stdout.count("missing"), 16)
+        self.assertIn("20 file(s) would change", done.stdout)
+        self.assertEqual(done.stdout.count("missing"), 20)
         self.assertEqual(listing(self.home), before)
         self.assertFalse(os.path.exists(self.backup))
 
@@ -111,7 +111,7 @@ class HermesSkillDeploy(unittest.TestCase):
         mid = listing(self.home)
         done = self.run_script("--apply")
         lines = [line.split(": ", 1)[1] for line in done.stdout.splitlines() if line.startswith("ROLLBACK ")]
-        self.assertEqual(len(lines), 16)
+        self.assertEqual(len(lines), 20)
         self.assertEqual(sum(1 for line in lines if line.startswith("cp -p")), 1)
         for line in lines:
             subprocess.run(["bash", "-c", line], check=True)
