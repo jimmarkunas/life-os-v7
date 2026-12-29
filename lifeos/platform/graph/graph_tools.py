@@ -2936,6 +2936,49 @@ def _start_drive(question, args, state, now, end, note, stop):
     return memory_router._start(lambda _q: _asked("drive", early, state, now), question), own, note
 
 
+def _ask_parts(canon, question, note):
+    """The Notion passages for a question of several parts: each part is searched alone, at once, and the lists are put together
+    one place per part in turn, doubles removed, so one strong part cannot crowd out another. The total is what one search gives."""
+    parts = memory_router.split_parts(question)
+    if len(parts) < 2:
+        return canon.ask(question, note)
+    runs = [memory_router._start(lambda q: canon.ask(q, note), part) for part in parts]
+    deadline = time.monotonic() + ANSWER_SECONDS
+    got = [memory_router._finish(run, deadline) for run in runs]
+    got = [g for g in got if isinstance(g, dict) and g is not memory_router._LATE]
+    if not got:
+        return None
+    lists, seen, merged = [list(g.get("facts") or []) for g in got], set(), []
+    limit = max(len(f) for f in lists)
+    for place in range(limit):
+        for facts in lists:
+            if place < len(facts) and len(merged) < limit:
+                key = (facts[place].get("subject"), facts[place].get("value"))
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(facts[place])
+    return {**got[0], "facts": merged}
+
+
+def _per_part(out, by_part, found):
+    """`out["parts"]`: for each part the sources it asked and whether they gave evidence, else the exact reason; the answer is OK
+    only when every part has evidence."""
+    have = {f.get("source") for f in out["facts"]} | ({"notion"} if found else set())
+    parts, all_covered = [], True
+    for part, sources in by_part.items():
+        backed = [s for s in sources if s in have]
+        why = {
+            s: out["skipped"].get(s) or ("read_no_match" if s in out.get("read_no_match", []) else "no_evidence")
+            for s in sources
+            if s not in backed
+        }
+        parts.append({"part": part, "sources": list(sources), "supported_by": backed, **({} if backed else {"not_supported": why})})
+        all_covered = all_covered and bool(backed)
+    out["parts"] = parts
+    if not all_covered and out["status"] == "OK":
+        out["status"] = "DEGRADED"
+
+
 def _answer_sources(args, state, stop):
     question = args.get("question")
     if not isinstance(question, str) or not 3 <= len(question) <= 500:
@@ -2975,7 +3018,7 @@ def _answer_sources(args, state, stop):
     canon = state.get("canon_search") if natural else None
     note = {}
     if canon and _canonical_allowed(args, state, SOURCE_TOOL["notion"]):  # it runs beside all that follows
-        passages = memory_router._start(lambda q: canon.ask(q, note), question)
+        passages = memory_router._start(lambda q: _ask_parts(canon, q, note), question)
     end, late = began + ANSWER_SECONDS, {}
     drive_early = _start_drive(question, args, state, now, end, note, stop) if natural else None
 
@@ -3068,7 +3111,8 @@ def _answer_sources(args, state, stop):
                 return vague
         args = {**args, **(target or {})}
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
-    wanted = {s for s in memory_router.plan(question, named=not natural) if s != "jira" or args.get("ticket")}
+    by_part, joined = memory_router.plan_parts(question, named=not natural)
+    wanted = {s for s in joined if s != "jira" or args.get("ticket")}
     wanted |= {"jira"} if natural and not args.get("ticket") and callable(state.get("jira_text")) else set()
     wanted |= {"notion"} if canon else set()
     # an ordinary question asks Drive too, beside the others; a caller without both Drive rights, or a gateway with no Drive
@@ -3191,6 +3235,8 @@ def _answer_sources(args, state, stop):
     if found:
         out["facts"] = [f for f in out["facts"] if f["source"] != "notion"]
     out = _gate(out, state, args, natural)
+    if len(by_part) > 1:
+        _per_part(out, by_part, found)
     if canon:
         others = out["facts"]
         named = [f for f in others if f["source"] != "honcho"]  # what is said of a target the question names

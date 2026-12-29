@@ -149,6 +149,58 @@ def plan(question, named=True):
     return tuple(source for source in SOURCES if source in wanted)
 
 
+_PART_SPLIT = re.compile(
+    r"(?:\s*[;?]\s+(?=\S)|,?\s+(?:and|plus|also|then)\s+(?=(?:what|who|whom|which|when|where|how|why|does|did|do|is|are|was|were|can|should|has|have|will)\b))",
+    re.I,
+)
+MAX_PARTS = 4
+MIN_PART_WORDS = 3
+# fixed rules for the kinds of part a question can have; none of them names a question, person or page
+_PART_RULES = (
+    ("graph", re.compile(r"\b(?:who|whom|person|people|role|relationship|manager|reports? to|works? with|colleague|team)\b", re.I)),
+    ("notion", re.compile(r"\b(?:decid\w*|decisions?|polic(?:y|ies)|rules?|principles?|standards?)\b", re.I)),
+    ("jira", re.compile(r"\b(?:blocked|open|done|next steps?|working on|in progress|status)\b", re.I)),
+)
+
+
+def split_parts(question):
+    """-> the question cut into at most MAX_PARTS clauses by fixed rules (`;`, `?` then more text, `and/plus/also/then` before a
+    question word). A fragment under MIN_PART_WORDS words joins the part before it; when unsure the question stays one part."""
+    text = question.strip() if isinstance(question, str) else ""
+    if not text:
+        return [text]
+    parts = []
+    for piece in _PART_SPLIT.split(text):
+        piece = piece.strip(" ,;?")
+        if not piece:
+            continue
+        if parts and len(piece.split()) < MIN_PART_WORDS:
+            parts[-1] = f"{parts[-1]} {piece}"
+        else:
+            parts.append(piece)
+    if len(parts) > 1 and len(parts[0].split()) < MIN_PART_WORDS:
+        parts = [f"{parts[0]} {parts[1]}", *parts[2:]]
+    if len(parts) > MAX_PARTS:
+        parts = [*parts[: MAX_PARTS - 1], " ".join(parts[MAX_PARTS - 1 :])]
+    return parts or [text]
+
+
+def plan_parts(question, named=True):
+    """-> ({part: its sources}, the joined sources in fixed order). Each part is planned by `plan` plus the fixed part rules; a
+    single-part question gets exactly what `plan` gives."""
+    parts = split_parts(question)
+    if len(parts) == 1:
+        sources = plan(question, named)
+        return {parts[0]: sources}, sources
+    per, joined = {}, set()
+    for part in parts:
+        got = set(plan(part, named))
+        got |= {source for source, pattern in _PART_RULES if pattern.search(part)}
+        per[part] = tuple(source for source in SOURCES if source in got)
+        joined |= got
+    return per, tuple(source for source in SOURCES if source in joined)
+
+
 BUDGET = 8.0  # seconds one reasoning call may spend reading sources; the gateway answers within 10 s (graph_tools.run)
 _LATE = object()
 
@@ -180,6 +232,17 @@ def _facts(result):
         if isinstance(f, dict) and f.get("subject") and "value" in f and _current_fact(f)
     ]
     return facts or None
+
+
+def _read_no_match(result):
+    """True for a fresh, dated read of a source that returned no rows at all: "read, no match", not "incomplete"."""
+    return (
+        isinstance(result, dict)
+        and result.get("freshness") == FRESH
+        and _has_date_or_revision(result)
+        and isinstance(result.get("facts"), list)
+        and not result["facts"]
+    )
 
 
 def _stale_fact(fact):
@@ -226,7 +289,7 @@ def reason(question, providers, authorize, sources=None, budget=BUDGET):
     When a derived fact and a canonical fact give the same subject different values, the canonical one stays, the derived one is
     removed and the pair is listed in `conflicts`. Every kept fact carries its source and authority."""
     chosen = tuple(sources) if sources is not None else plan(question)
-    kept, skipped, used = [], {}, []
+    kept, skipped, used, no_match = [], {}, [], []
     deadline = time.monotonic() + budget
     asked = []  # every allowed source is asked at once, so a slow one does not use up the others' time
     for source in chosen:
@@ -247,6 +310,9 @@ def reason(question, providers, authorize, sources=None, budget=BUDGET):
         facts = _facts(result)
         rows = result.get("facts") or [] if isinstance(result, dict) else []
         has_stale = isinstance(result, dict) and any(isinstance(f, dict) and _stale_fact(f) for f in rows)
+        if facts is None and _read_no_match(result):  # a complete, dated read that found nothing is not a gap
+            no_match.append(source)
+            continue
         if facts is None:
             is_stale = isinstance(result, dict) and (
                 result.get("freshness") in ("stale", "historical")
@@ -308,7 +374,14 @@ def reason(question, providers, authorize, sources=None, budget=BUDGET):
         status = "denied" if skipped and set(skipped.values()) == {"denied"} else "DEGRADED" if skipped else "UNKNOWN"
     else:
         status = "DEGRADED" if skipped else "OK"
-    return {"status": status, "facts": final, "conflicts": conflicts, "used": used, "skipped": skipped}
+    return {
+        "status": status,
+        "facts": final,
+        "conflicts": conflicts,
+        "used": used,
+        "skipped": skipped,
+        "read_no_match": no_match,
+    }
 
 
 # WP1 discovery: bounded retrieval over the sources a question needs, exact targets first, UNKNOWN when a target is ambiguous.
