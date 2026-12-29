@@ -12,7 +12,7 @@ Origin LOS-86 / REQ-7. Everything below is synthetic or read-only inspection; no
 | Composio / Google four-route fixtures | Jira LIFE-379/380/381 (Done) | Synthetic only; no Composio module in V7 (only a consent test) | Missing in code |
 | Oracle-local OpenClaw capabilities | `docs/EDGE_GATEWAY_SCOPE.md` | Scoped only (Oracle-local; off-host consumers not accepted) | No Inbox use |
 | Concord | external MCP (`mcp__concord__*`), `tools/orca-concord-room`, `lifeos/platform/agent_files.py` (instruction block only) | Implemented (Mac/Orca LIVE per module inventory); no V7 Python read client | Missing: a Concord read adapter |
-| Buzz relay / MCP | `lifeos/buzz/` | Implemented and verified (LIVE) | Optional correlation ids only |
+| Buzz relay client and Edge Gateway | `lifeos/buzz/` | Implemented and verified (LIVE) | Optional correlation ids only |
 | Source registry / stage infra | `lifeos/platform/source_registry.json`, `lifeos/run.py` | Implemented and verified | Not needed by the contract; the live read stage will register here |
 | Jira, Google Calendar read clients | `lifeos/platform/jira/jira.py`, `gcal.py` | Implemented and verified | Reusable for the real Jira/Calendar reads |
 | Todoist, Asana, Followup OS clients | none (only mentions in docs) | Missing | Needed for real reads |

@@ -36,7 +36,7 @@
     }
   ],
   "services": [
-    {"host": "oracle", "service": "lifeos-buzz-mcp", "what": "Buzz remote MCP gateway", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
+    {"host": "oracle", "service": "lifeos-buzz-mcp", "what": "Edge Gateway (the shared MCP service)", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
     {"host": "oracle", "service": "tailscaled, tailscaled-buzz, tailscaled-duet", "what": "Tailnet node and the two Funnel nodes for the gateway", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
     {"host": "oracle", "service": "honcho-api, honcho-deriver, honcho-database, honcho-redis (containers)", "what": "The retained Honcho memory store", "owner": "[buzz-remote-mcp-deploy.md](../buzz-remote-mcp-deploy.md)"},
     {"host": "oracle", "service": "lifeos-honcho-meter", "what": "Honcho metering proxy ($25 a month cap)", "owner": "LIFE-867"},
