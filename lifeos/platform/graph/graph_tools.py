@@ -34,6 +34,7 @@ from lifeos.platform.graph import (
     graph_jira_index,
     graph_life_key,
     graph_memory_statement,
+    graph_questions,
     graph_workspace_exclude,
 )
 from lifeos.platform.inbox import agent_inbox, inbox_send
@@ -2801,9 +2802,14 @@ def ask_sources(args, state):
     token = SERVE_MEMO.set({})  # one graph read for the whole call; each request thread has its own context
     asked = graph_connected.QUERIES.set({})  # and one vector of the question
     started = time.monotonic()
+    natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     try:
+        lists = graph_questions.start(state.get("graph_questions"), args) if natural else None  # off by default
         out = _ask_sources(args, state)
-        if not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check")):
+        if lists:
+            due = (DEADLINE.get() or started + READ_BUDGET) - READ_BUDGET / 10
+            out = graph_questions.join(lists, out, min(due, started + graph_questions.SECONDS))
+        if natural:
             # off by default: nothing is wired and the answer is exactly today's
             due = DEADLINE.get() or started + READ_BUDGET  # the outer limit of run(), which began before this call
             # less than what is left: the answer is made before the limit fires
@@ -3789,3 +3795,7 @@ def wire(environ, state):
         state["connected"] = graph_connected.wire(environ, aura)
     except Exception:  # noqa: BLE001  whatever goes wrong, the switch stays off and the gateway starts
         state["connected"] = None
+    try:
+        state["graph_questions"] = graph_questions.wire(environ, aura)
+    except Exception:  # noqa: BLE001  the same: a wrong login leaves it off
+        state["graph_questions"] = None

@@ -353,6 +353,7 @@
 "lifeos/platform/graph/graph_people_jobs.py":"The six people-source jobs and the table reader the graph refresh uses.",
 "lifeos/platform/graph/graph_people_sources.py":"Jim's people as one hashed record each: iCloud contacts, Gmail, Calendar, Granola, the LinkedIn sheet and what Jim stated in chat.",
 "lifeos/platform/graph/graph_proactive.py":"Proactive intelligence (step 58, with step 45): up to three signals Jim did not ask about, each with its evidence.",
+"lifeos/platform/graph/graph_questions.py":"Questions the workspace graph answers itself: lists, periods, counts and what has no link (LOS8-41, part A).",
 "lifeos/platform/graph/graph_repo_sources.py":"The graph's repository source: who the agents and tools are, where they run and what they use, read from files in this repo and reduced to ids.",
 "lifeos/platform/graph/graph_sources.py":"The real sources of the graph index, reduced to ids: Jira tickets and their links, GitHub pull requests, requirement numbers.",
 "lifeos/platform/graph/graph_tools.py":"Governed retrieval for the Oracle MCP: fixed read-only graph questions over the derived index, and `ask_sources` across the fewest sources a question needs.",

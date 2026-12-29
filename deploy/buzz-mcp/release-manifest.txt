@@ -59,6 +59,7 @@ lifeos/platform/graph/graph_jira_index.py
 lifeos/platform/graph/graph_life_key.py
 lifeos/platform/graph/graph_memory_statement.py
 lifeos/platform/graph/graph_proactive.py
+lifeos/platform/graph/graph_questions.py
 lifeos/platform/graph/graph_sources.py
 lifeos/platform/graph/graph_tools.py
 lifeos/platform/graph/graph_view.py

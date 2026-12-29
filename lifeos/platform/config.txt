@@ -107,6 +107,7 @@ NEO4J_AURA_FREE_URI secret:graph The Aura instance address of the graph index; r
 NEO4J_AURA_FREE_USERNAME secret:graph The Aura login name; same readers as the address
 NEO4J_AURA_FREE_PASSWORD secret:graph The Aura password; placed encrypted with place-credentials, never in the repo
 GRAPH_PROACTIVE flag:graph Briefing signals (step 58): `on` adds at most three signals Jim did not ask about to jim_context, from the caller's own Personal and Bytalos rows, without the ones he dismissed; off (the default, also when unset) changes nothing
+GRAPH_QUESTIONS flag:graph Questions the workspace graph answers in ask_sources (LOS8-41): `on` adds lists by link, period and what has no link from the caller's own G2-approved Personal and Bytalos rows in gi4-real-v1; off (the default, also when unset) changes nothing
 GRAPH_SEARCH flag:graph Connected search in ask_sources on the gateway: off (default, including when unset), graph or vectors; reads only G2-approved Personal and Bytalos rows in gi4-real-v1 under caller grants; tests use made-up rows; TGP is excluded
 GRAPH_SEE flag:graph See the graph (step 61): the graph_see tool and its panel for Jim's Claude and ChatGPT chats, Personal only, on by default, also when unset; `off` stops it at the next gateway start: not listed, and a call is refused
 HONCHO_URL input The Honcho API the memory operations call (default loopback 8000; LIFE-868)
