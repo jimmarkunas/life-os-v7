@@ -68,10 +68,10 @@ def scope(caller, access=mcp_access.load, now=None):
 
 
 def local(stamp):
-    """Google's time as Chicago "YYYY-MM-DD HH:MM"; the date of a whole day stays a date."""
+    """Google's time as Chicago "YYYY-MM-DD 09:00 AM"; the date of a whole day stays a date."""
     if not stamp or len(stamp) == 10:
         return stamp or ""
-    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(CT).strftime("%Y-%m-%d %H:%M")
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(CT).strftime("%Y-%m-%d %I:%M %p")
 
 
 def whole_file(google, account, file_id):
