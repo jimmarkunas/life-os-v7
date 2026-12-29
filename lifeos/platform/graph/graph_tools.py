@@ -329,6 +329,7 @@ READ_BUDGET = (
 # One answer of ask_sources, inside the limit above: naming the target, then the sources side by side, then the checks
 # (4.8 until Dec 28 2026: with half the limit unused, Drive was late in 30 of 50 live answers)
 ANSWER_SECONDS, FIND_SECONDS, TAIL_SECONDS = 8.0, 2.5, 0.6
+PART_SPARE = 0.4  # seconds a part of a question ends before the whole answer does
 # Questions answered at once over the whole service. Each starts about a dozen threads and the service may have 64
 # (TasksMax), on one processor: ten together ended in errors. The others wait here, before their own time begins.
 QUESTIONS, QUEUE_SECONDS = threading.BoundedSemaphore(3), 40.0
@@ -838,6 +839,7 @@ def _jira_text(args, state, now):
         found = []
     if not found or not _canonical_allowed(args, state, SOURCE_TOOL["jira"]):
         return out
+    failed = out is None
     out = out or {
         "facts": [],
         "freshness": "fresh",
@@ -861,7 +863,7 @@ def _jira_text(args, state, now):
                 "by_meaning": True,
             }
         )
-    return out
+    return None if failed and not out["facts"] else out  # a failed search that shows nothing is not "no match"
 
 
 def _jira_by_words(args, state, now):
@@ -2869,7 +2871,9 @@ def _ask_sources(args, state):
         }
     return {
         **out,
-        "status": "OK" if out.get("status") in ("UNKNOWN", "AMBIGUOUS") else out.get("status", "OK"),
+        "status": ("DEGRADED" if "parts" in out else "OK")
+        if out.get("status") in ("UNKNOWN", "AMBIGUOUS")
+        else out.get("status", "OK"),
         "facts": [*_owed_lead(owed), *owed["facts"], *_owed_note(owed), *out.get("facts", [])],
         "used": ["followup", *out.get("used", [])],
         "plan": ["followup", *out.get("plan", [])],
@@ -2936,50 +2940,148 @@ def _start_drive(question, args, state, now, end, note, stop):
     return memory_router._start(lambda _q: _asked("drive", early, state, now), question), own, note
 
 
-def _ask_parts(canon, question, note):
-    """The Notion passages for a question of several parts: each part is searched alone, at once, and the lists are put together
-    one place per part in turn, doubles removed, so one strong part cannot crowd out another. The total is what one search gives."""
-    parts = memory_router.split_parts(question)
-    if len(parts) < 2:
-        return canon.ask(question, note)
-    runs = [memory_router._start(lambda q: canon.ask(q, note), part) for part in parts]
-    deadline = time.monotonic() + ANSWER_SECONDS
-    got = [memory_router._finish(run, deadline) for run in runs]
-    got = [g for g in got if isinstance(g, dict) and g is not memory_router._LATE]
-    if not got:
-        return None
-    lists, seen, merged = [list(g.get("facts") or []) for g in got], set(), []
-    limit = max(len(f) for f in lists)
-    for place in range(limit):
-        for facts in lists:
-            if place < len(facts) and len(merged) < limit:
-                key = (facts[place].get("subject"), facts[place].get("value"))
-                if key not in seen:
-                    seen.add(key)
-                    merged.append(facts[place])
-    return {**got[0], "facts": merged}
+SHARED = ("honcho", "drive")  # asked once for the whole question, never once per part
+PAGE_PLACES = graph_canon_search.BEST  # the Notion passages of one answer, however many parts it has
 
 
-def _per_part(out, by_part, found):
-    """`out["parts"]`: for each part the sources it asked and whether they gave evidence, else the exact reason; the answer is OK
-    only when every part has evidence."""
-    have = {f.get("source") for f in out["facts"]} | ({"notion"} if found else set())
-    parts, all_covered = [], True
-    for part, sources in by_part.items():
-        backed = [s for s in sources if s in have]
-        why = {
-            s: out["skipped"].get(s) or ("read_no_match" if s in out.get("read_no_match", []) else "no_evidence")
-            for s in sources
-            if s not in backed
-        }
-        parts.append({"part": part, "sources": list(sources), "supported_by": backed, **({} if backed else {"not_supported": why})})
-        all_covered = all_covered and bool(backed)
-    out["parts"] = parts
-    if not all_covered and out["status"] == "OK":
-        out["status"] = "DEGRADED"
+def _answer_parts(parts, args, state, stop):
+    """A question of several parts: each part is answered alone, side by side and in one answer's time, with its own target and
+    its own reasons; memory and Drive are asked once, for the whole question. OK only when every part has evidence of its own
+    among the facts shown and no read is missing."""
+    began = time.monotonic()
+    now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
+    seen = [{"began": began, "shared": False} for _ in parts] + [{"began": began, "shared": True}]
+    runs = [
+        memory_router._start(lambda q, own=own: _answer_sources({**args, "question": q}, state, stop, own), q)
+        for q, own in zip([*parts, args["question"]], seen, strict=True)
+    ]
+    outs = []
+    for run in runs:
+        got = memory_router._finish(run, began + ANSWER_SECONDS)
+        why = "timeout" if got is memory_router._LATE else "unavailable"
+        outs.append(got if isinstance(got, dict) else {"status": "DEGRADED", "facts": [], "skipped": {"sources": why}})
+    facts = _share_places([o["facts"] for o in outs])
+    shown, whole = {_fact_key(f) for f in facts}, outs[-1]
+    told = [_part_told(p, o, own, whole, shown) for p, o, own in zip(parts, outs, seen, strict=False)]
+    if len(memory_router.split_parts(args["question"], most=None)) > len(parts):
+        # the last part holds several questions: one fact cannot answer for all of them
+        told[-1] = {**told[-1], "supported_by": [], "not_supported": {"parts": "too_many_parts"}}
+    skipped = {}
+    for out in outs:
+        for source, why in out["skipped"].items():
+            if why != "no_target" and skipped.get(source) != "timeout":  # not asked is no gap
+                skipped[source] = why
+    candidates = [c for o in outs for c in o.get("candidates") or []]
+    if "timeout" in skipped.values() or any(o["status"] == "PARTIAL" for o in outs):
+        status = "PARTIAL"
+    elif not facts and any(o["status"] == "AMBIGUOUS" for o in outs):
+        status = "AMBIGUOUS"
+    elif not facts:
+        gaps = set(skipped.values())
+        status = "denied" if gaps == {"denied"} else "DEGRADED" if gaps else "UNKNOWN"
+    else:
+        status = "OK" if not skipped and all(t["supported_by"] for t in told) else "DEGRADED"
+    lines = [
+        f"part {n}: {o['notice']}"
+        for n, (t, o) in enumerate(zip(told, outs, strict=False), 1)
+        if o.get("notice") and not t["supported_by"]
+    ]
+    extra = {}
+    for out in outs:
+        for key, value in out.items():
+            extra.setdefault(key, value)
+    for key in ("notice", "read_no_match", "why", "note", "restated"):
+        extra.pop(key, None)
+    if "people" in extra:  # only those whose fact is shown
+        named = {f["subject"] for f in facts}
+        extra["people"] = [p for o in outs for p in o.get("people") or [] if f"person {p['name']}" in named]
+    page_or_memory = graph_canon_search.conflicts(facts)
+    return {
+        **extra,
+        "status": status,
+        "facts": facts,
+        "parts": told,
+        "conflicts": [*(c for o in outs for c in o.get("conflicts") or []), *page_or_memory],
+        "used": list(dict.fromkeys(s for o in outs for s in o.get("used") or [])),
+        "skipped": skipped,
+        "plan": list(dict.fromkeys(s for o in outs for s in o.get("plan") or [])),
+        **({"notice": "; ".join(lines)} if lines else {}),
+        **({"candidates": candidates} if candidates else {}),
+        **({"untrusted_text": True} if any(o.get("untrusted_text") for o in outs) else {}),
+        "skill": _skill("context-discovery"),
+        "fetched_at": ct_stamp.stamp(now),
+    }
 
 
-def _answer_sources(args, state, stop):
+def _fact_key(fact):
+    return fact["source"], fact["subject"], repr(fact["value"])
+
+
+def _share_places(lists):
+    """The facts of all parts within the places of one answer: Notion's own places, and for the rest what `_gate` gives. Each
+    list has one place in turn, a list with no Notion passage first, and what two parts found is shown once."""
+
+    def in_turn(rows, room):
+        kept = {}
+        for place in range(max(map(len, rows), default=0)):
+            for facts in rows:
+                if place < len(facts) and len(kept) < room:
+                    kept.setdefault(_fact_key(facts[place]), facts[place])
+        return list(kept.values())
+
+    pages = in_turn([[f for f in facts if f["source"] == "notion"] for facts in lists], PAGE_PLACES)
+    rest = sorted(lists, key=lambda facts: any(f["source"] == "notion" for f in facts))
+    rest = [[f for f in facts if f["source"] != "notion"] for facts in rest]
+    own = {f["source"] for facts in rest for f in facts} & {"jira", "drive"}
+    others = in_turn(rest, context_gate.MAX_ITEMS + len(own))
+    return [
+        *(f for f in others if f["source"] != "honcho"),
+        *pages,
+        *(f for f in others if f["source"] == "honcho"),
+    ]
+
+
+def _part_told(part, out, own, whole, shown):
+    """One line of `parts`: what its evidence is, or for each source it needed why there is none. Only a fact that is shown
+    counts; a memory, a file, a graph link or a ticket's status only when it says what the part asks beside the name it asks
+    about, and a page only when it fits the part."""
+    planned = memory_router.plan_part(part)
+    why = {s: "not_asked" if w == "no_target" else w for s, w in {**whole["skipped"], **out["skipped"]}.items()}
+    why.update({s: "read_no_match" for o in (whole, out) for s in o.get("read_no_match") or [] if s not in why})
+    bare = part
+    for name in [*_capitalized(part), *([own["name"]] if own.get("name") else [])]:
+        bare = re.sub(re.escape(name), " ", bare, flags=re.I)
+    bare = bare if drive_text.asked_words(bare) else part
+    ticket = bool(re.search(r"\b(?:LIFE|LOS8)-[0-9]", part)) and "jira" not in planned
+    backed = []
+    if out["status"] == "AMBIGUOUS":
+        why["target"] = "ambiguous"
+    for fact in [*out["facts"], *whole["facts"]]:
+        source = fact["source"]
+        said = drive_text.answers(f"{fact['subject']} {fact['value']}".casefold().replace("_", " "), bare)
+        if _fact_key(fact) not in shown:
+            why.setdefault(source, "left_out_for_room")
+        elif source == "notion" and own.get("weak"):
+            why[source] = "only_nearest_passages"
+        elif (
+            source in SHARED or (source == "graph" and "matched" not in out) or (source == "jira" and ticket)
+        ) and not said:
+            why.setdefault(source, "does_not_fit")
+        elif "target" not in why and source not in backed:
+            backed.append(source)
+    asked = list(dict.fromkeys([*planned, *(out.get("plan") or [])]))
+    missing = {s: why.get(s, "no_evidence") for s in dict.fromkeys([*asked, *why])}
+    return {
+        "part": part,
+        "sources": asked,
+        "supported_by": backed,
+        **({} if backed else {"not_supported": missing}),
+    }
+
+
+def _answer_sources(args, state, stop, part=None):
+    """One question, or one part of it (see `_answer_parts`): `part` holds when the whole question began, whether this run asks
+    only what all parts share, and takes back whether the pages fit."""
     question = args.get("question")
     if not isinstance(question, str) or not 3 <= len(question) <= 500:
         raise GraphError("invalid_argument")
@@ -3005,22 +3107,28 @@ def _answer_sources(args, state, stop):
         raise GraphError(
             "invalid_argument", field="check", valid=list(CHECKS), hint="omit check to answer the question"
         )
-    began = time.monotonic()
+    natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
+    if natural and part is None and len(parts := memory_router.split_parts(question)) > 1:
+        return _answer_parts(parts, args, state, stop)
+    # a part ends a little before the whole, so what its other sources found is still used
+    began = part["began"] - PART_SPARE if part else time.monotonic()
+    shared = bool(part and part["shared"])
     now = state["now"]() if state.get("now") else datetime.now(timezone.utc)
     if args.get("check") == "eligible_owner":
         return resolve_owner(args, state, now)
     if args.get("check") == "weekly_risk":
         return weekly_risk(state, now)
-    if said := _summary(question, args, state, now):
+    if part is None and (said := _summary(question, args, state, now)):
         return said
-    natural = not any(args.get(k) for k in ("entity", "ticket", "github_path", "notion_page", "check"))
     target, vague, passages = None, None, None
-    canon = state.get("canon_search") if natural else None
+    canon = state.get("canon_search") if natural and not shared else None
     note = {}
     if canon and _canonical_allowed(args, state, SOURCE_TOOL["notion"]):  # it runs beside all that follows
-        passages = memory_router._start(lambda q: _ask_parts(canon, q, note), question)
+        passages = memory_router._start(lambda q: canon.ask(q, note), question)
     end, late = began + ANSWER_SECONDS, {}
-    drive_early = _start_drive(question, args, state, now, end, note, stop) if natural else None
+    drive_early = (
+        _start_drive(question, args, state, now, end, note, stop) if natural and (part is None or shared) else None
+    )
 
     def pages():
         got = memory_router._finish(passages, end) if passages else None
@@ -3035,7 +3143,7 @@ def _answer_sources(args, state, stop):
         late["jira" if not reads_people or NS in (SERVE_MEMO.get() or {}) else "graph"] = "timeout"
         return nothing
 
-    if natural:
+    if natural and not shared:
         if_person = bool(ASKS_IF_PERSON.search(question))  # one named person, or nothing: no company, ticket or list
         asks_people = not if_person and bool(PEOPLE_QUESTION.search(question))
         reads_people = _canonical_allowed(args, state, SOURCE_TOOL["graph"])
@@ -3069,6 +3177,10 @@ def _answer_sources(args, state, stop):
                     budget=max(0.0, end - time.monotonic()),
                 )
                 out["facts"], out["used"] = [*out["facts"], *more["facts"]], [*out["used"], *more["used"]]
+                if part:
+                    graph_canon_search.settle(more, note)
+                    out["skipped"].update(more["skipped"])
+                    part["weak"] = bool(note.get("weak") or note.get("unmeasured"))
                 return {
                     **out,
                     "people": [p for p in about["people"] if f"person {p['name']}" in shown],
@@ -3110,9 +3222,11 @@ def _answer_sources(args, state, stop):
             if not lone and not passages:
                 return vague
         args = {**args, **(target or {})}
+        if part and target:
+            part["name"] = target["entity"].partition(":")[2]
     targets = {"graph": "entity", "notion": "notion_page", "github": "github_path", "jira": "ticket"}
-    by_part, joined = memory_router.plan_parts(question, named=not natural)
-    wanted = {s for s in joined if s != "jira" or args.get("ticket")}
+    planned = memory_router.plan_part(question) if part else memory_router.plan(question, named=not natural)
+    wanted = {s for s in planned if s != "jira" or args.get("ticket")}
     wanted |= {"jira"} if natural and not args.get("ticket") and callable(state.get("jira_text")) else set()
     wanted |= {"notion"} if canon else set()
     # an ordinary question asks Drive too, beside the others; a caller without both Drive rights, or a gateway with no Drive
@@ -3125,6 +3239,8 @@ def _answer_sources(args, state, stop):
         )  # a caller without both Drive grants leaves no trace of Drive, whatever the question says
     wanted |= {"honcho"} if args.get("ticket") and not natural and "status" in question.casefold() else set()
     wanted.update(s for s, key in targets.items() if args.get(key))
+    if part:
+        wanted = wanted & set(SHARED) | {"honcho"} if shared else wanted - set(SHARED)
     planned = (
         ["graph"]
         if args.get("check")
@@ -3218,7 +3334,7 @@ def _answer_sources(args, state, stop):
             out["status"] = "DEGRADED" if out["facts"] else "UNKNOWN" if out["status"] == "UNKNOWN" else out["status"]
     if vague and not out["facts"]:
         return vague
-    if natural and not out["facts"] and not any(args.get(k) for k in targets.values()):
+    if natural and not shared and not out["facts"] and not any(args.get(k) for k in targets.values()):
         # a moment even at the very end: most questions are not about the owner and this returns at once
         owner = _within(max(end, time.monotonic() + 0.1), lambda: _owner_facts(question, args, state))
         if owner is memory_router._LATE:
@@ -3234,9 +3350,10 @@ def _answer_sources(args, state, stop):
     found = [f for f in out["facts"] if canon and f["source"] == "notion"]  # they have places of their own
     if found:
         out["facts"] = [f for f in out["facts"] if f["source"] != "notion"]
-    out = _gate(out, state, args, natural)
-    if len(by_part) > 1:
-        _per_part(out, by_part, found)
+    # a part is not told from what was shown before: every part needs its evidence here
+    out = _gate(out, state, args, natural and part is None)
+    if part:
+        part["weak"] = bool(note.get("weak") or note.get("unmeasured"))
     if canon:
         others = out["facts"]
         named = [f for f in others if f["source"] != "honcho"]  # what is said of a target the question names
@@ -3258,6 +3375,8 @@ def _answer_sources(args, state, stop):
     offered = {"candidates": vague["candidates"], "untrusted_text": True} if vague and "candidates" in vague else {}
     if vague:  # the name is still unsettled, whatever memory said
         out["status"] = "AMBIGUOUS"
+    # a source with a gap was not read to its end: it is never also "read, no match"
+    out["read_no_match"] = [s for s in out["read_no_match"] if s not in out["skipped"]]
     return {
         **out,
         **skill,

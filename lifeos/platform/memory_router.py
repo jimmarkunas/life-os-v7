@@ -149,56 +149,67 @@ def plan(question, named=True):
     return tuple(source for source in SOURCES if source in wanted)
 
 
+_ASK = r"(?:what|who|whom|which|when|where|how|why|does|did|do|is|are|was|were|can|should|has|have|will)\b"
+_ROLE = r"(?:owner|manager|lead|author|status|deadline|due date|cost|price)"
 _PART_SPLIT = re.compile(
-    r"(?:\s*[;?]\s+(?=\S)|,?\s+(?:and|plus|also|then)\s+(?=(?:what|who|whom|which|when|where|how|why|does|did|do|is|are|was|were|can|should|has|have|will)\b))",
-    re.I,
+    rf"\s*[;?]\s+(?=\S)|,?\s+(?:and|plus|also|then)\s+(?={_ASK}|(?:the\s+)?{_ROLE}\s+(?:of|for)\s)", re.I
 )
+_LIST_SPLIT = re.compile(r",\s+(?:(?:and|plus|also|then)\s+)?", re.I)
+_STARTS_ASK, _ENDS_ROLE = re.compile(_ASK, re.I), re.compile(rf"\b{_ROLE}$", re.I)
+_POINTS_BACK = re.compile(r"\b(?:he|she|they|him|her|his|hers|them|their|theirs|it|its)\b", re.I)
 MAX_PARTS = 4
 MIN_PART_WORDS = 3
 # fixed rules for the kinds of part a question can have; none of them names a question, person or page
 _PART_RULES = (
-    ("graph", re.compile(r"\b(?:who|whom|person|people|role|relationship|manager|reports? to|works? with|colleague|team)\b", re.I)),
-    ("notion", re.compile(r"\b(?:decid\w*|decisions?|polic(?:y|ies)|rules?|principles?|standards?)\b", re.I)),
-    ("jira", re.compile(r"\b(?:blocked|open|done|next steps?|working on|in progress|status)\b", re.I)),
+    (
+        "graph",
+        r"who|whom|person|people|role|relationship|owner|manager|reports? to|works? with|colleague|team",
+    ),
+    ("notion", r"decid\w*|decisions?|polic(?:y|ies)|rules?|principles?|standards?"),
+    ("jira", r"blocked|open|done|next steps?|working on|in progress|status"),
 )
+_NAMES_CODE = re.compile(r"\b(?:github|repo(?:s|sitory|sitories)?|files?|prs?|pull requests?|code)\b", re.I)
 
 
-def split_parts(question):
-    """-> the question cut into at most MAX_PARTS clauses by fixed rules (`;`, `?` then more text, `and/plus/also/then` before a
-    question word). A fragment under MIN_PART_WORDS words joins the part before it; when unsure the question stays one part."""
+def split_parts(question, most=MAX_PARTS):
+    """-> the question cut into at most `most` clauses by fixed rules: `;`, `?` then more text, `and/plus/also/then` before a
+    question word or "the owner of", and a list of three or more questions with commas. When unsure it stays one part: a
+    clause that points back ("and what does she do") or has under MIN_PART_WORDS words joins the one before it."""
     text = question.strip() if isinstance(question, str) else ""
-    if not text:
-        return [text]
+    pieces = []
+    for clause in re.split(r"\s*[;?]\s+(?=\S)", text):
+        listed = _LIST_SPLIT.split(clause)
+        if len(listed) > 2 and all(_STARTS_ASK.match(x) for x in listed):
+            pieces += [y for x in listed for y in _PART_SPLIT.split(x)]
+        else:
+            pieces += _PART_SPLIT.split(clause)
     parts = []
-    for piece in _PART_SPLIT.split(text):
-        piece = piece.strip(" ,;?")
+    for piece in (p.strip(" ,;?") for p in pieces):
         if not piece:
             continue
-        if parts and len(piece.split()) < MIN_PART_WORDS:
-            parts[-1] = f"{parts[-1]} {piece}"
+        short = len(piece.split()) < MIN_PART_WORDS
+        if parts and (
+            short
+            or _POINTS_BACK.search(piece)
+            or _ENDS_ROLE.search(parts[-1])
+            or len(parts[-1].split()) < MIN_PART_WORDS
+        ):
+            parts[-1] = f"{parts[-1]} and {piece}"
         else:
             parts.append(piece)
-    if len(parts) > 1 and len(parts[0].split()) < MIN_PART_WORDS:
-        parts = [f"{parts[0]} {parts[1]}", *parts[2:]]
-    if len(parts) > MAX_PARTS:
-        parts = [*parts[: MAX_PARTS - 1], " ".join(parts[MAX_PARTS - 1 :])]
-    return parts or [text]
+    if most and len(parts) > most:
+        parts = [*parts[: most - 1], " and ".join(parts[most - 1 :])]
+    return parts if len(parts) > 1 else [text]
 
 
-def plan_parts(question, named=True):
-    """-> ({part: its sources}, the joined sources in fixed order). Each part is planned by `plan` plus the fixed part rules; a
-    single-part question gets exactly what `plan` gives."""
-    parts = split_parts(question)
-    if len(parts) == 1:
-        sources = plan(question, named)
-        return {parts[0]: sources}, sources
-    per, joined = {}, set()
-    for part in parts:
-        got = set(plan(part, named))
-        got |= {source for source, pattern in _PART_RULES if pattern.search(part)}
-        per[part] = tuple(source for source in SOURCES if source in got)
-        joined |= got
-    return per, tuple(source for source in SOURCES if source in joined)
+def plan_part(part):
+    """-> the sources one part of a question needs: what `plan` gives and the fixed part rules; GitHub only when the part names a
+    repository, file, pull request or code."""
+    got = set(plan(part, named=False))
+    got |= {source for source, words in _PART_RULES if re.search(rf"\b(?:{words})\b", part, re.I)}
+    if not _NAMES_CODE.search(part):
+        got.discard("github")
+    return tuple(source for source in SOURCES if source in got)
 
 
 BUDGET = 8.0  # seconds one reasoning call may spend reading sources; the gateway answers within 10 s (graph_tools.run)
