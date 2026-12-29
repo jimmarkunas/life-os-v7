@@ -25,7 +25,7 @@ GRANT = "brain_find"
 STATE = {}
 QUERY = re.compile(r"/data_sources/[0-9a-f-]{32,36}/query")
 NOT_A_READ = re.compile(
-    r"\b(?:CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|CALL|LOAD|FOREACH|INSERT)\b(?!\s*:)", re.IGNORECASE
+    r"\b(?:CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|FOREACH|INSERT)\b|\bCALL\s*[\w{(]|\bLOAD\s+CSV\b", re.IGNORECASE
 )
 MAX_FILE = 200_000  # characters of one file
 OPS = {

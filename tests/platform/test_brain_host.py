@@ -78,6 +78,10 @@ class Reads(unittest.TestCase):
             with self.assertRaises(B.BrainError):
                 call()
 
+    def test_a_plain_read_is_let_through(self):
+        read = "MATCH (m:WsLoad) WHERE m.ns IN $ns RETURN m.ns AS ns, m.load AS load"
+        self.assertEqual(B.plain_reads({read}), {read})
+
 
 class Pin(unittest.TestCase):
     def test_a_changed_file_or_a_strange_path_stops_the_release(self):
