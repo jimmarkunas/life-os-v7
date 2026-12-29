@@ -429,6 +429,7 @@ TODOIST_CLIENTS = (  # the named clients only, the three Hermes roles with the l
 )
 
 
+BRAIN_TOOLS = ("brain_map", "brain_find", "brain_search", "brain_read")
 READ_PACK = ("jim_context", "jira_open_work", "jira_ticket")
 FIGMA_TOOLS = ("figma_revision",)
 GRAPH_TOOLS = (

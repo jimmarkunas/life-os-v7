@@ -4,7 +4,7 @@ import hashlib
 import io
 import sys
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,10 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import buzz_release  # noqa: E402
 from lifeos.platform import brain_host as B  # noqa: E402
+from lifeos.platform.gate import mcp_access  # noqa: E402
+from tests.kit import clock  # noqa: E402
+
+NOW = clock.now()
 
 
 def access(*rows, left=1, revoked=False, tool="brain_find"):
-    end = datetime.now(timezone.utc) + timedelta(days=left)
+    end = NOW + timedelta(days=left)
     return lambda: SimpleNamespace(
         clients=({"id": "made-up", "transport": "http", "facts": {"credential": "made-up"}},),
         grants=[
@@ -31,21 +35,33 @@ class Scope(unittest.TestCase):
     ALL = (("made-up", "personal"), ("made-up-bytalos", "bytalos"), ("made-up-tgp", "tgp"))
 
     def test_each_workspace_needs_its_own_live_grant(self):
-        self.assertEqual(B.scope("made-up", access(*self.ALL)), {"Personal", "Bytalos", "TGP"})
-        self.assertEqual(B.scope("made-up", access(self.ALL[0])), {"Personal"})
+        self.assertEqual(B.scope("made-up", access(*self.ALL), NOW), {"Personal", "Bytalos", "TGP"})
+        self.assertEqual(B.scope("made-up", access(self.ALL[0]), NOW), {"Personal"})
         for held in (
             access(*self.ALL, left=-1),
             access(*self.ALL, revoked=True),
             access(*self.ALL, tool="ask_sources"),
             access(("made-up", "tgp")),
         ):
-            self.assertEqual(B.scope("made-up", held), frozenset())
-        self.assertEqual(B.scope("someone-else", access(*self.ALL)), frozenset())
+            self.assertEqual(B.scope("made-up", held, NOW), frozenset())
+        self.assertEqual(B.scope("someone-else", access(*self.ALL), NOW), frozenset())
 
     def test_without_v8_the_tools_say_unavailable(self):
         with self.assertRaises(B.BrainError) as caught:
             B.run("brain_map", {"_client": "claude"}, {})
         self.assertEqual(caught.exception.reason, "source_unavailable")
+
+    def test_the_brain_is_for_jims_three_chats_only_and_each_workspace_is_its_own_grant(self):
+        """Jim, Dec 29 2026: Personal, Bytalos and TGP. The right to a workspace is `brain_find` there."""
+        held = {
+            (g.principal, g.tenant, g.tool) for g in mcp_access.load().grants if g.tool in B.OPS or g.tenant == "tgp"
+        }
+        chats = ("claude-chat", "chatgpt-chat", "muse-chat")
+        self.assertEqual(
+            held,
+            {(c, "personal", t) for c in chats for t in B.OPS}
+            | {(f"{c}-{t}", t, "brain_find") for c in chats for t in ("bytalos", "tgp")},
+        )
 
 
 class Reads(unittest.TestCase):

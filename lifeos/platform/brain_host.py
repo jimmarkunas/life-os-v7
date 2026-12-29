@@ -13,7 +13,6 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from lifeos.buzz import gateway_ops
 from lifeos.platform import drive_text, google_read, memory_honcho
 from lifeos.platform.clock import CT
 from lifeos.platform.gate import authorization_gate, mcp_access
@@ -26,7 +25,7 @@ STATE = {}
 MAX_FILE = 200_000  # characters of one file
 OPS = {
     row["name"]: (row["summary"], {k: (v["type"], v["required"]) for k, v in row["parameters"].items()})
-    for row in gateway_ops.load()["operations"]
+    for row in json.loads((Path(__file__).parents[1] / "buzz" / "gateway_ops.json").read_text())["operations"]
     if row["name"].startswith("brain_")
 }
 
@@ -95,7 +94,7 @@ class Readers:
 
     def notion(self, path, body=None):
         if body is not None and path != "/search" and not path.endswith("/query"):
-            raise BrainError("NOT_ALLOWED")
+            raise BrainError("access_denied")
         return self._notion.call("GET" if body is None else "POST", path, body)
 
     def drive(self, file_id):
@@ -106,7 +105,7 @@ class Readers:
                 continue
             if found["text"]:
                 return found
-        raise BrainError("SOURCE_UNAVAILABLE")
+        raise BrainError("source_unavailable")
 
     def _client(self):
         return google_read.Google(self._google["creds"], kept=self._google.setdefault("kept", {}))
@@ -114,7 +113,7 @@ class Readers:
     def jira(self, path, params):
         base, login = self._jira
         if not path.startswith("/rest/api/3/") or ".." in path or not base.startswith("https://"):
-            raise BrainError("NOT_ALLOWED")
+            raise BrainError("access_denied")
         request = urllib.request.Request(
             f"{base.rstrip('/')}{path}?{urllib.parse.urlencode(params)}",
             headers={"Authorization": login, "Accept": "application/json"},
@@ -131,7 +130,11 @@ class Host(Readers):
     """What V8's contract asks of the gateway (brain/contract.py, Host)."""
 
     def __init__(self, environ, statements, refused, **kw):
-        login = [(environ.get("NEO4J_AURA_FREE_" + n) or "").strip() for n in ("URI", "USERNAME", "PASSWORD")]
+        login = [
+            (environ.get("NEO4J_AURA_FREE_URI") or "").strip(),
+            (environ.get("NEO4J_AURA_FREE_USERNAME") or "").strip(),
+            (environ.get("NEO4J_AURA_FREE_PASSWORD") or "").strip(),
+        ]
         super().__init__(
             (environ.get("NOTION_READONLY_TOKEN") or "").strip(),
             google_read.creds_from_env(environ),
