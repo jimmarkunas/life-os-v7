@@ -2122,6 +2122,18 @@ _ASKS_BY_JIM = re.compile(  # what Jim owes or promised, or who waits on him
 )
 
 
+def _owes_everyone(question):
+    """True when the question asks what Jim owes or promised with no name attached to that part, wherever it stands ("What
+    do I owe, and what does Ted owe?", "What does Ted owe, and what do I owe?"): a name narrows only its own half."""
+    found = _ASKS_BY_JIM.search(question)
+    if not found:
+        return False
+    rest = re.split(
+        r"[,;?]|\band\s+(?:what|who|whom|does|did|do|how)\b", question[found.end() :], maxsplit=1, flags=re.IGNORECASE
+    )[0]
+    return not _owed_names(rest)
+
+
 def _owed_direction(question):
     """-> "owed_by_jim" or "owed_to_jim" when the question asks only one way; None when it asks both or only says commitments."""
     by, to = bool(_ASKS_BY_JIM.search(question)), bool(_ASKS_TO_JIM.search(question))
@@ -2204,8 +2216,8 @@ def _owed_answer(question, rows):
     """The commitment rows a question asks about, each with person, words, due and seen days and its source link; a
     person the question names filters them (whole name, or a first name one person on the list alone carries)."""
     people = sorted({r["person"] for r in rows if r.get("person") and r["person"] != "Jim"})
-    picked, names, asked = rows, _owed_names(question), None
-    for name in names:
+    names, found_rows, asked_names, missing = _owed_names(question), [], [], []
+    for name in names:  # every name the question holds: its rows, each row once
         found, two = _owed_pick(name, rows, people)
         if two:
             return {
@@ -2214,11 +2226,21 @@ def _owed_answer(question, rows):
                 "why": f"{len(two)} people on the commitments list are called {name}: name the one you mean",
             }
         if found:
-            picked, asked = found, name
-            break
+            asked_names.append(name)
+            found_rows += [r for r in found if r["id"] not in {x["id"] for x in found_rows}]
+        else:
+            missing.append(name)  # a name nobody on the list carries
+    everyone = bool(names) and _owes_everyone(
+        question
+    )  # "what do I owe, and what does Ted owe?": the first half is about all
+    if everyone:
+        mine = [r for r in rows if r.get("direction") != "owed_to_jim" and r["id"] not in {x["id"] for x in found_rows}]
+        picked = [*mine, *found_rows]
     else:
-        if names:  # a name nobody on the list carries
-            picked = []
+        picked = found_rows if names else rows
+    asked = " and ".join(asked_names) or None
+    kept_ids = {r["id"] for r in picked}
+    by_name = len([r for r in rows if r["id"] not in kept_ids]) if names else 0  # rows left out because of a name
     only = _owed_direction(question)
     other = {"owed_by_jim": "owed_to_jim", "owed_to_jim": "owed_by_jim"}.get(only)
     before = len(picked)
@@ -2240,6 +2262,9 @@ def _owed_answer(question, rows):
                 else "Nothing on the list is owed to Jim for this question; these rows are what Jim owes"
             )
         kept, before = picked, len(picked)
+    if lead is not None or missing:
+        said = [f"No commitment on the list matches {', '.join(missing)}"] if missing and (picked or kept) else []
+        lead = "; ".join([*([lead] if lead else []), *said]) or None
     picked = kept
     if not picked:
         return {"status": "UNKNOWN", "notice": OWED_NONE}
@@ -2299,6 +2324,7 @@ def _owed_answer(question, rows):
         "left_out": len(picked) - len(facts),
         "other_way": before - len(picked),
         "lead": lead,
+        "other_people": by_name,
     }
 
 
@@ -2852,6 +2878,7 @@ def _ask_sources(args, state):
             "shown": owed["shown"],
             **({"left_out": owed["left_out"]} if owed["left_out"] else {}),
             **({"other_way": owed["other_way"]} if owed["other_way"] else {}),
+            **({"other_people": owed["other_people"]} if owed["other_people"] else {}),
         },
         "untrusted_text": True,
     }
@@ -2879,6 +2906,9 @@ def _owed_note(owed):
         said.append(f"{owed['left_out']} more commitments are not shown (showing {owed['shown']} of {owed['matched']})")
     if owed["other_way"]:
         said.append(f"{owed['other_way']} owed the other way are not shown")
+    if owed["other_people"]:
+        n = owed["other_people"]
+        said.append(f"{n} rows for other people are not shown" if n > 1 else "1 row for another person is not shown")
     if not said:
         return []
     return [
