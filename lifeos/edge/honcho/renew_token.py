@@ -225,6 +225,7 @@ def renew(
     ):
         write_token(old, path)
         restored = restart_service(run)
+        mcp_ok(run, opener, sleep, monotonic)  # the alert goes through the MCP: wait until it answers, then send anyway
         alert("The MCP restart was not verified with the new token; the old token was put back.", run)
         out("rolled back" if restored else "rolled back; service restart failed")
         return 1
