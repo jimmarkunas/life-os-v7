@@ -86,16 +86,6 @@ jobs:
           JIRA_EMAIL: ${{ steps.bws_v3pages.outputs.JIRA_EMAIL }}
           NOTION_JIRA_TOKEN: ${{ steps.bws_v3pages.outputs.NOTION_JIRA_TOKEN }}
         run: python -m lifeos.run accountability-week $([ "$LIVE" = "true" ] && echo --live)
-      # why: V3 Quarterly goals for Jim and Matt (LIFE-671; read-only from Jira; the callouts on Jim & Matt V3 are written only when live; counts only)
-      - id: acgoals
-        continue-on-error: true
-        name: V3 Quarterly goals for Jim and Matt
-        env:
-          V7_RUNTIME_CONFIG_SOURCE_ID: ${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
-          JIRA_API_TOKEN: ${{ steps.bws_v3pages.outputs.JIRA_API_TOKEN }}
-          JIRA_EMAIL: ${{ steps.bws_v3pages.outputs.JIRA_EMAIL }}
-          NOTION_JIRA_TOKEN: ${{ steps.bws_v3pages.outputs.NOTION_JIRA_TOKEN }}
-        run: python -m lifeos.run accountability-goals $([ "$LIVE" = "true" ] && echo --live)
       # why: V3 Quarterly review for Jim and Matt (LIFE-671; read-only from Jira; the callouts on Jim & Matt V3 are written only when live; counts only)
       - id: acreview
         continue-on-error: true
@@ -127,5 +117,5 @@ jobs:
         run: python -m lifeos.run accountability-changelog $([ "$LIVE" = "true" ] && echo --live)
       # why: V3 pages warning (does not fail the run while the stages are being stabilised, LIFE-730)
       - name: V3 pages warning
-        if: ${{ always() && (steps.acweek.outcome == 'failure' || steps.acgoals.outcome == 'failure' || steps.acreview.outcome == 'failure' || steps.acart.outcome == 'failure' || steps.acchange.outcome == 'failure') }}
+        if: ${{ always() && (steps.acweek.outcome == 'failure' || steps.acreview.outcome == 'failure' || steps.acart.outcome == 'failure' || steps.acchange.outcome == 'failure') }}
         run: echo "::warning title=V3 pages::a V3 stage failed; nothing else is affected"
