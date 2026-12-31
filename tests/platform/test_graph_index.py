@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 import importlib.util
 import io
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import json
 from pathlib import Path
 import re
@@ -156,9 +156,48 @@ class FailClosed(unittest.TestCase):
                 raise OSError("down")
 
         store = gi.MemoryStore()
-        with self.assertRaisesRegex(gi.Failed, "APPLY_FAILED"):
+        error_output = io.StringIO()
+        with redirect_stderr(error_output), self.assertRaisesRegex(gi.Failed, "APPLY_FAILED"):
             gi.apply(Broken(), store, NS, nodes, edges, T0)
+        self.assertEqual(error_output.getvalue().strip(), "graph_index.apply error_class=OSError")
+        self.assertNotIn("down", error_output.getvalue())
         self.assertEqual(store.latest(NS)["status"], "building")
+
+    def test_an_aura_failure_logs_only_its_fixed_code(self):
+        from lifeos.platform.graph.graph_aura import AuraHttpError
+
+        nodes, edges = fixture()
+
+        for detail, expected in (
+            ("AURA_REJECTED", "graph_index.apply error_class=AuraHttpError code=AURA_REJECTED"),
+            ("private provider detail", "graph_index.apply error_class=AuraHttpError"),
+        ):
+
+            class Broken(gi.MemoryClient):
+                def write(self, ns, node_rows, edge_rows, fail_detail=detail):
+                    raise AuraHttpError(fail_detail)
+
+            error_output = io.StringIO()
+            with redirect_stderr(error_output), self.assertRaisesRegex(gi.Failed, "APPLY_FAILED"):
+                gi.apply(Broken(), gi.MemoryStore(), NS, nodes, edges, T0)
+            self.assertEqual(error_output.getvalue().strip(), expected)
+
+    def test_a_broken_stderr_does_not_replace_apply_failed(self):
+        nodes, edges = fixture()
+
+        class Broken(gi.MemoryClient):
+            def write(self, ns, node_rows, edge_rows):
+                raise OSError("private failure detail")
+
+        class ClosedStderr:
+            def write(self, value):
+                raise ValueError("closed")
+
+            def flush(self):
+                return None
+
+        with redirect_stderr(ClosedStderr()), self.assertRaisesRegex(gi.Failed, "APPLY_FAILED"):
+            gi.apply(Broken(), gi.MemoryStore(), NS, nodes, edges, T0)
 
     def test_a_second_run_cannot_start_while_one_is_building_and_a_stale_building_row_is_passed(self):
         nodes, edges = fixture()

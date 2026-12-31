@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
+import sys
 
 NS_FIXTURE = "gi1-fixture-v1"
 NS_PROD, NS_REBUILD = (
@@ -745,7 +746,21 @@ def apply(client, store, ns, nodes, edges, now, live=False):
         store.publish(ns, generation, len(after_nodes), len(after_edges), check, digest, now)
     except (Failed, Refused):
         raise
-    except Exception:
+    except Exception as error:
+        error_type = type(error)
+        error_class = error_type.__name__
+        code = None
+        if error_type.__module__ == "lifeos.platform.graph.graph_aura" and error_class == "AuraHttpError":
+            candidate = str(error)
+            if candidate in {"AURA_STATEMENT_REFUSED", "AURA_UNREACHABLE", "AURA_REJECTED", "AURA_BAD_REPLY"}:
+                code = candidate
+        try:
+            print(
+                f"graph_index.apply error_class={error_class}" + (f" code={code}" if code else ""),
+                file=sys.stderr,
+            )
+        except Exception:  # noqa: BLE001 - a diagnostic must not replace APPLY_FAILED
+            pass
         raise Failed("APPLY_FAILED") from None
     return {
         "ns": ns,
