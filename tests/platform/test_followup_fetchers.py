@@ -262,6 +262,32 @@ class _Bounds(unittest.TestCase):
         out = delta("todoist", FakeTodoist(tasks))
         self.assertEqual((out.status, out.reason), ("degraded", "truncated"))
 
+    def test_a_todoist_promise_keeps_the_sentence_that_names_the_other_party(self):
+        def content(title, words, *labels):
+            row = {
+                "id": "t1",
+                "content": title,
+                "description": words,
+                "labels": labels,
+                "updated_at": "2026-11-16T17:00:00Z",
+            }
+            return run("todoist", FakeTodoist([row]))[0]["content"]
+
+        title = "Email Pat Sample: the plan"
+        said = "Jim owes Pat an email. Update it first."
+        self.assertEqual(content(title, said, "owed-by-jim"), "Jim owes Pat Sample an email")
+        self.assertEqual(
+            content(title, "Due soon. Pat Sample owes Jim a review.", "owed-to-jim"), "Pat Sample owes Jim a review"
+        )
+        for words, *labels in (
+            (said,),
+            (said, "owed-to-jim"),
+            ("Jim owes Alex an email.", "owed-by-jim"),
+            ("Jim owes Pat a plan. Jim owes Pat a call.", "owed-by-jim"),
+            ("", "owed-by-jim"),
+        ):
+            self.assertEqual(content(title, words, *labels), title)
+
     def test_jira_paging_is_bounded(self):
         pages = [
             {

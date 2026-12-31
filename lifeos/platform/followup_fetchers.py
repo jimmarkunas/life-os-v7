@@ -262,13 +262,32 @@ def _read_outlook(make, environ, tenant, secret, since, now, save=None):
     return rows
 
 
+_WHO = r"[A-Z][a-z][A-Za-z'\-]*(?: [A-Z][a-z][A-Za-z'\-]*){0,2}"
+_OWES = {  # a sentence of the description that says who owes whom, by the label it must agree with
+    "owed-by-jim": re.compile(rf"(?:^|[.!?\n])\s*(Jim owes )({_WHO})\b([^.!?\n]*)"),
+    "owed-to-jim": re.compile(rf"(?:^|[.!?\n])\s*()({_WHO})( owes Jim\b[^.!?\n]*)"),
+}
+
+
+def _stated(task):
+    """The one sentence of the description that says who owes whom, with the full name; else the title as it is. One full
+    name in the title completes a first name."""
+    title, labels = str(task.get("content") or ""), {str(x).lower() for x in task.get("labels") or []}
+    found = [hit for label in labels & set(_OWES) for hit in _OWES[label].findall(str(task.get("description") or ""))]
+    if len(found) != 1:
+        return title
+    before, name, after = found[0]
+    full = {name} if " " in name else set(re.findall(rf"\b{re.escape(name)} [A-Z][a-z][A-Za-z'\-]*", title))
+    return before + full.pop() + after if len(full) == 1 else title
+
+
 def _read_todoist(make, environ, tenant, secret, since, now):
     rows = []
     for t in make(secret).tasks(MAX_ROWS + 1):
         url = f"https://app.todoist.com/app/task/{urllib.parse.quote(str(t.get('id')), safe='')}"
         row = {"id": t.get("id"), "url": url, "updated_at": _utc(t.get("updated_at") or t.get("added_at"))}
         due = (t.get("due") or {}).get("date") if isinstance(t.get("due"), dict) else None
-        rows.append(row | {"content": t.get("content"), "labels": t.get("labels") or [], "due": due})
+        rows.append(row | {"content": _stated(t), "labels": t.get("labels") or [], "due": due})
     return rows
 
 
