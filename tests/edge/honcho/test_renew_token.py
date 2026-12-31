@@ -44,6 +44,7 @@ class World:
         after_swap_bad=False,
         restart_codes=None,
         same_invocation=False,
+        mcp_refuses=0,
     ):
         self.dir = tempfile.mkdtemp()
         self.path = os.path.join(self.dir, "config.env")
@@ -62,7 +63,7 @@ class World:
         self.restart_codes = list(restart_codes or [])
         self.same_invocation = same_invocation
         self.invocation = "old-invocation"
-        self.mcp_checks = 0
+        self.mcp_checks, self.mcp_refuses, self.alerted_after = 0, mcp_refuses, None
 
     def run(self, cmd, **kw):
         self.calls.append(cmd)
@@ -83,6 +84,7 @@ class World:
             return SimpleNamespace(returncode=0 if active else 3, stdout="", stderr="")
         if cmd[0] == rt.ALERT:
             self.alerts.append(cmd)
+            self.alerted_after = self.mcp_checks
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         raise AssertionError(cmd)
 
@@ -91,6 +93,8 @@ class World:
             token = request.headers["Authorization"].split(" ", 1)[1]
             return Reply(200 if self.accepts and token == self.new else 401)
         self.mcp_checks += 1
+        if self.mcp_checks <= self.mcp_refuses:
+            raise urllib.error.URLError("starting")
         raise urllib.error.HTTPError(request.full_url, self.mcp_code, "x", {}, None)
 
     def go(self):
@@ -152,13 +156,18 @@ class Renewal(unittest.TestCase):
         self.assertEqual(w.go(), (1, w.old))
         self.assertEqual((w.restarts, len(w.alerts)), (2, 1))
 
+    def test_the_rollback_alert_waits_until_the_mcp_answers_again(self):
+        w = World(NOW + 12 * DAY, after_swap_bad=True, mcp_refuses=2)
+        w.go()
+        self.assertEqual(w.alerted_after, 3)
+
     def test_a_failed_restart_or_old_invocation_cannot_count_as_renewed(self):
         cases = (([1, 0], False), ([0, 0], True))
         for restart_codes, same_invocation in cases:
             with self.subTest(restart_codes=restart_codes, same_invocation=same_invocation):
                 w = World(NOW + 12 * DAY, restart_codes=restart_codes, same_invocation=same_invocation)
                 self.assertEqual(w.go(), (1, w.old))
-                self.assertEqual((w.restarts, len(w.alerts), w.mcp_checks), (2, 1, 0))
+                self.assertEqual((w.restarts, len(w.alerts), w.mcp_checks), (2, 1, 1))  # one check: after the rollback
 
     def test_an_mcp_answering_something_other_than_401_counts_as_failed(self):
         w = World(NOW + 12 * DAY, mcp_code=200)
