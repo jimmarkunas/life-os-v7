@@ -25,6 +25,7 @@ ROUTINE_KINDS = frozenset(
     ("Ticket", "PullRequest", "Proof", "Requirement")
 )  # routine work records Jira and GitHub already hold: no recurring loader replicates them
 NODE_CAP, REL_CAP = 20000, 40000
+WRITE_BATCH_SIZE = 1000
 FRESH_HOURS = 24
 BUILDING_GRACE_MINUTES = 15
 
@@ -553,11 +554,15 @@ class AuraClient:
         for kind in KINDS:
             rows = [{k: v for k, v in n.items() if k != "kind"} for n in node_rows.values() if n["kind"] == kind]
             if rows:
-                self._run(NODE_WRITE[kind], "WRITE", ns=ns, rows=rows)
+                self._write_batches(NODE_WRITE[kind], ns, rows)
         for key, statement in EDGE_WRITE.items():
             rows = self._edge_rows(key, edge_rows)
             if rows:
-                self._run(statement, "WRITE", ns=ns, rows=rows)
+                self._write_batches(statement, ns, rows)
+
+    def _write_batches(self, statement, ns, rows):
+        for start in range(0, len(rows), WRITE_BATCH_SIZE):
+            self._run(statement, "WRITE", ns=ns, rows=rows[start : start + WRITE_BATCH_SIZE])
 
     @staticmethod
     def _edge_rows(key, edge_rows):
