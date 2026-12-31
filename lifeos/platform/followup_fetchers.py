@@ -277,8 +277,11 @@ def _stated(task):
     title, labels = task.get("content"), task.get("labels")
     if not isinstance(title, str) or not isinstance(labels, list):
         return title
+    description = task.get("description")
+    if not isinstance(description, str):
+        return title
     labels = {x.lower() for x in labels if isinstance(x, str)}
-    found = [hit for label in labels & set(_OWES) for hit in _OWES[label].findall(str(task.get("description") or ""))]
+    found = [hit for label in labels & set(_OWES) for hit in _OWES[label].findall(description)]
     if len(found) != 1 or len(re.findall(r"\bowes?\b", "".join(found[0]))) != 1:
         return title
     before, name, after = found[0]

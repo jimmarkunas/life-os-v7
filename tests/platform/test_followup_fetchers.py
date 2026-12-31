@@ -293,6 +293,8 @@ class _Bounds(unittest.TestCase):
             self.assertEqual(content(title, words, *labels), title)
         for raw in (7, "owed-by-jim", {"owed-by-jim": 1}, [None, 7]):  # a damaged field never fails the read
             self.assertEqual(content(title, said, raw=raw), title)
+        for description in ({"text": said}, [said], 7):
+            self.assertEqual(content(title, description, "owed-by-jim"), title)
 
     def test_jira_paging_is_bounded(self):
         pages = [
