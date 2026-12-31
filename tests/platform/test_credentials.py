@@ -177,9 +177,9 @@ class NoFixedExpiry(unittest.TestCase):
 
     def test_outlook_and_the_calendar_key_show_the_reason_and_the_status(self):
         rows = {r["key"]: r for r in cred.rows(TODAY)}
-        self.assertEqual(rows["outlook_sign_in"]["source"], "No fixed expiry (delegated sign-in, no app secret)")
+        self.assertEqual(rows["outlook_work_sign_in"]["source"], "No fixed expiry (delegated sign-in, no app secret)")
         self.assertEqual(
-            (rows["outlook_sign_in"]["status"], rows["gcal_service_account"]["status"]),
+            (rows["outlook_work_sign_in"]["status"], rows["gcal_service_account"]["status"]),
             ("No fixed expiry", "No fixed expiry"),
         )
         self.assertNotIn("No fixed expiry", [r["status"] for r in rows.values() if r["expires"]])
@@ -194,5 +194,5 @@ class NoFixedExpiry(unittest.TestCase):
 
     def test_the_screen_counts_no_fixed_expiry_apart_from_unknown(self):
         html = app._credentials(dt.datetime(2026, 11, 11, 12, 0))
-        self.assertIn("no fixed expiry 2,", html)
+        self.assertIn("no fixed expiry 3,", html)
         self.assertIn("No fixed expiry (delegated sign-in, no app secret)", html)

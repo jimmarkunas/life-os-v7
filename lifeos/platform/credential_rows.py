@@ -3,8 +3,8 @@
     python -m lifeos.platform.credential_rows       env: DOPPLER_NAMES_FILE, NOTION_API_TOKEN
 
 Names come from the Bitwarden items the daily parity job loads (the `parity` set: the job runs this only when every one of
-them loaded, and a runner cannot list the rest) and from the names file the compare step writes for Doppler, so this step
-holds no Doppler token and never sees a value. The other Bitwarden projects cannot be read here, so each gets one `not readable` row. An existing row keeps every text it has: the
+them loaded, and a runner cannot list the rest, so that project gets a `partial list` row) and from the names file the compare step writes for Doppler, so this step
+holds no Doppler token and never sees a value. The EDGE/OPENCLAW project cannot be read here, so it gets one `not readable` row. An existing row keeps every text it has: the
 job writes only its own columns (Last checked, Found in, Gap) and fills empty ones. No row is removed. The log carries
 counts, place names and a fixed code.
 """
@@ -34,6 +34,7 @@ VAULT = {  # a vault project's own row: it holds names, and has no date
     "source": "No expiry exposed",
 }
 ALIASES = {"Alert settings Bitwarden token": "Alert settings variables token"}
+RENAMED = {"IMESSAGE_ALERTS_HOST": "ORACLE_EDGE_HOST"}  # old item name -> its name now: one item, one row
 
 
 def parity_names(path=SETS):
@@ -105,10 +106,14 @@ def merge(found, inventory, today, incomplete=()):
                 "gap": "" if names else f"{missing} (searched {searched})",
             }
         )
+    old = {RENAMED[n]: n for n in places if n in RENAMED}
+    for new, name in old.items():
+        places[new] = sorted({*places.get(new, ()), *places.pop(name)})
     known = {r["name"]: r for r in credentials.config()["names"]}  # the name registry: what the code proves for a name
     for name in sorted(set(places) - taken):
         out.append(
             {**row, "name": name, "names": [name], "place": ", ".join(places[name]), "gap": "not in the inventory"}
+            | ({"gap": f"not in the inventory; also held under its old name {old[name]}"} if name in old else {})
             | proven(known.get(name))
         )
     for place in sorted(p for p, names in found.items() if names is None):
@@ -225,14 +230,13 @@ def write(client, rows):
 
 def main(environ=os.environ, client=None, today=None, out=print):
     today = today or dt.datetime.now(clock.CT).date().isoformat()
-    known_alerts = alerts_names(environ)
     found = {
         ACTIONS: parity_names() or None,
         DOPPLER: doppler_names(environ),
-        ALERTS: known_alerts,
+        ALERTS: alerts_names(environ),
         EDGE: None,
     }
-    rows = merge(found, credentials.load(), today, incomplete=(ALERTS,) if known_alerts else ())
+    rows = merge(found, credentials.load(), today, incomplete=(ACTIONS, ALERTS))
     result = {
         "code": "ok",
         "rows": len(rows),

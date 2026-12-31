@@ -119,6 +119,13 @@ class RowTests(unittest.TestCase):
         self.assertEqual(len(matches), 1)
         self.assertEqual(matches[0]["name"], "Followup Gmail (Bytalos) read-only refresh token")
 
+    def test_a_renamed_item_has_one_row_and_a_partly_read_vault_says_so(self):
+        found = {"Bitwarden": {"ORACLE_EDGE_HOST"}, "Doppler": {"ORACLE_EDGE_HOST", "IMESSAGE_ALERTS_HOST"}}
+        host, vault = credential_rows.merge(found, [], "2026-12-31", incomplete=("Bitwarden",))
+        self.assertEqual((host["name"], host["place"]), ("ORACLE_EDGE_HOST", "Bitwarden, Doppler"))
+        self.assertIn("IMESSAGE_ALERTS_HOST", host["gap"])
+        self.assertEqual((vault["name"], vault["gap"]), ("Bitwarden", "partial list"))
+
     def test_a_planted_expiry_gives_one_row_and_one_alert(self):
         entry = {**credentials.load()[0], "key": "planted", "label": "Planted token", "expires": "2027-01-05"}
         rows = credential_rows.merge({"Doppler": {"PLANTED"}, "Elsewhere": None}, [entry], "2026-12-25")
