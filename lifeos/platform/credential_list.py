@@ -226,18 +226,30 @@ CREDENTIALS = [
         'how_read': 'Google shows no expiry for this credential',
     },
     {
-        'key': 'outlook_sign_in',
-        'label': 'Outlook sign-in token',
+        'key': 'outlook_personal_sign_in',
+        'label': 'Outlook sign-in token, personal mailbox',
         'provider': 'Microsoft',
-        'used_for': 'reads the Outlook calendar and mail (a personal and a work mailbox)',
-        'read_in': 'workflows cards.yml, outlook.yml, domains.yml (OUTLOOK_CLIENT_ID); lifeos/outlook. Bitwarden secret names: project OPENCLAW: openclaw/outlook/clientId; '
-        'project OUTLOOK: openclaw/outlook/personal/mailboxFingerprint, openclaw/outlook/personal/refreshToken, openclaw/outlook/work/mailboxFingerprint, '
-        'openclaw/outlook/work/refreshToken',
+        'used_for': 'reads the calendar and mail of the personal Outlook mailbox',
+        'read_in': "job store table v7_outlook_token, account 'personal' (lifeos/outlook). OpenClaw holds its own copy, Bitwarden project LIFE OS EDGE/OPENCLAW: "
+        'openclaw/outlook/clientId, openclaw/outlook/personal/refreshToken, openclaw/outlook/personal/mailboxFingerprint',
         'expiry_source': 'no_expiry',
         'source_label': 'No fixed expiry (delegated sign-in, no app secret)',
         'how_read': 'Jim, Nov 11 2026: the Entra app has no secret or certificate, so there is no app credential to expire. The sign-in is delegated: Microsoft refresh tokens roll over each time '
-        'they are used; the client id and the mailbox fingerprints are identifiers, not credentials that expire. If the sign-in stops working the cards fail with a fixed code',
-        'renew': 'if the Outlook sign-in stops working, sign in again for that mailbox and store the new refresh token in Bitwarden under the same name',
+        'they are used; the mailbox fingerprint is an identifier. If the sign-in stops working the cards fail with a fixed code',
+        'renew': "run the outlook workflow's sign-in for the personal mailbox",
+    },
+    {
+        'key': 'outlook_work_sign_in',
+        'label': 'Outlook sign-in token, work mailbox',
+        'provider': 'Microsoft',
+        'used_for': 'reads the calendar and mail of the work Outlook mailbox',
+        'read_in': "job store table v7_outlook_token, account 'work' (lifeos/outlook). OpenClaw holds its own copy, Bitwarden project LIFE OS EDGE/OPENCLAW: "
+        'openclaw/outlook/clientId, openclaw/outlook/work/refreshToken, openclaw/outlook/work/mailboxFingerprint',
+        'expiry_source': 'no_expiry',
+        'source_label': 'No fixed expiry (delegated sign-in, no app secret)',
+        'how_read': 'Jim, Nov 11 2026: the Entra app has no secret or certificate, so there is no app credential to expire. The sign-in is delegated: Microsoft refresh tokens roll over each time '
+        'they are used; the mailbox fingerprint is an identifier. If the sign-in stops working the cards fail with a fixed code',
+        'renew': "run the outlook workflow's sign-in for the work mailbox",
     },
     {
         'key': 'store_db_password',
@@ -370,11 +382,35 @@ CREDENTIALS = [
         'how_read': 'a signing key has no expiry',
     },
     {
-        'key': 'buzz_agent_keys',
-        'label': 'Buzz agent keys (four)',
+        'key': 'buzz_key_claude_life_os',
+        'label': 'Buzz key, Claude on LIFE OS (buzz_key_claude_life_os)',
         'provider': 'Buzz',
-        'used_for': 'sign messages for Claude and ChatGPT on the two Buzz channels',
-        'read_in': 'Oracle systemd credentials buzz_key_* (lifeos/edge/buzz)',
+        'used_for': 'signs messages for Claude on the LIFE OS Buzz community',
+        'read_in': "Oracle systemd credential 'buzz_key_claude_life_os' (lifeos/edge/buzz)",
+        'how_read': 'a signing key has no expiry',
+    },
+    {
+        'key': 'buzz_key_claude_bytalos',
+        'label': 'Buzz key, Claude on Bytalos (buzz_key_claude_bytalos)',
+        'provider': 'Buzz',
+        'used_for': 'signs messages for Claude on the Bytalos Buzz community',
+        'read_in': "Oracle systemd credential 'buzz_key_claude_bytalos' (lifeos/edge/buzz)",
+        'how_read': 'a signing key has no expiry',
+    },
+    {
+        'key': 'buzz_key_chatgpt_life_os',
+        'label': 'Buzz key, ChatGPT on LIFE OS (buzz_key_chatgpt_life_os)',
+        'provider': 'Buzz',
+        'used_for': 'signs messages for ChatGPT on the LIFE OS Buzz community',
+        'read_in': "Oracle systemd credential 'buzz_key_chatgpt_life_os' (lifeos/edge/buzz)",
+        'how_read': 'a signing key has no expiry',
+    },
+    {
+        'key': 'buzz_key_chatgpt_bytalos',
+        'label': 'Buzz key, ChatGPT on Bytalos (buzz_key_chatgpt_bytalos)',
+        'provider': 'Buzz',
+        'used_for': 'signs messages for ChatGPT on the Bytalos Buzz community',
+        'read_in': "Oracle systemd credential 'buzz_key_chatgpt_bytalos' (lifeos/edge/buzz)",
         'how_read': 'a signing key has no expiry',
     },
     {
@@ -409,6 +445,24 @@ CREDENTIALS = [
         'used_for': 'reads cost and CPU for the Oracle Cloud card',
         'read_in': '~/oci on the Oracle VM (lifeos/oraclecloud)',
         'how_read': 'an OCI API signing key has no expiry',
+    },
+    {
+        'key': 'doppler_token',
+        'label': 'Doppler read-only token (DOPPLER_TOKEN)',
+        'provider': 'Doppler',
+        'used_for': 'lets the workflows compare Doppler with Bitwarden; read only',
+        'read_in': 'GitHub repository secret; workflow parity.yml and the other workflows that compare; lifeos/platform/doppler_compare.py',
+        'how_read': 'no expiry date is recorded in this repository; not read from Doppler yet',
+        'renew': 'make a new read-only service token in Doppler and update the repository secret',
+    },
+    {
+        'key': 'doppler_write_token',
+        'label': 'Doppler write token (DOPPLER_WRITE_TOKEN)',
+        'provider': 'Doppler',
+        'used_for': 'copies named values from Bitwarden to Doppler, started by hand only',
+        'read_in': 'Bitwarden item DOPPLER_WRITE_TOKEN (parity_sync set); workflow parity-sync.yml; lifeos/platform/doppler_sync.py',
+        'how_read': 'no expiry date is recorded in this repository; not read from Doppler yet',
+        'renew': 'make a new write token in Doppler and update the Bitwarden item',
     },
 ]
 
