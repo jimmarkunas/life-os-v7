@@ -263,12 +263,12 @@ class _Bounds(unittest.TestCase):
         self.assertEqual((out.status, out.reason), ("degraded", "truncated"))
 
     def test_a_todoist_promise_keeps_the_sentence_that_names_the_other_party(self):
-        def content(title, words, *labels):
+        def content(title, words, *labels, raw=None):
             row = {
                 "id": "t1",
                 "content": title,
                 "description": words,
-                "labels": labels,
+                "labels": raw or list(labels),
                 "updated_at": "2026-11-16T17:00:00Z",
             }
             return run("todoist", FakeTodoist([row]))[0]["content"]
@@ -284,9 +284,15 @@ class _Bounds(unittest.TestCase):
             (said, "owed-to-jim"),
             ("Jim owes Alex an email.", "owed-by-jim"),
             ("Jim owes Pat a plan. Jim owes Pat a call.", "owed-by-jim"),
+            ("Jim owes Pat a plan and Alex owes Jim a call.", "owed-by-jim"),
+            ("Jim owes Pat a plan and owes Alex a call.", "owed-by-jim"),
+            ("Jim owes Pat and Alex a plan.", "owed-by-jim"),
+            ("Pat owes Jim a plan and Alex owes Jim a call.", "owed-to-jim"),
             ("", "owed-by-jim"),
         ):
             self.assertEqual(content(title, words, *labels), title)
+        for raw in (7, "owed-by-jim", {"owed-by-jim": 1}, [None, 7]):  # a damaged field never fails the read
+            self.assertEqual(content(title, said, raw=raw), title)
 
     def test_jira_paging_is_bounded(self):
         pages = [

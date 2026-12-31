@@ -264,17 +264,22 @@ def _read_outlook(make, environ, tenant, secret, since, now, save=None):
 
 _WHO = r"[A-Z][a-z][A-Za-z'\-]*(?: [A-Z][a-z][A-Za-z'\-]*){0,2}"
 _OWES = {  # a sentence of the description that says who owes whom, by the label it must agree with
-    "owed-by-jim": re.compile(rf"(?:^|[.!?\n])\s*(Jim owes )({_WHO})\b([^.!?\n]*)"),
+    "owed-by-jim": re.compile(
+        rf"(?:^|[.!?\n])\s*(Jim owes )({_WHO})\b(?! [A-Z]|\s*(?:,|&|/|and\b|or\b)\s*[A-Z])([^.!?\n]*)"
+    ),
     "owed-to-jim": re.compile(rf"(?:^|[.!?\n])\s*()({_WHO})( owes Jim\b[^.!?\n]*)"),
 }
 
 
 def _stated(task):
     """The one sentence of the description that says who owes whom, with the full name; else the title as it is. One full
-    name in the title completes a first name."""
-    title, labels = str(task.get("content") or ""), {str(x).lower() for x in task.get("labels") or []}
+    name in the title completes a first name. Two parties or two promises in it leave the title."""
+    title, labels = task.get("content"), task.get("labels")
+    if not isinstance(title, str) or not isinstance(labels, list):
+        return title
+    labels = {x.lower() for x in labels if isinstance(x, str)}
     found = [hit for label in labels & set(_OWES) for hit in _OWES[label].findall(str(task.get("description") or ""))]
-    if len(found) != 1:
+    if len(found) != 1 or len(re.findall(r"\bowes?\b", "".join(found[0]))) != 1:
         return title
     before, name, after = found[0]
     full = {name} if " " in name else set(re.findall(rf"\b{re.escape(name)} [A-Z][a-z][A-Za-z'\-]*", title))
