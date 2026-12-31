@@ -1,8 +1,8 @@
 """Platform alerts: one place that decides what is worth telling a person, once, and how; pure logic plus two sinks.
 
 `reconcile` compares the active alerts (counts-only facts with a stable key) with the stored state and returns what
-to open, keep, resolve and notify: a notification on open, a reminder while open (6 h PAGE, 24 h INFO) and one on
-resolve. `ntfy` is the ONE gateway to the phone (the Telegram and WhatsApp copies follow it); it honours the mute
+to open, keep, resolve and notify: a notification on open, reminders while open (6 h PAGE, 24 h INFO) except credential
+expiry keys, which notify once, and one on resolve. `ntfy` is the ONE gateway to the phone (the Telegram and WhatsApp copies follow it); it honours the mute
 switch and caps a process at SEND_CAP pushes. Text is redacted before it leaves.
 
 CLI for jobs with no database; exits 1 when the push was not accepted:
@@ -56,7 +56,7 @@ def reconcile(active: list[Alert], state: dict[str, dict[str, Any]], now: dt.dat
             continue
         plan.kept.append(alert)
         last = known.get("last_notified")
-        once = key.startswith("expiry_soon_")  # a notice is sent one time; the page that follows has its own key
+        once = key.startswith("expiry_")  # credential expiry notices and pages notify once per open state
         if last is None or (not once and now - last >= dt.timedelta(hours=REMIND_HOURS.get(alert.severity, 24))):
             plan.notify.append(("remind", alert))
     for key, known in state.items():

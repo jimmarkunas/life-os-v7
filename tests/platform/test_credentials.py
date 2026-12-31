@@ -27,7 +27,8 @@ BITWARDEN_NAMES = (
     "openclaw/outlook/personal/refreshToken",
     "openclaw/outlook/work/mailboxFingerprint",
     "openclaw/outlook/work/refreshToken",
-)  # secret NAMES Jim gave
+    "FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH",
+)  # exact credential names; the final entry is an environment-variable name, not a value
 
 
 def secret_like(text):
