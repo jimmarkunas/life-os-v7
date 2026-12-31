@@ -28,6 +28,26 @@ class Reconcile(unittest.TestCase):
         state = {"k1": {"severity": "page", "last_notified": None}}
         self.assertEqual([k for k, _ in alerts.reconcile([A], state, NOW).notify], ["remind"])
 
+    def test_an_expired_credential_notifies_once_across_26_hours_and_again_after_state_changes(self):
+        expired = alerts.Alert("expiry_test_token", alerts.PAGE, "Synthetic credential expired")
+        start = NOW
+        state = {}
+        messages = []
+        for hours in (0, 6, 12, 18, 24, 26):
+            now = start + dt.timedelta(hours=hours)
+            plan = alerts.reconcile([expired], state, now)
+            delivered = alerts.deliver(plan, "synthetic", send=lambda *args: messages.append(args) or True)
+            if plan.opened:
+                state[expired.key] = {"severity": alerts.PAGE, "last_notified": now if delivered["sent"] else None}
+            elif plan.kept and delivered["sent"]:
+                state[expired.key]["last_notified"] = now
+        self.assertEqual(len(messages), 1)
+
+        closed = alerts.reconcile([], state, start + dt.timedelta(hours=27))
+        self.assertEqual([kind for kind, _ in closed.notify], ["resolved"])
+        reopened = alerts.reconcile([expired], {}, start + dt.timedelta(hours=28))
+        self.assertEqual([kind for kind, _ in reopened.notify], ["open"])
+
     def test_resolution_notifies_only_for_page(self):
         state = {"k1": {"severity": "page", "last_notified": NOW}, "k2": {"severity": "info", "last_notified": NOW}}
         plan = alerts.reconcile([], state, NOW)

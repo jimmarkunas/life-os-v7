@@ -111,6 +111,14 @@ class RowTests(unittest.TestCase):
         self.assertNotIn("Expiry source", credential_rows.properties(row, dated))
         self.assertNotIn("Expiry source", credential_rows.properties({**row, "expiry": "2027-01-05"}))
 
+    def test_bytalos_gmail_variable_is_claimed_by_one_inventory_row(self):
+        name = "FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH"
+        rows = credential_rows.merge({"Bitwarden": {name}}, credentials.load(), "2026-12-31")
+        matches = [row for row in rows if name in row["names"]]
+        self.assertEqual(len(rows), len(credentials.load()))
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["name"], "Followup Gmail (Bytalos) read-only refresh token")
+
     def test_a_planted_expiry_gives_one_row_and_one_alert(self):
         entry = {**credentials.load()[0], "key": "planted", "label": "Planted token", "expires": "2027-01-05"}
         rows = credential_rows.merge({"Doppler": {"PLANTED"}, "Elsewhere": None}, [entry], "2026-12-25")

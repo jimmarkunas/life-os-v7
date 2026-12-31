@@ -184,7 +184,7 @@ CREDENTIALS = [
         'label': 'Followup Gmail (Bytalos) read-only refresh token',
         'provider': 'Google',
         'used_for': 'the Followup lane reads the Bytalos mailbox headers, read-only (scope gmail.readonly only)',
-        'read_in': 'workflow domains.yml (followup job); the Followup fetchers',
+        'read_in': 'workflow domains.yml (followup job); the Followup fetchers; FOLLOWUP_GMAIL_BYTALOS_READONLY_REFRESH',
         'how_read': 'Signed in by Jim on Nov 16 2026 with the existing LIFE OS Gmail web client; the consent screen is In production, so the token does not lapse after 7 days. Google gives no expiry date; it stops working if revoked or unused for 6 months, and the Followup source then shows DEGRADED with a fixed code',
         'renew': 'sign in again with the read-only Google sign-in helper (the Followup credentials runbook) and update the Bitwarden item',
     },
