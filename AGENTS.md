@@ -28,7 +28,7 @@ One line per topic; the detail is in the linked file.
 - Deliver end to end or stop fast with the exact blocker. Never slow and failing. (Jim, Dec 18 2026) An agent ends each task in one of two ways: it delivers end to end, taking the time that takes, or it stops quickly and says the exact blocker in plain words. It never spends a long time and then fails to deliver, and never rushes a result it has not proven.
 
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
-Canon revision: 02264513
+Canon revision: 4d162119
 For Lock 3, follow the generated gateway rule in `lifeos/platform/assistant_rules.md`.
 <!-- END GENERATED CANON RULE: REQ-83 -->
 - Every answer using LIFE OS context ends with `Sources: LIFE OS — Agent Bootstrap revision=<bootstrap-revision>; MEMORY.md revision=<memory-revision>` using the exact revisions from this session's `buzz_capabilities` response; check saved transcripts with `python3 tools/check_sources_line.py`.
