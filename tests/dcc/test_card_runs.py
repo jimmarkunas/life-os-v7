@@ -1,3 +1,4 @@
+from lifeos.dcc import briefing
 from tests.dcc.test_card import *
 
 
@@ -76,6 +77,34 @@ class RunTests(unittest.TestCase):
         self.assertEqual(set(counts["states"].values()), {"fresh"})
         others = {k["id"] for key in before for k in notion.children.get(key, [])}
         self.assertFalse({p.split("/")[2] for m, p in notion.log if m == "DELETE"} & others)
+
+    def test_the_briefing_is_written_once_a_day_from_six_and_the_hourly_rows_leave_it_alone(self):
+        notion, asked, answers = page(), [], []
+
+        def at(day, hour):
+            with mock.patch.object(briefing.write, "__defaults__", (lambda _e: asked.append(hour) or answers[-1],)):
+                return go(notion, now=datetime(2026, 10, day, hour, 4, tzinfo=TZ))["briefing"]
+
+        def shown():
+            held, last = briefing.find(notion, "dcc-callout", card._fail)
+            return [report_region.plain(b) for b in notion.children[held["id"]][1:-1]], last
+
+        one = {"title": "Call A", "code": "sig-x"}
+        text = "1. Call A (confirmed): due. Sources: todoist, t1 (2026-10-12). Code sig-x"
+        self.assertEqual(at(12, 5), "not_due")
+        answers.append((None, "unreachable"))
+        self.assertEqual(at(12, 6), "unreachable")
+        self.assertEqual(shown(), (["No briefing yet. The next hourly run asks again."], "Tried 10/12 · 6:04 AM CT"))
+        answers.append(
+            ({"status": "partial", "items": [one, one], "text": f"{text}\n{text}", "not_checked": ["Jira"]}, "")
+        )
+        self.assertEqual(at(12, 7), "written_2")
+        self.assertEqual(shown(), ([text[3:]] * 2, "Written 10/12 · 7:04 AM CT · Could not be read: Jira"))
+        self.assertEqual((at(12, 8), at(13, 5), asked), ("not_due", "not_due", [6, 7]))
+        answers.append(({"status": "ok", "items": [], "text": "Nothing new: every source was read."}, ""))
+        self.assertEqual(at(13, 6), "written_0")
+        self.assertEqual(shown(), (["Nothing new to raise."], "Written 10/13 · 6:04 AM CT"))
+        self.assertEqual([b["type"] for b in notion.children["dcc-callout"]][1:], ["column_list", "callout"])
 
     def test_the_second_run_changes_nothing_and_a_later_run_rewrites_only_text_in_the_same_blocks(self):
         notion = page()

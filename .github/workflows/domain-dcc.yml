@@ -66,6 +66,8 @@ jobs:
           V7_RUNTIME_CONFIG_SOURCE_ID: &a4 ${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
           GITHUB_TOKEN: &a5 ${{ github.token }}
           DCC_CARD_BLOCK_ID: &a6 ${{ steps.bws_dcc.outputs.DCC_CARD_BLOCK_ID }}
+          LIFEOS_MCP_DCC_BRIEFING: ${{ steps.bws_dcc.outputs.LIFEOS_MCP_DCC_BRIEFING }}
+          LIFEOS_MCP_URL: ${{ steps.bws_dcc.outputs.LIFEOS_MCP_URL }}
           JIRA_CARD_BLOCK_ID: ""
           CALENDAR_CARD_BLOCK_ID: ""
           BILLS_CARD_BLOCK_ID: ""

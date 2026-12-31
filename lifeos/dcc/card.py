@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
+from lifeos.dcc import briefing
 from lifeos.platform import ct_stamp, router, runs_today
 from lifeos.platform.gate import due
 from lifeos.platform.notion import report_region
@@ -410,7 +411,8 @@ def run(limit, live, environ=os.environ, client=None, now=None):
     protected_ids = {region: (environ.get(name) or "").strip() for name, region in PROTECTED}
     try:
         kpi_names = [name for _, name, _ in model["kpis"]] + [RUNS_NAME]
-        skip = foreign_ids(client, block_id, kpi_names)
+        own, _ = briefing.find(client, block_id, _fail)  # written below, not by the hourly rows
+        skip = foreign_ids(client, block_id, kpi_names) | ({own["id"]} if own else set())
         trimmed = converge_columns(client, block_id, kpi_names, protected_ids, live, skip)
         # a dry run cannot preflight an untrimmed tree
         changed, removed = (
@@ -434,4 +436,5 @@ def run(limit, live, environ=os.environ, client=None, now=None):
     }
     if live:
         counts["blocks_written"], counts["removed"] = changed, removed
+    counts["briefing"] = briefing.write(client, block_id, environ, now, live, _fail)
     return counts

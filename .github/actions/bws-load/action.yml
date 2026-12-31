@@ -33,7 +33,9 @@ outputs:
   ORACLE_EDGE_HOST: {value: "${{ steps.first.outputs.ORACLE_EDGE_HOST || steps.retry.outputs.ORACLE_EDGE_HOST }}"}
   JIRA_API_TOKEN: {value: "${{ steps.first.outputs.JIRA_API_TOKEN || steps.retry.outputs.JIRA_API_TOKEN }}"}
   JIRA_EMAIL: {value: "${{ steps.first.outputs.JIRA_EMAIL || steps.retry.outputs.JIRA_EMAIL }}"}
+  LIFEOS_MCP_DCC_BRIEFING: {value: "${{ steps.first.outputs.LIFEOS_MCP_DCC_BRIEFING || steps.retry.outputs.LIFEOS_MCP_DCC_BRIEFING }}"}
   LIFEOS_MCP_JIRA_CAPTURE: {value: "${{ steps.first.outputs.LIFEOS_MCP_JIRA_CAPTURE || steps.retry.outputs.LIFEOS_MCP_JIRA_CAPTURE }}"}
+  LIFEOS_MCP_URL: {value: "${{ steps.first.outputs.LIFEOS_MCP_URL || steps.retry.outputs.LIFEOS_MCP_URL }}"}
   JOBRIGHT_EMAIL: {value: "${{ steps.first.outputs.JOBRIGHT_EMAIL || steps.retry.outputs.JOBRIGHT_EMAIL }}"}
   JOBRIGHT_PASSWORD: {value: "${{ steps.first.outputs.JOBRIGHT_PASSWORD || steps.retry.outputs.JOBRIGHT_PASSWORD }}"}
   LIFEOS_ACQ_DB_NAME: {value: "${{ steps.first.outputs.LIFEOS_ACQ_DB_NAME || steps.retry.outputs.LIFEOS_ACQ_DB_NAME }}"}
