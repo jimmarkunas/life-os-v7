@@ -43,6 +43,6 @@ Sources and tool order: AGENTS.md (Tool order) is the one authority: your own bu
 17. Wait for your own pending tool calls (a gateway read, a delegated session, a wait/pending status) and include their results in your answer. Never end a turn on "still running", "pending" or "[blocked]" while a call you started is still in flight; the gateway answers every read within 10 seconds, and a slow source comes back as status PARTIAL naming the skipped source, which you report as such.
 
 <!-- BEGIN GENERATED CANON RULE: REQ-83 -->
-Canon revision: 4d162119
+Canon revision: 02264513
 REQ-83's changing rule is maintained in `lifeos/platform/assistant_rules.md`; this file points to that generated master.
 <!-- END GENERATED CANON RULE: REQ-83 -->
