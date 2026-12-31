@@ -83,6 +83,7 @@ jobs:
           LIFEOS_ACQ_SSH_USER: ${{ steps.bws_sync.outputs.LIFEOS_ACQ_SSH_USER }}
           LIFEOS_MCP_DCC_BRIEFING: ${{ steps.bws_sync.outputs.LIFEOS_MCP_DCC_BRIEFING }}
           LIFEOS_MCP_JIRA_CAPTURE: ${{ steps.bws_sync.outputs.LIFEOS_MCP_JIRA_CAPTURE }}
+          LIFEOS_MCP_URL: ${{ steps.bws_sync.outputs.LIFEOS_MCP_URL }}
           NOTION_AMAZON_TOKEN: ${{ steps.bws_sync.outputs.NOTION_AMAZON_TOKEN }}
           NOTION_API_TOKEN: ${{ steps.bws_sync.outputs.NOTION_API_TOKEN }}
           NOTION_BILLS_TOKEN: ${{ steps.bws_sync.outputs.NOTION_BILLS_TOKEN }}

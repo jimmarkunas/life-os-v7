@@ -526,6 +526,9 @@ class BitwardenConsumerTests(unittest.TestCase):
                         ):
                             self.assertTrue(settings_at is not None and i > settings_at, (name, job, label))
                             continue
+                        if (job, key) == ("jira", "LIFEOS_MCP_URL"):  # decision capture stays off: no gateway address
+                            self.assertEqual(value, "", (name, job, label))
+                            continue
                         if key in UUIDS:
                             m = self.OUTPUT.fullmatch(str(value).strip())
                             alias = {

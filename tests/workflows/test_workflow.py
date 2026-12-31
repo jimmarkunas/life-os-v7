@@ -431,6 +431,7 @@ UUIDS = {
     "NOTION_JIRA_TOKEN": "53f47cb9-f6bb-4cde-87f4-b4db015ef928",
     "LIFEOS_MCP_DCC_BRIEFING": "ae095921-f86b-489b-a03c-b531016a4783",  # the dcc-briefing client bearer
     "LIFEOS_MCP_JIRA_CAPTURE": "a6d3a41b-c451-4d4d-b1fb-b50e00c2d0f4",  # the jira-capture client bearer
+    "LIFEOS_MCP_URL": "c70ee905-2237-417c-b775-b531016f4bea",  # the gateway address
     "NOTION_RECRUITERS_TOKEN": "b7b921fa-3f62-478a-a4f5-b4db015efcf7",
     "NTFY_TOPIC": "83c553e9-23a6-45aa-9006-b4db015f00ac",
     "OPEN_JOBS_CONTACT": "7b62e076-8a46-4228-9977-b4db015f0463",
