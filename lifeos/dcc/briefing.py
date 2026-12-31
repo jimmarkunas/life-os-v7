@@ -34,8 +34,9 @@ def ask(environ, urlopen=urllib.request.urlopen):
     )
     try:
         with urlopen(request, timeout=WAIT) as reply:
-            answer = json.loads(json.loads(reply.read())["result"]["content"][0]["text"])
-    except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError):
+            said = json.loads(json.loads(reply.read())["result"]["content"][0]["text"])
+        answer = said.get("data")  # the gateway's envelope: {ok, contract, operation, data}; a refusal has no data
+    except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError, AttributeError):
         return None, "unreachable"
     if not isinstance(answer, dict) or answer.get("status") not in ("ok", "partial"):
         return None, "no_briefing"
