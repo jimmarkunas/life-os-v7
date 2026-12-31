@@ -1,3 +1,6 @@
+import io
+import json
+
 from lifeos.dcc import briefing
 from tests.dcc.test_card import *
 
@@ -105,6 +108,19 @@ class RunTests(unittest.TestCase):
         self.assertEqual(at(13, 6), "written_0")
         self.assertEqual(shown(), (["Nothing new to raise."], "Written 10/13 · 6:04 AM CT"))
         self.assertEqual([b["type"] for b in notion.children["dcc-callout"]][1:], ["column_list", "callout"])
+
+    def test_the_briefing_is_read_from_the_envelope_the_gateway_puts_around_it(self):
+        environ = {"LIFEOS_MCP_URL": "https://gateway.invalid/mcp", "LIFEOS_MCP_DCC_BRIEFING": "made-up"}
+
+        def ask(said):
+            body = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": json.dumps(said)}]}}
+            return briefing.ask(environ, lambda request, timeout: io.BytesIO(json.dumps(body).encode()))
+
+        data = {"status": "ok", "items": [], "text": "Nothing new."}
+        around = {"ok": True, "contract": "1.0", "operation": "daily_briefing", "next_cursor": None}
+        self.assertEqual(ask({**around, "data": data}), (data, ""))
+        self.assertEqual(ask({**around, "data": {"status": "off"}}), (None, "no_briefing"))
+        self.assertEqual(ask({"error": "access_denied", "reason": "no_grant"}), (None, "no_briefing"))
 
     def test_the_second_run_changes_nothing_and_a_later_run_rewrites_only_text_in_the_same_blocks(self):
         notion = page()
