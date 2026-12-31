@@ -262,6 +262,40 @@ class _Bounds(unittest.TestCase):
         out = delta("todoist", FakeTodoist(tasks))
         self.assertEqual((out.status, out.reason), ("degraded", "truncated"))
 
+    def test_a_todoist_promise_keeps_the_sentence_that_names_the_other_party(self):
+        def content(title, words, *labels, raw=None):
+            row = {
+                "id": "t1",
+                "content": title,
+                "description": words,
+                "labels": raw or list(labels),
+                "updated_at": "2026-11-16T17:00:00Z",
+            }
+            return run("todoist", FakeTodoist([row]))[0]["content"]
+
+        title = "Email Pat Sample: the plan"
+        said = "Jim owes Pat an email. Update it first."
+        self.assertEqual(content(title, said, "owed-by-jim"), "Jim owes Pat Sample an email")
+        self.assertEqual(
+            content(title, "Due soon. Pat Sample owes Jim a review.", "owed-to-jim"), "Pat Sample owes Jim a review"
+        )
+        for words, *labels in (
+            (said,),
+            (said, "owed-to-jim"),
+            ("Jim owes Alex an email.", "owed-by-jim"),
+            ("Jim owes Pat a plan. Jim owes Pat a call.", "owed-by-jim"),
+            ("Jim owes Pat a plan and Alex owes Jim a call.", "owed-by-jim"),
+            ("Jim owes Pat a plan and owes Alex a call.", "owed-by-jim"),
+            ("Jim owes Pat and Alex a plan.", "owed-by-jim"),
+            ("Pat owes Jim a plan and Alex owes Jim a call.", "owed-to-jim"),
+            ("", "owed-by-jim"),
+        ):
+            self.assertEqual(content(title, words, *labels), title)
+        for raw in (7, "owed-by-jim", {"owed-by-jim": 1}, [None, 7]):  # a damaged field never fails the read
+            self.assertEqual(content(title, said, raw=raw), title)
+        for description in ({"text": said}, [said], 7):
+            self.assertEqual(content(title, description, "owed-by-jim"), title)
+
     def test_jira_paging_is_bounded(self):
         pages = [
             {
