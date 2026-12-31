@@ -175,10 +175,10 @@ class StateKeys(unittest.TestCase):
 
     def test_reminders_are_never_more_often_than_every_three_hours_and_incident_style_info_never_repeats(self):
         """PAGE reminds every 6 h in the watchers and every 3 quiet hours in the pipeline incidents"""
-        page = alerts.Alert("expiry_x", alerts.PAGE, "t")
+        page = alerts.Alert("pipeline_x", alerts.PAGE, "t")
         for hours, expect in ((2, 0), (5, 0), (6, 1)):
             plan = alerts.reconcile(
-                [page], {"expiry_x": {"severity": alerts.PAGE, "last_notified": NOW - dt.timedelta(hours=hours)}}, NOW
+                [page], {"pipeline_x": {"severity": alerts.PAGE, "last_notified": NOW - dt.timedelta(hours=hours)}}, NOW
             )
             self.assertEqual(len(plan.notify), expect, hours)
         self.assertGreaterEqual(alerts.REMIND_HOURS[alerts.PAGE], 3)
