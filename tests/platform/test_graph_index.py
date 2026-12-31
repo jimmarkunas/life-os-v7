@@ -394,6 +394,40 @@ class FakeDriver:
 
 
 class Live(unittest.TestCase):
+    def test_write_batches_large_node_and_link_groups_without_loss_or_repeats(self):
+        nodes = {f"meeting-{index}": {"kind": "Meeting", "meet": f"meeting-{index}"} for index in range(1001)}
+        nodes["goal"] = {"kind": "Goal", "goal": "goal"}
+        edges = {
+            f"edge-{index}": {
+                "type": "ABOUT",
+                "src": f"Meeting:meeting-{index}",
+                "dst": "Goal:goal",
+                "suppressed": False,
+            }
+            for index in range(1001)
+        }
+        driver = FakeDriver()
+
+        gi.AuraClient(driver).write(NS, nodes, edges)
+
+        writes = [(text, params) for text, mode, params in driver.sent if mode == "WRITE"]
+        meeting_batches = [params["rows"] for text, params in writes if text == gi.NODE_WRITE["Meeting"]]
+        link_batches = [params["rows"] for text, params in writes if text == gi.EDGE_WRITE["ABOUT:Meeting:Goal"]]
+        self.assertEqual([len(batch) for batch in meeting_batches], [1000, 1])
+        self.assertEqual([len(batch) for batch in link_batches], [1000, 1])
+        self.assertEqual(
+            [row["meet"] for batch in meeting_batches for row in batch],
+            [f"meeting-{index}" for index in range(1001)],
+        )
+        self.assertEqual(
+            [row["s_meet"] for batch in link_batches for row in batch],
+            [f"meeting-{index}" for index in range(1001)],
+        )
+        self.assertEqual(len(writes), 5)  # 2 meeting batches, the goal, then 2 link batches
+        last_node_write = max(i for i, (text, _) in enumerate(writes) if text in gi.NODE_WRITE.values())
+        first_link_write = min(i for i, (text, _) in enumerate(writes) if text in gi.EDGE_WRITE.values())
+        self.assertLess(last_node_write, first_link_write)
+
     def test_the_live_client_writes_only_its_namespace_templates_and_never_touches_the_pilot(self):  # acceptance 8
         nodes, edges = fixture()
         driver = FakeDriver()
