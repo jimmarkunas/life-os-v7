@@ -81,6 +81,7 @@ jobs:
           LIFEOS_ACQ_SSH_KNOWN_HOSTS: ${{ steps.bws_sync.outputs.LIFEOS_ACQ_SSH_KNOWN_HOSTS }}
           LIFEOS_ACQ_SSH_PRIVATE_KEY: ${{ steps.bws_sync.outputs.LIFEOS_ACQ_SSH_PRIVATE_KEY }}
           LIFEOS_ACQ_SSH_USER: ${{ steps.bws_sync.outputs.LIFEOS_ACQ_SSH_USER }}
+          LIFEOS_MCP_DCC_BRIEFING: ${{ steps.bws_sync.outputs.LIFEOS_MCP_DCC_BRIEFING }}
           LIFEOS_MCP_JIRA_CAPTURE: ${{ steps.bws_sync.outputs.LIFEOS_MCP_JIRA_CAPTURE }}
           NOTION_AMAZON_TOKEN: ${{ steps.bws_sync.outputs.NOTION_AMAZON_TOKEN }}
           NOTION_API_TOKEN: ${{ steps.bws_sync.outputs.NOTION_API_TOKEN }}

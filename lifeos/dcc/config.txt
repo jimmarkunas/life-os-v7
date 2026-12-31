@@ -1,1 +1,2 @@
 DCC_CARD_BLOCK_ID input Notion block id of the dcc card on the Daily Report page
+LIFEOS_MCP_DCC_BRIEFING secret the dcc-briefing client's bearer credential (lm1.dcc-briefing.<secret>): it can read daily_briefing on the Edge Gateway and nothing else (LOS8-43)

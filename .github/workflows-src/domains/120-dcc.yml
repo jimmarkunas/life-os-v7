@@ -50,6 +50,8 @@
           V7_RUNTIME_CONFIG_SOURCE_ID: ${{ steps.bws_runtime_config.outputs.V7_RUNTIME_CONFIG_SOURCE_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           DCC_CARD_BLOCK_ID: ${{ steps.bws_dcc.outputs.DCC_CARD_BLOCK_ID }}
+          LIFEOS_MCP_DCC_BRIEFING: ${{ steps.bws_dcc.outputs.LIFEOS_MCP_DCC_BRIEFING }}  # reads the daily briefing on the Edge Gateway, nothing else (LOS8-43)
+          LIFEOS_MCP_URL: ""
           JIRA_CARD_BLOCK_ID: ""
           CALENDAR_CARD_BLOCK_ID: ""
           BILLS_CARD_BLOCK_ID: ""

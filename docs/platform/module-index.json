@@ -49,6 +49,7 @@
 "lifeos/calendar_bridge/sync.py":"Outlook to Google calendar: one-way, idempotent, never touching events V7 did not write.",
 "lifeos/calendar_bridge/watch.py":"Wraps `sync.run` so a persistently failing sync reaches the phone.",
 "lifeos/dcc/__init__.py":"The Daily Command Center callout and the date and time header line.",
+"lifeos/dcc/briefing.py":"The daily briefing in the Command Center: once a day, from 6 AM Central, the card's hourly run asks the Edge Gateway for `daily_briefing` and writes the answer into one c",
 "lifeos/dcc/card.py":"The Daily Command Center: one callout on the Daily Report, built by rules from the other V7 cards.",
 "lifeos/dcc/security_section.py":"The Security & System Health section of the Weekly LIFE OS Review, read from the week's Monday safety run.",
 "lifeos/dcc/weekly_archive.py":"The Weekly Reports Archive: one static snapshot of the Daily Report per day.",
