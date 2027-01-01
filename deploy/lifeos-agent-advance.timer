@@ -1,0 +1,12 @@
+# LOS8-50: disabled until an independent review and later install/enable decision.
+[Unit]
+Description=Ask the LIFE OS V8 Mac connector to advance its delivery queue
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=1min
+Unit=lifeos-agent-advance.service
+
+[Install]
+WantedBy=timers.target

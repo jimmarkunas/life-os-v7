@@ -1,0 +1,23 @@
+# LOS8-50: one bounded request to the Mac connector. The Mac's forced command
+# accepts only `v1 advance` for this request; no agent is started here.
+[Unit]
+Description=LIFE OS V8 connector advance request
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=buzz-mcp
+Group=buzz-mcp
+EnvironmentFile=/etc/lifeos-tool-inventory/env
+Environment=AGENT_START_KNOWN_HOSTS=/run/credentials/lifeos-agent-advance.service/agent_start_hostkey
+LoadCredentialEncrypted=agent_start_key:/etc/lifeos-buzz-mcp/agent_start_key.cred
+LoadCredentialEncrypted=agent_start_hostkey:/etc/lifeos-buzz-mcp/agent_start_hostkey.cred
+ExecStart=/usr/bin/ssh -F /dev/null -i ${CREDENTIALS_DIRECTORY}/agent_start_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${AGENT_START_KNOWN_HOSTS} -o ConnectTimeout=4 -o LogLevel=ERROR ${AGENT_START_USER}@${AGENT_START_HOST} v1 advance
+TimeoutStartSec=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+UMask=0077
