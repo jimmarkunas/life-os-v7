@@ -20,7 +20,9 @@ class AgentAdvanceTimerTests(unittest.TestCase):
     def test_service_uses_existing_restricted_key_and_only_asks_for_advance(self):
         command = re.search(r"(?m)^ExecStart=(.*)$", SERVICE).group(1)
         self.assertIn("LoadCredentialEncrypted=agent_start_key:/etc/lifeos-buzz-mcp/agent_start_key.cred", SERVICE)
-        self.assertIn("LoadCredentialEncrypted=agent_start_hostkey:/etc/lifeos-buzz-mcp/agent_start_hostkey.cred", SERVICE)
+        self.assertIn(
+            "LoadCredentialEncrypted=agent_start_hostkey:/etc/lifeos-buzz-mcp/agent_start_hostkey.cred", SERVICE
+        )
         self.assertIn("EnvironmentFile=/etc/lifeos-tool-inventory/env", SERVICE)
         self.assertRegex(command, r"\$\{AGENT_START_USER\}@\$\{AGENT_START_HOST\} v1 advance$")
         self.assertEqual(command.split()[-2:], ["v1", "advance"])
